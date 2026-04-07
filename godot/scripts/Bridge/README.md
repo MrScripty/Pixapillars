@@ -51,6 +51,16 @@ choice to later implementation slices.
 Create the default bridge through `PantographBridgeFactory.CreateDefault()` and
 inject the returned `IPantographBridge` into generation services.
 
+Current environment variables:
+- `PIXAPILLARS_PANTOGRAPH_BASE_URL`
+- `PIXAPILLARS_PANTOGRAPH_API_TOKEN`
+- `PIXAPILLARS_PANTOGRAPH_WORKFLOW_ID`
+- `PIXAPILLARS_PANTOGRAPH_PROMPT_NODE_ID`
+- `PIXAPILLARS_PANTOGRAPH_PROMPT_PORT_ID`
+
+The prompt node/port values are temporary explicit configuration until Pixapillars
+uses Pantograph workflow I/O discovery to resolve bindable inputs dynamically.
+
 ## API Consumer Contract
 - Consumed by application services, not scene nodes directly.
 - Async methods must accept cancellation tokens when long-running.

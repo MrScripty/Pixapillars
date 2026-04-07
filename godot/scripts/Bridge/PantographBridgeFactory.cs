@@ -5,7 +5,11 @@ public static class PantographBridgeFactory
     private const string BaseUrlEnvVar = "PIXAPILLARS_PANTOGRAPH_BASE_URL";
     private const string ApiTokenEnvVar = "PIXAPILLARS_PANTOGRAPH_API_TOKEN";
     private const string WorkflowIdEnvVar = "PIXAPILLARS_PANTOGRAPH_WORKFLOW_ID";
+    private const string PromptNodeIdEnvVar = "PIXAPILLARS_PANTOGRAPH_PROMPT_NODE_ID";
+    private const string PromptPortIdEnvVar = "PIXAPILLARS_PANTOGRAPH_PROMPT_PORT_ID";
     private const string DefaultWorkflowId = "pixapillars-text-to-image";
+    private const string DefaultPromptNodeId = "prompt-input";
+    private const string DefaultPromptPortId = "text";
 
     public static IPantographBridge CreateDefault()
     {
@@ -19,7 +23,9 @@ public static class PantographBridgeFactory
         var options = new PantographBridgeOptions(
             baseUrl.Trim(),
             Environment.GetEnvironmentVariable(ApiTokenEnvVar) ?? string.Empty,
-            Environment.GetEnvironmentVariable(WorkflowIdEnvVar) ?? DefaultWorkflowId);
+            Environment.GetEnvironmentVariable(WorkflowIdEnvVar) ?? DefaultWorkflowId,
+            Environment.GetEnvironmentVariable(PromptNodeIdEnvVar) ?? DefaultPromptNodeId,
+            Environment.GetEnvironmentVariable(PromptPortIdEnvVar) ?? DefaultPromptPortId);
 
         var httpClient = new HttpClient
         {
@@ -29,4 +35,3 @@ public static class PantographBridgeFactory
         return new HttpPantographBridge(httpClient, options);
     }
 }
-

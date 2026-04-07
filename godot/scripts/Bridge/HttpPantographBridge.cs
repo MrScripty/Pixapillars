@@ -65,8 +65,8 @@ public sealed class HttpPantographBridge : IPantographBridge
             {
                 new
                 {
-                    node_id = "prompt-input",
-                    port_id = "text",
+                    node_id = _options.PromptNodeId,
+                    port_id = _options.PromptPortId,
                     value = request.Prompt,
                 },
             },

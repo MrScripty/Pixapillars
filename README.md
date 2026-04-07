@@ -19,3 +19,17 @@ The repository is in initial scaffold mode. The implementation plan lives in
 ./launcher.sh --test
 ```
 
+## Pantograph Bridge Configuration
+
+The current C# host expects Pantograph bridge settings through environment
+variables:
+
+- `PIXAPILLARS_PANTOGRAPH_BASE_URL`
+- `PIXAPILLARS_PANTOGRAPH_API_TOKEN`
+- `PIXAPILLARS_PANTOGRAPH_WORKFLOW_ID`
+- `PIXAPILLARS_PANTOGRAPH_PROMPT_NODE_ID`
+- `PIXAPILLARS_PANTOGRAPH_PROMPT_PORT_ID`
+
+The prompt node/port variables exist because workflow I/O discovery is not yet
+wired into the host. They make the current binding assumption explicit instead
+of burying it inside the transport adapter.

@@ -8,7 +8,9 @@ public sealed record PantographSessionRequest(
 public sealed record PantographBridgeOptions(
     string BaseUrl,
     string ApiToken,
-    string WorkflowId);
+    string WorkflowId,
+    string PromptNodeId,
+    string PromptPortId);
 
 public sealed record PantographSessionResult(
     bool Success,
