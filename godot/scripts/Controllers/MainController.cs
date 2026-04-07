@@ -16,6 +16,7 @@ public partial class MainController : Control
     private ItemList? _imageList;
     private Label? _currentPageLabel;
     private LineEdit? _promptInput;
+    private Button? _createPageButton;
     private Button? _queueButton;
     private Button? _refreshStatusButton;
     private Button? _heartImageButton;
@@ -30,6 +31,7 @@ public partial class MainController : Control
         _imageList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/ImageList");
         _currentPageLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/CurrentPageLabel");
         _promptInput = GetNodeOrNull<LineEdit>("MarginContainer/VBoxContainer/PromptInput");
+        _createPageButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/CreatePageButton");
         _queueButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/QueueButton");
         _refreshStatusButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/RefreshStatusButton");
         _heartImageButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/HeartImageButton");
@@ -44,6 +46,10 @@ public partial class MainController : Control
         var stateStore = new JsonFileAppStateStore(appPaths.StateFilePath);
         _appBootstrapService = new AppBootstrapService(_appStateService, stateStore);
         _appStateService.SnapshotChanged += HandleSnapshotChanged;
+        if (_createPageButton != null)
+        {
+            _createPageButton.Pressed += HandleCreatePagePressed;
+        }
         if (_queueButton != null)
         {
             _queueButton.Pressed += HandleQueuePressed;
@@ -85,6 +91,10 @@ public partial class MainController : Control
         if (_appStateService != null)
         {
             _appStateService.SnapshotChanged -= HandleSnapshotChanged;
+        }
+        if (_createPageButton != null)
+        {
+            _createPageButton.Pressed -= HandleCreatePagePressed;
         }
         if (_queueButton != null)
         {
@@ -131,17 +141,33 @@ public partial class MainController : Control
             return;
         }
 
-        var prompt = _promptInput.Text?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(prompt))
+        var currentPage = _appStateService.GetCurrentPage();
+        if (currentPage == null)
         {
-            _statusMessage = "Enter a prompt before queueing generation.";
+            _statusMessage = "Create or select a page before queueing generation.";
             HandleSnapshotChanged(_appStateService.CurrentSnapshot);
             return;
         }
 
-        var page = _appStateService.CreatePage(prompt);
+        var promptOverride = _promptInput.Text?.Trim() ?? string.Empty;
+        var prompt = string.IsNullOrWhiteSpace(promptOverride)
+            ? currentPage.Prompt
+            : promptOverride;
+
+        if (string.IsNullOrWhiteSpace(prompt))
+        {
+            _statusMessage = "Enter a prompt or select a page with a saved prompt before queueing generation.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        if (!string.Equals(prompt, currentPage.Prompt, StringComparison.Ordinal))
+        {
+            currentPage = _appStateService.UpdatePagePrompt(currentPage.Id, prompt) ?? currentPage;
+        }
+
         var result = await _generationService.QueuePageGenerationAsync(
-            page.Id,
+            currentPage.Id,
             prompt,
             CancellationToken.None);
 
@@ -152,6 +178,27 @@ public partial class MainController : Control
         {
             _promptInput!.Clear();
         }
+        HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+    }
+
+    private void HandleCreatePagePressed()
+    {
+        if (_appStateService == null || _promptInput == null)
+        {
+            return;
+        }
+
+        var prompt = _promptInput.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(prompt))
+        {
+            _statusMessage = "Enter a prompt before creating a page.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        var page = _appStateService.CreatePage(prompt);
+        _statusMessage = $"Created page: {page.Prompt}.";
+        _promptInput.Clear();
         HandleSnapshotChanged(_appStateService.CurrentSnapshot);
     }
 

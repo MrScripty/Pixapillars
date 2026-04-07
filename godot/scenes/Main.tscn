@@ -48,9 +48,13 @@ text = "Current Page: none"
 layout_mode = 2
 placeholder_text = "Describe the next image page..."
 
+[node name="CreatePageButton" type="Button" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Create Prompt Page"
+
 [node name="QueueButton" type="Button" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
-text = "Queue Generation"
+text = "Queue Generation for Current Page"
 
 [node name="RefreshStatusButton" type="Button" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2

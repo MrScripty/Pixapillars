@@ -62,6 +62,26 @@ public sealed class AppStateService
         return page;
     }
 
+    public PromptPage? UpdatePagePrompt(string pageId, string prompt)
+    {
+        var existingIndex = _pages.FindIndex(page => string.Equals(page.Id, pageId, StringComparison.Ordinal));
+        if (existingIndex < 0)
+        {
+            return null;
+        }
+
+        var currentPage = _pages[existingIndex];
+        var updatedPage = currentPage with
+        {
+            Prompt = prompt,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+
+        _pages[existingIndex] = updatedPage;
+        PublishSnapshot();
+        return updatedPage;
+    }
+
     public bool SelectPage(string pageId)
     {
         if (_pages.All(page => !string.Equals(page.Id, pageId, StringComparison.Ordinal)))
