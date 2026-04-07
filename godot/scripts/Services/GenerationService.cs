@@ -82,6 +82,35 @@ public sealed class GenerationService
         return await _bridge.GetSessionStatusAsync(sessionId, cancellationToken);
     }
 
+    public async Task<string> RefreshPageGenerationAsync(
+        string pageId,
+        CancellationToken cancellationToken)
+    {
+        var latestJob = _appStateService.GetLatestJobForPage(pageId);
+        if (latestJob == null)
+        {
+            return "No generation jobs exist for the selected page.";
+        }
+
+        var status = await _bridge.GetSessionStatusAsync(latestJob.SessionId, cancellationToken);
+        var jobs = _appStateService.GetJobsForSession(latestJob.SessionId);
+        var updatedAt = DateTimeOffset.UtcNow;
+
+        foreach (var job in jobs.Where(job => !IsTerminal(job.State)))
+        {
+            var updatedJob = job with
+            {
+                State = MapRefreshedState(job.State, status.State),
+                StatusMessage = BuildRefreshMessage(status),
+                UpdatedAt = updatedAt,
+            };
+
+            _appStateService.UpsertJob(updatedJob);
+        }
+
+        return BuildRefreshMessage(status);
+    }
+
     public async Task ClosePageSessionAsync(string sessionId, CancellationToken cancellationToken)
     {
         await _bridge.CloseSessionAsync(sessionId, cancellationToken);
@@ -143,5 +172,42 @@ public sealed class GenerationService
         return string.IsNullOrWhiteSpace(runId)
             ? "Queued generation request."
             : $"Queued generation request ({runId}).";
+    }
+
+    private static bool IsTerminal(GenerationJobState state)
+    {
+        return state is GenerationJobState.Completed or GenerationJobState.Failed or GenerationJobState.Cancelled;
+    }
+
+    private static GenerationJobState MapRefreshedState(
+        GenerationJobState currentState,
+        PantographSessionState sessionState)
+    {
+        return sessionState switch
+        {
+            PantographSessionState.Queued => GenerationJobState.Queued,
+            PantographSessionState.Running => GenerationJobState.Running,
+            PantographSessionState.Failed => GenerationJobState.Failed,
+            PantographSessionState.Idle => currentState,
+            _ => currentState,
+        };
+    }
+
+    private static string BuildRefreshMessage(PantographSessionStatus status)
+    {
+        return status.State switch
+        {
+            PantographSessionState.Queued =>
+                $"Session queued with {status.QueuedRuns} pending run(s).",
+            PantographSessionState.Running when string.IsNullOrWhiteSpace(status.ActiveRunId) =>
+                "Session is running.",
+            PantographSessionState.Running =>
+                $"Session is running {status.ActiveRunId}.",
+            PantographSessionState.Idle =>
+                "Session is idle. Result ingestion is not wired yet.",
+            PantographSessionState.Failed =>
+                "Session entered a failed state.",
+            _ => "Session status is unknown.",
+        };
     }
 }

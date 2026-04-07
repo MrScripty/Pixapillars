@@ -17,6 +17,7 @@ public partial class MainController : Control
     private Label? _currentPageLabel;
     private LineEdit? _promptInput;
     private Button? _queueButton;
+    private Button? _refreshStatusButton;
     private Label? _statusLabel;
     private string _statusMessage = "Bootstrapping C# host...";
     private bool _isUpdatingPageList;
@@ -29,6 +30,7 @@ public partial class MainController : Control
         _currentPageLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/CurrentPageLabel");
         _promptInput = GetNodeOrNull<LineEdit>("MarginContainer/VBoxContainer/PromptInput");
         _queueButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/QueueButton");
+        _refreshStatusButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/RefreshStatusButton");
         _statusLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/StatusLabel");
 
         _appStateService = new AppStateService();
@@ -42,6 +44,10 @@ public partial class MainController : Control
         if (_queueButton != null)
         {
             _queueButton.Pressed += HandleQueuePressed;
+        }
+        if (_refreshStatusButton != null)
+        {
+            _refreshStatusButton.Pressed += HandleRefreshStatusPressed;
         }
         if (_pageList != null)
         {
@@ -76,6 +82,10 @@ public partial class MainController : Control
         if (_queueButton != null)
         {
             _queueButton.Pressed -= HandleQueuePressed;
+        }
+        if (_refreshStatusButton != null)
+        {
+            _refreshStatusButton.Pressed -= HandleRefreshStatusPressed;
         }
         if (_pageList != null)
         {
@@ -159,6 +169,27 @@ public partial class MainController : Control
                 ? "Selected page."
                 : $"Selected page: {page.Prompt}.";
         }
+    }
+
+    private async void HandleRefreshStatusPressed()
+    {
+        if (_appStateService == null || _generationService == null)
+        {
+            return;
+        }
+
+        var currentPage = _appStateService.GetCurrentPage();
+        if (currentPage == null)
+        {
+            _statusMessage = "Select a page before refreshing Pantograph status.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        _statusMessage = await _generationService.RefreshPageGenerationAsync(
+            currentPage.Id,
+            CancellationToken.None);
+        HandleSnapshotChanged(_appStateService.CurrentSnapshot);
     }
 
     private void SyncPageList(AppSnapshot snapshot)

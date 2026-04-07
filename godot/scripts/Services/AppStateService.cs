@@ -175,6 +175,14 @@ public sealed class AppStateService
             .ToArray();
     }
 
+    public IReadOnlyList<GenerationJob> GetJobsForSession(string sessionId)
+    {
+        return _jobs
+            .Where(job => string.Equals(job.SessionId, sessionId, StringComparison.Ordinal))
+            .OrderByDescending(job => job.CreatedAt)
+            .ToArray();
+    }
+
     public IReadOnlyList<ImageRecord> GetImagesForPage(string pageId)
     {
         return _images

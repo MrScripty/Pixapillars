@@ -52,6 +52,10 @@ placeholder_text = "Describe the next image page..."
 layout_mode = 2
 text = "Queue Generation"
 
+[node name="RefreshStatusButton" type="Button" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Refresh Session Status"
+
 [node name="JobListLabel" type="Label" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
 text = "Generation Jobs"
