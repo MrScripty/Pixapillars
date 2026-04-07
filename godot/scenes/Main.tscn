@@ -74,6 +74,10 @@ custom_minimum_size = Vector2(0, 140)
 layout_mode = 2
 select_mode = 0
 
+[node name="HeartImageButton" type="Button" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Toggle Heart on Selected Image"
+
 [node name="StatusLabel" type="Label" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
 text = "Bootstrapping C# host..."

@@ -18,6 +18,7 @@ public partial class MainController : Control
     private LineEdit? _promptInput;
     private Button? _queueButton;
     private Button? _refreshStatusButton;
+    private Button? _heartImageButton;
     private Label? _statusLabel;
     private string _statusMessage = "Bootstrapping C# host...";
     private bool _isUpdatingPageList;
@@ -31,6 +32,7 @@ public partial class MainController : Control
         _promptInput = GetNodeOrNull<LineEdit>("MarginContainer/VBoxContainer/PromptInput");
         _queueButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/QueueButton");
         _refreshStatusButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/RefreshStatusButton");
+        _heartImageButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/HeartImageButton");
         _statusLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/StatusLabel");
 
         _appStateService = new AppStateService();
@@ -49,6 +51,10 @@ public partial class MainController : Control
         if (_refreshStatusButton != null)
         {
             _refreshStatusButton.Pressed += HandleRefreshStatusPressed;
+        }
+        if (_heartImageButton != null)
+        {
+            _heartImageButton.Pressed += HandleHeartImagePressed;
         }
         if (_pageList != null)
         {
@@ -87,6 +93,10 @@ public partial class MainController : Control
         if (_refreshStatusButton != null)
         {
             _refreshStatusButton.Pressed -= HandleRefreshStatusPressed;
+        }
+        if (_heartImageButton != null)
+        {
+            _heartImageButton.Pressed -= HandleHeartImagePressed;
         }
         if (_pageList != null)
         {
@@ -193,6 +203,46 @@ public partial class MainController : Control
         HandleSnapshotChanged(_appStateService.CurrentSnapshot);
     }
 
+    private void HandleHeartImagePressed()
+    {
+        if (_appStateService == null || _imageList == null)
+        {
+            return;
+        }
+
+        var selectedItems = _imageList.GetSelectedItems();
+        if (selectedItems.Length == 0)
+        {
+            _statusMessage = "Select an image before toggling its heart.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        var selectedIndex = (int)selectedItems[0];
+        var imageId = _imageList.GetItemMetadata(selectedIndex).AsString();
+        if (string.IsNullOrWhiteSpace(imageId))
+        {
+            _statusMessage = "Selected image is missing metadata.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        var image = _appStateService.GetImage(imageId);
+        if (image == null)
+        {
+            _statusMessage = "Selected image could not be found in app state.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        var nextHeartedState = !image.IsHearted;
+        _appStateService.SetHearted(image.Id, nextHeartedState);
+        _statusMessage = nextHeartedState
+            ? $"Hearted image {Path.GetFileName(image.LocalPath)}."
+            : $"Removed heart from image {Path.GetFileName(image.LocalPath)}.";
+        HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+    }
+
     private void SyncPageList(AppSnapshot snapshot)
     {
         if (_pageList == null)
@@ -291,7 +341,9 @@ public partial class MainController : Control
         foreach (var image in images)
         {
             var heartSuffix = image.IsHearted ? " [hearted]" : string.Empty;
+            var index = _imageList.ItemCount;
             _imageList.AddItem($"{Path.GetFileName(image.LocalPath)}{heartSuffix}");
+            _imageList.SetItemMetadata(index, image.Id);
         }
     }
 

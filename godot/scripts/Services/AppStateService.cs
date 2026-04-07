@@ -196,6 +196,11 @@ public sealed class AppStateService
         return _pages.FirstOrDefault(page => string.Equals(page.Id, pageId, StringComparison.Ordinal));
     }
 
+    public ImageRecord? GetImage(string imageId)
+    {
+        return _images.FirstOrDefault(image => string.Equals(image.Id, imageId, StringComparison.Ordinal));
+    }
+
     public PromptPage? GetCurrentPage()
     {
         return _currentPageId == null ? null : GetPage(_currentPageId);
