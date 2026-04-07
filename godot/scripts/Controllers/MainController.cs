@@ -12,6 +12,9 @@ public partial class MainController : Control
     private AppBootstrapService? _appBootstrapService;
     private GenerationService? _generationService;
     private ItemList? _pageList;
+    private ItemList? _jobList;
+    private ItemList? _imageList;
+    private Label? _currentPageLabel;
     private LineEdit? _promptInput;
     private Button? _queueButton;
     private Label? _statusLabel;
@@ -21,6 +24,9 @@ public partial class MainController : Control
     public override async void _Ready()
     {
         _pageList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/PageList");
+        _jobList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/JobList");
+        _imageList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/ImageList");
+        _currentPageLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/CurrentPageLabel");
         _promptInput = GetNodeOrNull<LineEdit>("MarginContainer/VBoxContainer/PromptInput");
         _queueButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/QueueButton");
         _statusLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/StatusLabel");
@@ -85,6 +91,9 @@ public partial class MainController : Control
     private void HandleSnapshotChanged(AppSnapshot snapshot)
     {
         SyncPageList(snapshot);
+        SyncCurrentPage(snapshot);
+        SyncJobList(snapshot);
+        SyncImageList(snapshot);
 
         if (_statusLabel == null)
         {
@@ -118,6 +127,10 @@ public partial class MainController : Control
         _statusMessage = result.Success
             ? result.Message
             : $"Queue failed: {result.Message}";
+        if (result.Success)
+        {
+            _promptInput!.Clear();
+        }
         HandleSnapshotChanged(_appStateService.CurrentSnapshot);
     }
 
@@ -178,11 +191,77 @@ public partial class MainController : Control
         _isUpdatingPageList = false;
     }
 
+    private void SyncCurrentPage(AppSnapshot snapshot)
+    {
+        if (_currentPageLabel == null)
+        {
+            return;
+        }
+
+        var currentPage = snapshot.Pages.FirstOrDefault(
+            page => string.Equals(page.Id, snapshot.CurrentPageId, StringComparison.Ordinal));
+
+        _currentPageLabel.Text = currentPage == null
+            ? "Current Page: none"
+            : $"Current Page: {currentPage.Prompt}";
+    }
+
+    private void SyncJobList(AppSnapshot snapshot)
+    {
+        if (_jobList == null)
+        {
+            return;
+        }
+
+        _jobList.Clear();
+
+        var jobs = snapshot.Jobs
+            .Where(job => string.Equals(job.PageId, snapshot.CurrentPageId, StringComparison.Ordinal))
+            .ToArray();
+
+        if (jobs.Length == 0)
+        {
+            _jobList.AddItem("No generation jobs for this page.");
+            return;
+        }
+
+        foreach (var job in jobs)
+        {
+            _jobList.AddItem($"{job.State}: {job.Prompt}");
+        }
+    }
+
+    private void SyncImageList(AppSnapshot snapshot)
+    {
+        if (_imageList == null)
+        {
+            return;
+        }
+
+        _imageList.Clear();
+
+        var images = snapshot.Images
+            .Where(image => string.Equals(image.PageId, snapshot.CurrentPageId, StringComparison.Ordinal))
+            .ToArray();
+
+        if (images.Length == 0)
+        {
+            _imageList.AddItem("No images generated for this page yet.");
+            return;
+        }
+
+        foreach (var image in images)
+        {
+            var heartSuffix = image.IsHearted ? " [hearted]" : string.Empty;
+            _imageList.AddItem($"{Path.GetFileName(image.LocalPath)}{heartSuffix}");
+        }
+    }
+
     private static string BuildStatusText(AppSnapshot snapshot, string statusMessage)
     {
         var currentPageSuffix = string.IsNullOrWhiteSpace(snapshot.CurrentPageId)
             ? "No page selected."
             : $"Current page: {snapshot.CurrentPageId}.";
-        return $"{statusMessage} Pages: {snapshot.Pages.Count}, Groups: {snapshot.Groups.Count}, Images: {snapshot.Images.Count}. {currentPageSuffix}";
+        return $"{statusMessage} Pages: {snapshot.Pages.Count}, Groups: {snapshot.Groups.Count}, Images: {snapshot.Images.Count}, Jobs: {snapshot.Jobs.Count}. {currentPageSuffix}";
     }
 }

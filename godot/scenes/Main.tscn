@@ -40,6 +40,10 @@ custom_minimum_size = Vector2(0, 180)
 layout_mode = 2
 select_mode = 0
 
+[node name="CurrentPageLabel" type="Label" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Current Page: none"
+
 [node name="PromptInput" type="LineEdit" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
 placeholder_text = "Describe the next image page..."
@@ -47,6 +51,24 @@ placeholder_text = "Describe the next image page..."
 [node name="QueueButton" type="Button" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
 text = "Queue Generation"
+
+[node name="JobListLabel" type="Label" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Generation Jobs"
+
+[node name="JobList" type="ItemList" parent="MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(0, 140)
+layout_mode = 2
+select_mode = 0
+
+[node name="ImageListLabel" type="Label" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Page Images"
+
+[node name="ImageList" type="ItemList" parent="MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(0, 140)
+layout_mode = 2
+select_mode = 0
 
 [node name="StatusLabel" type="Label" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2

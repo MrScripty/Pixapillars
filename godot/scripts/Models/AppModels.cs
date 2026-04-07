@@ -37,6 +37,8 @@ public sealed record AppSnapshot(
     IReadOnlyList<PromptPage> Pages,
     IReadOnlyList<ImageGroup> Groups,
     IReadOnlyList<ImageRecord> Images,
+    IReadOnlyList<GenerationJob> Jobs,
+    IReadOnlyList<SessionHandle> Sessions,
     string? CurrentPageId,
     DateTimeOffset GeneratedAt);
 

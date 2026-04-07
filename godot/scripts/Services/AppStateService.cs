@@ -189,6 +189,12 @@ public sealed class AppStateService
             _images
                 .OrderBy(image => image.CreatedAt)
                 .ToArray(),
+            _jobs
+                .OrderByDescending(job => job.CreatedAt)
+                .ToArray(),
+            _sessions
+                .OrderByDescending(session => session.CreatedAt)
+                .ToArray(),
             _currentPageId,
             DateTimeOffset.UtcNow);
     }
