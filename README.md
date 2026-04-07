@@ -29,7 +29,9 @@ variables:
 - `PIXAPILLARS_PANTOGRAPH_WORKFLOW_ID`
 - `PIXAPILLARS_PANTOGRAPH_PROMPT_NODE_ID`
 - `PIXAPILLARS_PANTOGRAPH_PROMPT_PORT_ID`
+- `PIXAPILLARS_PANTOGRAPH_OUTPUT_NODE_ID`
+- `PIXAPILLARS_PANTOGRAPH_OUTPUT_PORT_ID`
 
-The prompt node/port variables exist because workflow I/O discovery is not yet
-wired into the host. They make the current binding assumption explicit instead
-of burying it inside the transport adapter.
+The prompt and output node/port variables exist because workflow I/O discovery
+is not yet wired into the host. They make the current binding assumptions
+explicit instead of burying them inside the transport adapter.

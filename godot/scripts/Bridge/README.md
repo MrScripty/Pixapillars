@@ -57,9 +57,12 @@ Current environment variables:
 - `PIXAPILLARS_PANTOGRAPH_WORKFLOW_ID`
 - `PIXAPILLARS_PANTOGRAPH_PROMPT_NODE_ID`
 - `PIXAPILLARS_PANTOGRAPH_PROMPT_PORT_ID`
+- `PIXAPILLARS_PANTOGRAPH_OUTPUT_NODE_ID`
+- `PIXAPILLARS_PANTOGRAPH_OUTPUT_PORT_ID`
 
-The prompt node/port values are temporary explicit configuration until Pixapillars
-uses Pantograph workflow I/O discovery to resolve bindable inputs dynamically.
+The prompt and output node/port values are temporary explicit configuration
+until Pixapillars uses Pantograph workflow I/O discovery to resolve bindable
+surfaces dynamically.
 
 ## API Consumer Contract
 - Consumed by application services, not scene nodes directly.

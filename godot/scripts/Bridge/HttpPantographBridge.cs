@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Pixapillars.Infrastructure;
 
 namespace Pixapillars.Bridge;
@@ -70,6 +71,7 @@ public sealed class HttpPantographBridge : IPantographBridge
                     value = request.Prompt,
                 },
             },
+            output_targets = BuildOutputTargets(),
             priority = request.Priority,
             run_id = $"{request.PageId}-{Guid.NewGuid():N}",
         };
@@ -92,6 +94,12 @@ public sealed class HttpPantographBridge : IPantographBridge
         return new PantographRunResult(
             Success: true,
             RunId: document?.RunId,
+            Outputs: document?.Outputs?
+                .Select(binding => new PantographOutputBinding(
+                    binding.NodeId,
+                    binding.PortId,
+                    binding.Value))
+                .ToArray() ?? Array.Empty<PantographOutputBinding>(),
             ErrorCode: null,
             ErrorMessage: null);
     }
@@ -197,6 +205,7 @@ public sealed class HttpPantographBridge : IPantographBridge
         return new PantographRunResult(
             Success: false,
             RunId: null,
+            Outputs: Array.Empty<PantographOutputBinding>(),
             ErrorCode: error?.Code ?? response.StatusCode.ToString(),
             ErrorMessage: error?.Message ?? "Pantograph generation queue request failed.");
     }
@@ -217,15 +226,42 @@ public sealed class HttpPantographBridge : IPantographBridge
         }
     }
 
-    private sealed record CreateSessionResponse(string SessionId);
+    private object[]? BuildOutputTargets()
+    {
+        if (string.IsNullOrWhiteSpace(_options.OutputNodeId) || string.IsNullOrWhiteSpace(_options.OutputPortId))
+        {
+            return null;
+        }
 
-    private sealed record QueueRunResponse(string RunId);
+        return new object[]
+        {
+            new
+            {
+                node_id = _options.OutputNodeId,
+                port_id = _options.OutputPortId,
+            },
+        };
+    }
 
-    private sealed record GetSessionStatusResponse(SessionDocument Session);
+    private sealed record CreateSessionResponse(
+        [property: JsonPropertyName("session_id")] string SessionId);
+
+    private sealed record QueueRunResponse(
+        [property: JsonPropertyName("run_id")] string RunId,
+        [property: JsonPropertyName("outputs")] IReadOnlyList<QueueRunOutput> Outputs,
+        [property: JsonPropertyName("timing_ms")] long TimingMs);
+
+    private sealed record QueueRunOutput(
+        [property: JsonPropertyName("node_id")] string NodeId,
+        [property: JsonPropertyName("port_id")] string PortId,
+        [property: JsonPropertyName("value")] JsonElement Value);
+
+    private sealed record GetSessionStatusResponse(
+        [property: JsonPropertyName("session")] SessionDocument Session);
 
     private sealed record SessionDocument(
-        string SessionId,
-        string State,
-        int QueuedRuns,
-        string? ActiveRunId);
+        [property: JsonPropertyName("session_id")] string SessionId,
+        [property: JsonPropertyName("state")] string State,
+        [property: JsonPropertyName("queued_runs")] int QueuedRuns,
+        [property: JsonPropertyName("active_run_id")] string? ActiveRunId);
 }

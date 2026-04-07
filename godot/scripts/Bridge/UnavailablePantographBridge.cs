@@ -27,6 +27,7 @@ public sealed class UnavailablePantographBridge : IPantographBridge
         return Task.FromResult(new PantographRunResult(
             Success: false,
             RunId: null,
+            Outputs: Array.Empty<PantographOutputBinding>(),
             ErrorCode: "bridge_unavailable",
             ErrorMessage: _message));
     }
@@ -47,4 +48,3 @@ public sealed class UnavailablePantographBridge : IPantographBridge
         return Task.CompletedTask;
     }
 }
-

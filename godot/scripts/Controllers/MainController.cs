@@ -34,10 +34,11 @@ public partial class MainController : Control
         _statusLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/StatusLabel");
 
         _appStateService = new AppStateService();
+        var appPaths = AppPaths.BuildDefault();
         _generationService = new GenerationService(
             _appStateService,
-            PantographBridgeFactory.CreateDefault());
-        var appPaths = AppPaths.BuildDefault();
+            PantographBridgeFactory.CreateDefault(),
+            new GeneratedImageStore(appPaths));
         var stateStore = new JsonFileAppStateStore(appPaths.StateFilePath);
         _appBootstrapService = new AppBootstrapService(_appStateService, stateStore);
         _appStateService.SnapshotChanged += HandleSnapshotChanged;

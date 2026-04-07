@@ -1,5 +1,7 @@
 using Pixapillars.Bridge;
+using Pixapillars.Infrastructure;
 using Pixapillars.Models;
+using System.Text.Json;
 
 namespace Pixapillars.Services;
 
@@ -10,11 +12,16 @@ public sealed class GenerationService
 
     private readonly AppStateService _appStateService;
     private readonly IPantographBridge _bridge;
+    private readonly GeneratedImageStore _generatedImageStore;
 
-    public GenerationService(AppStateService appStateService, IPantographBridge bridge)
+    public GenerationService(
+        AppStateService appStateService,
+        IPantographBridge bridge,
+        GeneratedImageStore generatedImageStore)
     {
         _appStateService = appStateService ?? throw new ArgumentNullException(nameof(appStateService));
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
+        _generatedImageStore = generatedImageStore ?? throw new ArgumentNullException(nameof(generatedImageStore));
     }
 
     public async Task<GenerationSubmissionResult> QueuePageGenerationAsync(
@@ -53,12 +60,27 @@ public sealed class GenerationService
         _appStateService.UpsertJob(job);
 
         var runResult = await _bridge.QueueGenerationAsync(runRequest, cancellationToken);
-        var finalState = runResult.Success
-            ? GenerationJobState.Running
-            : GenerationJobState.Failed;
-        var finalMessage = runResult.Success
-            ? BuildQueuedMessage(runResult.RunId)
-            : runResult.ErrorMessage ?? "Pantograph rejected the generation request.";
+        var finalState = GenerationJobState.Failed;
+        var finalMessage = runResult.ErrorMessage ?? "Pantograph rejected the generation request.";
+
+        if (runResult.Success)
+        {
+            var importedCount = await ImportGeneratedOutputsAsync(
+                pageId,
+                runResult.Outputs,
+                cancellationToken);
+
+            if (importedCount > 0)
+            {
+                finalState = GenerationJobState.Completed;
+                finalMessage = BuildCompletedMessage(runResult.RunId, importedCount);
+            }
+            else
+            {
+                finalState = GenerationJobState.Failed;
+                finalMessage = "Run completed but no importable image outputs were returned.";
+            }
+        }
 
         var updatedJob = job with
         {
@@ -167,11 +189,12 @@ public sealed class GenerationService
         SessionHandle? Session,
         string? ErrorMessage);
 
-    private static string BuildQueuedMessage(string? runId)
+    private static string BuildCompletedMessage(string? runId, int importedCount)
     {
-        return string.IsNullOrWhiteSpace(runId)
-            ? "Queued generation request."
-            : $"Queued generation request ({runId}).";
+        var runIdSuffix = string.IsNullOrWhiteSpace(runId)
+            ? string.Empty
+            : $" ({runId})";
+        return $"Imported {importedCount} generated image(s){runIdSuffix}.";
     }
 
     private static bool IsTerminal(GenerationJobState state)
@@ -209,5 +232,82 @@ public sealed class GenerationService
                 "Session entered a failed state.",
             _ => "Session status is unknown.",
         };
+    }
+
+    private async Task<int> ImportGeneratedOutputsAsync(
+        string pageId,
+        IReadOnlyList<PantographOutputBinding> outputs,
+        CancellationToken cancellationToken)
+    {
+        var sourcePaths = ExtractImagePaths(outputs);
+        if (sourcePaths.Count == 0)
+        {
+            return 0;
+        }
+
+        var importedAssets = await _generatedImageStore.ImportFilesAsync(
+            pageId,
+            sourcePaths,
+            cancellationToken);
+
+        foreach (var asset in importedAssets)
+        {
+            var image = new ImageRecord(
+                Guid.NewGuid().ToString("N"),
+                pageId,
+                asset.LocalPath,
+                asset.ThumbnailPath,
+                isHearted: false,
+                asset.ImportedAt);
+
+            _appStateService.UpsertImage(image);
+        }
+
+        return importedAssets.Count;
+    }
+
+    private static IReadOnlyList<string> ExtractImagePaths(IReadOnlyList<PantographOutputBinding> outputs)
+    {
+        var paths = new List<string>();
+        foreach (var output in outputs)
+        {
+            ExtractPathsFromValue(output.Value, paths);
+        }
+
+        return paths
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    private static void ExtractPathsFromValue(JsonElement value, List<string> paths)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.String:
+            {
+                var stringValue = value.GetString();
+                if (!string.IsNullOrWhiteSpace(stringValue))
+                {
+                    paths.Add(stringValue);
+                }
+                break;
+            }
+            case JsonValueKind.Array:
+            {
+                foreach (var child in value.EnumerateArray())
+                {
+                    ExtractPathsFromValue(child, paths);
+                }
+                break;
+            }
+            case JsonValueKind.Object:
+            {
+                if (value.TryGetProperty("path", out var pathValue))
+                {
+                    ExtractPathsFromValue(pathValue, paths);
+                }
+                break;
+            }
+        }
     }
 }

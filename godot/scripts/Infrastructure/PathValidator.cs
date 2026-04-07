@@ -16,5 +16,15 @@ public static class PathValidator
             ? resolved
             : null;
     }
-}
 
+    public static string? ResolveExistingFile(string inputPath)
+    {
+        if (string.IsNullOrWhiteSpace(inputPath))
+        {
+            return null;
+        }
+
+        var resolved = Path.GetFullPath(inputPath);
+        return File.Exists(resolved) ? resolved : null;
+    }
+}

@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Pixapillars.Bridge;
 
 public sealed record PantographSessionRequest(
@@ -10,7 +12,9 @@ public sealed record PantographBridgeOptions(
     string ApiToken,
     string WorkflowId,
     string PromptNodeId,
-    string PromptPortId);
+    string PromptPortId,
+    string? OutputNodeId,
+    string? OutputPortId);
 
 public sealed record PantographSessionResult(
     bool Success,
@@ -27,8 +31,14 @@ public sealed record PantographRunRequest(
 public sealed record PantographRunResult(
     bool Success,
     string? RunId,
+    IReadOnlyList<PantographOutputBinding> Outputs,
     string? ErrorCode,
     string? ErrorMessage);
+
+public sealed record PantographOutputBinding(
+    string NodeId,
+    string PortId,
+    JsonElement Value);
 
 public sealed record PantographSessionStatus(
     string SessionId,
