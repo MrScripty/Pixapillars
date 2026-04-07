@@ -1,7 +1,10 @@
+using Godot;
+
 namespace Pixapillars.Infrastructure;
 
 public sealed class GeneratedImageStore
 {
+    private const int ThumbnailMaxEdge = 256;
     private readonly AppPaths _appPaths;
 
     public GeneratedImageStore(AppPaths appPaths)
@@ -24,7 +27,9 @@ public sealed class GeneratedImageStore
         }
 
         var pageImageDirectory = Path.Combine(_appPaths.ImageRoot, pageId);
+        var pageThumbnailDirectory = Path.Combine(_appPaths.ThumbnailRoot, pageId);
         Directory.CreateDirectory(pageImageDirectory);
+        Directory.CreateDirectory(pageThumbnailDirectory);
 
         foreach (var sourcePath in sourcePaths)
         {
@@ -37,20 +42,67 @@ public sealed class GeneratedImageStore
             }
 
             var extension = Path.GetExtension(resolvedSourcePath);
-            var targetFileName = $"{DateTimeOffset.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}{extension}";
+            var assetId = $"{DateTimeOffset.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}";
+            var targetFileName = $"{assetId}{extension}";
             var targetPath = Path.Combine(pageImageDirectory, targetFileName);
+            var thumbnailPath = Path.Combine(pageThumbnailDirectory, $"{assetId}.png");
 
             await using var sourceStream = File.OpenRead(resolvedSourcePath);
             await using var targetStream = File.Create(targetPath);
             await sourceStream.CopyToAsync(targetStream, cancellationToken);
 
+            var thumbnailGenerated = await CreateThumbnailAsync(
+                targetPath,
+                thumbnailPath,
+                cancellationToken);
+
             imported.Add(new ImportedImageAsset(
                 targetPath,
-                targetPath,
+                thumbnailGenerated ? thumbnailPath : targetPath,
                 DateTimeOffset.UtcNow));
         }
 
         return imported;
+    }
+
+    private static Task<bool> CreateThumbnailAsync(
+        string sourcePath,
+        string thumbnailPath,
+        CancellationToken cancellationToken)
+    {
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var image = Image.LoadFromFile(sourcePath);
+            if (image == null || image.IsEmpty())
+            {
+                return false;
+            }
+
+            var originalWidth = image.GetWidth();
+            var originalHeight = image.GetHeight();
+            if (originalWidth <= 0 || originalHeight <= 0)
+            {
+                return false;
+            }
+
+            var scale = Math.Min(
+                1.0f,
+                Math.Min(
+                    (float)ThumbnailMaxEdge / originalWidth,
+                    (float)ThumbnailMaxEdge / originalHeight));
+
+            var thumbnailWidth = Math.Max(1, (int)Math.Round(originalWidth * scale));
+            var thumbnailHeight = Math.Max(1, (int)Math.Round(originalHeight * scale));
+
+            if (thumbnailWidth != originalWidth || thumbnailHeight != originalHeight)
+            {
+                image.Resize(thumbnailWidth, thumbnailHeight, Image.Interpolation.Trilinear);
+            }
+
+            return image.SavePng(thumbnailPath) == Error.Ok;
+        }, cancellationToken);
     }
 }
 

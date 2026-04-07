@@ -35,3 +35,7 @@ variables:
 The prompt and output node/port variables exist because workflow I/O discovery
 is not yet wired into the host. They make the current binding assumptions
 explicit instead of burying them inside the transport adapter.
+
+Generated images are copied into app-managed storage and receive thumbnail
+derivatives so the Godot shell can render feed previews from thumbnails instead
+of loading full-resolution assets by default.

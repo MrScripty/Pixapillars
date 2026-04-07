@@ -12,7 +12,7 @@ utilities that support the C# application layer without owning business rules.
 | `AppJson.cs` | Shared JSON serializer configuration for persisted data and bridge payloads. |
 | `IAppStateStore.cs` | Interface for loading and saving application state documents. |
 | `JsonFileAppStateStore.cs` | Atomic JSON file persistence for host-owned app state. |
-| `GeneratedImageStore.cs` | Imports generated image files into app-managed storage. |
+| `GeneratedImageStore.cs` | Imports generated image files and creates app-managed thumbnails. |
 
 ## Problem
 Path handling and environment-specific file layout need one implementation so
@@ -50,7 +50,8 @@ bridge code can share the same rules.
 ## Usage Examples
 Resolve app-owned storage roots through `AppPaths.BuildDefault` and persist the
 application state through `JsonFileAppStateStore`. Import Pantograph output
-files through `GeneratedImageStore`.
+files through `GeneratedImageStore`, which stores full-resolution assets under
+the image root and smaller thumbnails under the cache thumbnail root.
 
 ## API Consumer Contract
 - Consumed by services and bridge adapters before file I/O occurs.

@@ -8,6 +8,8 @@ namespace Pixapillars.Controllers;
 
 public partial class MainController : Control
 {
+    private const int ThumbnailIconSize = 96;
+
     private AppStateService? _appStateService;
     private AppBootstrapService? _appBootstrapService;
     private GenerationService? _generationService;
@@ -21,6 +23,7 @@ public partial class MainController : Control
     private Button? _refreshStatusButton;
     private Button? _heartImageButton;
     private Label? _statusLabel;
+    private readonly Dictionary<string, Texture2D> _thumbnailCache = new(StringComparer.Ordinal);
     private string _statusMessage = "Bootstrapping C# host...";
     private bool _isUpdatingPageList;
 
@@ -29,6 +32,10 @@ public partial class MainController : Control
         _pageList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/PageList");
         _jobList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/JobList");
         _imageList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/ImageList");
+        if (_imageList != null)
+        {
+            _imageList.FixedIconSize = new Vector2i(ThumbnailIconSize, ThumbnailIconSize);
+        }
         _currentPageLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/CurrentPageLabel");
         _promptInput = GetNodeOrNull<LineEdit>("MarginContainer/VBoxContainer/PromptInput");
         _createPageButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/CreatePageButton");
@@ -391,7 +398,37 @@ public partial class MainController : Control
             var index = _imageList.ItemCount;
             _imageList.AddItem($"{Path.GetFileName(image.LocalPath)}{heartSuffix}");
             _imageList.SetItemMetadata(index, image.Id);
+
+            var thumbnailTexture = LoadThumbnailTexture(image);
+            if (thumbnailTexture != null)
+            {
+                _imageList.SetItemIcon(index, thumbnailTexture);
+            }
         }
+    }
+
+    private Texture2D? LoadThumbnailTexture(ImageRecord image)
+    {
+        var resolvedThumbnailPath = PathValidator.ResolveExistingFile(image.ThumbnailPath);
+        if (resolvedThumbnailPath == null)
+        {
+            return null;
+        }
+
+        if (_thumbnailCache.TryGetValue(resolvedThumbnailPath, out var cachedTexture))
+        {
+            return cachedTexture;
+        }
+
+        var thumbnailImage = Image.LoadFromFile(resolvedThumbnailPath);
+        if (thumbnailImage == null || thumbnailImage.IsEmpty())
+        {
+            return null;
+        }
+
+        var texture = ImageTexture.CreateFromImage(thumbnailImage);
+        _thumbnailCache[resolvedThumbnailPath] = texture;
+        return texture;
     }
 
     private static string BuildStatusText(AppSnapshot snapshot, string statusMessage)
