@@ -1,0 +1,57 @@
+namespace Pixapillars.Models;
+
+public sealed record PromptPage(
+    string Id,
+    string Prompt,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record ImageRecord(
+    string Id,
+    string PageId,
+    string LocalPath,
+    string ThumbnailPath,
+    bool IsHearted,
+    DateTimeOffset CreatedAt);
+
+public sealed record ImageGroup(
+    string Id,
+    string Name,
+    DateTimeOffset CreatedAt);
+
+public sealed record GenerationJob(
+    string Id,
+    string PageId,
+    string SessionId,
+    string Prompt,
+    GenerationJobState State,
+    DateTimeOffset CreatedAt);
+
+public sealed record SessionHandle(
+    string SessionId,
+    string WorkflowId,
+    bool KeepAlive,
+    DateTimeOffset CreatedAt);
+
+public sealed record AppSnapshot(
+    IReadOnlyList<PromptPage> Pages,
+    IReadOnlyList<ImageGroup> Groups,
+    IReadOnlyList<ImageRecord> Images,
+    DateTimeOffset GeneratedAt);
+
+public sealed record AppStateDocument(
+    IReadOnlyList<PromptPage> Pages,
+    IReadOnlyList<ImageGroup> Groups,
+    IReadOnlyList<ImageRecord> Images,
+    IReadOnlyList<GenerationJob> Jobs,
+    IReadOnlyList<SessionHandle> Sessions,
+    DateTimeOffset SavedAt);
+
+public enum GenerationJobState
+{
+    Queued = 0,
+    Running = 1,
+    Completed = 2,
+    Failed = 3,
+    Cancelled = 4,
+}

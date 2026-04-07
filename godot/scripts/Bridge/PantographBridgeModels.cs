@@ -1,0 +1,48 @@
+namespace Pixapillars.Bridge;
+
+public sealed record PantographSessionRequest(
+    string WorkflowId,
+    string UsageProfile,
+    bool KeepAlive);
+
+public sealed record PantographBridgeOptions(
+    string BaseUrl,
+    string ApiToken,
+    string WorkflowId);
+
+public sealed record PantographSessionResult(
+    bool Success,
+    string? SessionId,
+    string? ErrorCode,
+    string? ErrorMessage);
+
+public sealed record PantographRunRequest(
+    string SessionId,
+    string PageId,
+    string Prompt,
+    int Priority);
+
+public sealed record PantographRunResult(
+    bool Success,
+    string? RunId,
+    string? ErrorCode,
+    string? ErrorMessage);
+
+public sealed record PantographSessionStatus(
+    string SessionId,
+    PantographSessionState State,
+    int QueuedRuns,
+    string? ActiveRunId);
+
+public sealed record PantographErrorEnvelope(
+    string Code,
+    string Message);
+
+public enum PantographSessionState
+{
+    Unknown = 0,
+    Idle = 1,
+    Running = 2,
+    Queued = 3,
+    Failed = 4,
+}

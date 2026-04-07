@@ -1,0 +1,230 @@
+using System.Net.Http.Headers;
+using System.Text;
+using Pixapillars.Infrastructure;
+
+namespace Pixapillars.Bridge;
+
+public sealed class HttpPantographBridge : IPantographBridge
+{
+    private readonly HttpClient _httpClient;
+    private readonly PantographBridgeOptions _options;
+
+    public HttpPantographBridge(HttpClient httpClient, PantographBridgeOptions options)
+    {
+        _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+    }
+
+    public async Task<PantographSessionResult> CreateSessionAsync(
+        PantographSessionRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var payload = new
+        {
+            workflow_id = request.WorkflowId,
+            usage_profile = request.UsageProfile,
+            keep_alive = request.KeepAlive,
+        };
+
+        var response = await SendAsync(
+            HttpMethod.Post,
+            "pixapillars/v1/sessions",
+            payload,
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            return await CreateFailedSessionResultAsync(response, cancellationToken);
+        }
+
+        var document = await response.Content.ReadFromJsonAsync<CreateSessionResponse>(
+            AppJson.Default,
+            cancellationToken);
+
+        return new PantographSessionResult(
+            Success: true,
+            SessionId: document?.SessionId,
+            ErrorCode: null,
+            ErrorMessage: null);
+    }
+
+    public async Task<PantographRunResult> QueueGenerationAsync(
+        PantographRunRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var payload = new
+        {
+            session_id = request.SessionId,
+            inputs = new object[]
+            {
+                new
+                {
+                    node_id = "prompt-input",
+                    port_id = "text",
+                    value = request.Prompt,
+                },
+            },
+            priority = request.Priority,
+            run_id = $"{request.PageId}-{Guid.NewGuid():N}",
+        };
+
+        var response = await SendAsync(
+            HttpMethod.Post,
+            $"pixapillars/v1/sessions/{request.SessionId}/runs",
+            payload,
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            return await CreateFailedRunResultAsync(response, cancellationToken);
+        }
+
+        var document = await response.Content.ReadFromJsonAsync<QueueRunResponse>(
+            AppJson.Default,
+            cancellationToken);
+
+        return new PantographRunResult(
+            Success: true,
+            RunId: document?.RunId,
+            ErrorCode: null,
+            ErrorMessage: null);
+    }
+
+    public async Task<PantographSessionStatus> GetSessionStatusAsync(
+        string sessionId,
+        CancellationToken cancellationToken)
+    {
+        var response = await SendAsync(
+            HttpMethod.Get,
+            $"pixapillars/v1/sessions/{sessionId}",
+            payload: null,
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            return new PantographSessionStatus(
+                sessionId,
+                PantographSessionState.Failed,
+                queuedRuns: 0,
+                activeRunId: null);
+        }
+
+        var document = await response.Content.ReadFromJsonAsync<GetSessionStatusResponse>(
+            AppJson.Default,
+            cancellationToken);
+
+        return new PantographSessionStatus(
+            document?.Session.SessionId ?? sessionId,
+            MapState(document?.Session.State),
+            document?.Session.QueuedRuns ?? 0,
+            document?.Session.ActiveRunId);
+    }
+
+    public async Task CloseSessionAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        var response = await SendAsync(
+            HttpMethod.Delete,
+            $"pixapillars/v1/sessions/{sessionId}",
+            payload: null,
+            cancellationToken);
+
+        response.EnsureSuccessStatusCode();
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(
+        HttpMethod method,
+        string relativePath,
+        object? payload,
+        CancellationToken cancellationToken)
+    {
+        var request = new HttpRequestMessage(method, BuildUri(relativePath));
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+        if (!string.IsNullOrWhiteSpace(_options.ApiToken))
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiToken);
+        }
+
+        if (payload != null)
+        {
+            var json = JsonSerializer.Serialize(payload, AppJson.Default);
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        }
+
+        return await _httpClient.SendAsync(request, cancellationToken);
+    }
+
+    private Uri BuildUri(string relativePath)
+    {
+        var normalizedBaseUrl = _options.BaseUrl.TrimEnd('/');
+        return new Uri($"{normalizedBaseUrl}/{relativePath}");
+    }
+
+    private static PantographSessionState MapState(string? state)
+    {
+        return state switch
+        {
+            "idle" => PantographSessionState.Idle,
+            "running" => PantographSessionState.Running,
+            "queued" => PantographSessionState.Queued,
+            _ => PantographSessionState.Unknown,
+        };
+    }
+
+    private static async Task<PantographSessionResult> CreateFailedSessionResultAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        var error = await TryReadErrorEnvelopeAsync(response, cancellationToken);
+        return new PantographSessionResult(
+            Success: false,
+            SessionId: null,
+            ErrorCode: error?.Code ?? response.StatusCode.ToString(),
+            ErrorMessage: error?.Message ?? "Pantograph session creation failed.");
+    }
+
+    private static async Task<PantographRunResult> CreateFailedRunResultAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        var error = await TryReadErrorEnvelopeAsync(response, cancellationToken);
+        return new PantographRunResult(
+            Success: false,
+            RunId: null,
+            ErrorCode: error?.Code ?? response.StatusCode.ToString(),
+            ErrorMessage: error?.Message ?? "Pantograph generation queue request failed.");
+    }
+
+    private static async Task<PantographErrorEnvelope?> TryReadErrorEnvelopeAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<PantographErrorEnvelope>(
+                AppJson.Default,
+                cancellationToken);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private sealed record CreateSessionResponse(string SessionId);
+
+    private sealed record QueueRunResponse(string RunId);
+
+    private sealed record GetSessionStatusResponse(SessionDocument Session);
+
+    private sealed record SessionDocument(
+        string SessionId,
+        string State,
+        int QueuedRuns,
+        string? ActiveRunId);
+}
+

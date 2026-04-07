@@ -1,0 +1,60 @@
+# Bridge
+
+## Purpose
+This directory contains the Pantograph integration contract and future adapter
+implementations used by the C# host.
+
+## Contents
+| File/Folder | Description |
+|-------------|-------------|
+| `IPantographBridge.cs` | Application-facing Pantograph bridge interface. |
+| `PantographBridgeModels.cs` | DTOs and enums for Pixapillars-to-Pantograph coordination. |
+| `HttpPantographBridge.cs` | HTTP adapter for a local Pixapillars Pantograph bridge service. |
+
+## Problem
+Pixapillars needs to integrate with Pantograph without letting workflow or
+session contract details leak throughout the Godot and C# codebase.
+
+## Constraints
+- The bridge must be replaceable later with direct bindings or Rust adapters.
+- Pantograph-specific failures must be normalized for the app host.
+- Lifecycle ownership for sessions and queued work must remain explicit.
+
+## Decision
+Define a narrow application-facing bridge contract now and defer the transport
+choice to later implementation slices.
+
+## Alternatives Rejected
+- Calling Pantograph details directly from controllers and services: rejected
+  because it would couple the host too tightly to backend semantics.
+
+## Invariants
+- Pantograph access flows through this directory's contracts.
+- Bridge DTOs remain stable enough for controllers and services to depend on.
+
+## Revisit Triggers
+- Direct bindings replace the lightweight bridge transport.
+- Streaming or event delivery needs a richer lifecycle contract.
+
+## Dependencies
+**Internal:** `../Models`  
+**External:** `System.Threading.Tasks`
+
+## Related ADRs
+- None identified as of 2026-04-07.
+- Reason: initial scaffold.
+- Revisit trigger: the bridge transport or ownership model changes.
+
+## Usage Examples
+Inject an `IPantographBridge` into generation services and treat it as the only
+Pantograph-facing dependency.
+
+## API Consumer Contract
+- Consumed by application services, not scene nodes directly.
+- Async methods must accept cancellation tokens when long-running.
+- Errors should be reported as structured bridge results rather than raw transport failures.
+
+## Structured Producer Contract
+- DTO field names and enum values define the host-side Pantograph contract.
+- Any transport-specific metadata should stay out of these types.
+- Contract changes require coordinated updates in services and persistence consumers.
