@@ -17,12 +17,21 @@ public sealed class GenerationService
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
     }
 
-    public async Task<GenerationJob> QueuePageGenerationAsync(
+    public async Task<GenerationSubmissionResult> QueuePageGenerationAsync(
         string pageId,
         string prompt,
         CancellationToken cancellationToken)
     {
-        var session = await EnsureSessionAsync(pageId, cancellationToken);
+        var sessionResult = await EnsureSessionAsync(pageId, cancellationToken);
+        if (!sessionResult.Success || sessionResult.Session == null)
+        {
+            return new GenerationSubmissionResult(
+                false,
+                sessionResult.ErrorMessage ?? "Failed to prepare a Pantograph session.",
+                null);
+        }
+
+        var session = sessionResult.Session;
         var runRequest = new PantographRunRequest(
             session.SessionId,
             pageId,
@@ -50,7 +59,12 @@ public sealed class GenerationService
         };
 
         _appStateService.UpsertJob(updatedJob);
-        return updatedJob;
+        return new GenerationSubmissionResult(
+            runResult.Success,
+            runResult.Success
+                ? $"Queued generation for page {pageId}."
+                : runResult.ErrorMessage ?? "Pantograph rejected the generation request.",
+            updatedJob);
     }
 
     public async Task<PantographSessionStatus> RefreshSessionStatusAsync(
@@ -66,7 +80,9 @@ public sealed class GenerationService
         _appStateService.RemoveSession(sessionId);
     }
 
-    private async Task<SessionHandle> EnsureSessionAsync(string pageId, CancellationToken cancellationToken)
+    private async Task<SessionResolutionResult> EnsureSessionAsync(
+        string pageId,
+        CancellationToken cancellationToken)
     {
         var existingJob = _appStateService.GetLatestJobForPage(pageId);
         if (existingJob != null)
@@ -74,11 +90,14 @@ public sealed class GenerationService
             var status = await _bridge.GetSessionStatusAsync(existingJob.SessionId, cancellationToken);
             if (status.State is PantographSessionState.Idle or PantographSessionState.Running or PantographSessionState.Queued)
             {
-                return new SessionHandle(
-                    existingJob.SessionId,
-                    DefaultWorkflowId,
-                    keepAlive: true,
-                    DateTimeOffset.UtcNow);
+                return new SessionResolutionResult(
+                    true,
+                    new SessionHandle(
+                        existingJob.SessionId,
+                        DefaultWorkflowId,
+                        keepAlive: true,
+                        DateTimeOffset.UtcNow),
+                    null);
             }
         }
 
@@ -90,7 +109,10 @@ public sealed class GenerationService
         var createResult = await _bridge.CreateSessionAsync(createRequest, cancellationToken);
         if (!createResult.Success || string.IsNullOrWhiteSpace(createResult.SessionId))
         {
-            throw new InvalidOperationException(createResult.ErrorMessage ?? "Failed to create Pantograph session.");
+            return new SessionResolutionResult(
+                false,
+                null,
+                createResult.ErrorMessage ?? "Failed to create Pantograph session.");
         }
 
         var session = new SessionHandle(
@@ -100,7 +122,11 @@ public sealed class GenerationService
             DateTimeOffset.UtcNow);
 
         _appStateService.UpsertSession(session);
-        return session;
+        return new SessionResolutionResult(true, session, null);
     }
-}
 
+    private sealed record SessionResolutionResult(
+        bool Success,
+        SessionHandle? Session,
+        string? ErrorMessage);
+}

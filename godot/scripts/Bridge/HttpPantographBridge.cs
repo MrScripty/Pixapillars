@@ -1,5 +1,7 @@
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using Pixapillars.Infrastructure;
 
 namespace Pixapillars.Bridge;
@@ -227,4 +229,3 @@ public sealed class HttpPantographBridge : IPantographBridge
         int QueuedRuns,
         string? ActiveRunId);
 }
-

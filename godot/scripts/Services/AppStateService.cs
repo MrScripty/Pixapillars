@@ -151,6 +151,11 @@ public sealed class AppStateService
             .FirstOrDefault();
     }
 
+    public PromptPage? GetPage(string pageId)
+    {
+        return _pages.FirstOrDefault(page => string.Equals(page.Id, pageId, StringComparison.Ordinal));
+    }
+
     private AppSnapshot CreateSnapshot()
     {
         return new AppSnapshot(

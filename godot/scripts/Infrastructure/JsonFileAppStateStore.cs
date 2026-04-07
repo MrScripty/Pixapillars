@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Pixapillars.Models;
 
 namespace Pixapillars.Infrastructure;
@@ -50,4 +51,3 @@ public sealed class JsonFileAppStateStore : IAppStateStore
         File.Move(tempFilePath, _stateFilePath, overwrite: true);
     }
 }
-

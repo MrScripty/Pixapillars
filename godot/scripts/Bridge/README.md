@@ -10,6 +10,8 @@ implementations used by the C# host.
 | `IPantographBridge.cs` | Application-facing Pantograph bridge interface. |
 | `PantographBridgeModels.cs` | DTOs and enums for Pixapillars-to-Pantograph coordination. |
 | `HttpPantographBridge.cs` | HTTP adapter for a local Pixapillars Pantograph bridge service. |
+| `UnavailablePantographBridge.cs` | Safe fallback bridge for unconfigured local development. |
+| `PantographBridgeFactory.cs` | Default bridge creation based on environment configuration. |
 
 ## Problem
 Pixapillars needs to integrate with Pantograph without letting workflow or
@@ -46,8 +48,8 @@ choice to later implementation slices.
 - Revisit trigger: the bridge transport or ownership model changes.
 
 ## Usage Examples
-Inject an `IPantographBridge` into generation services and treat it as the only
-Pantograph-facing dependency.
+Create the default bridge through `PantographBridgeFactory.CreateDefault()` and
+inject the returned `IPantographBridge` into generation services.
 
 ## API Consumer Contract
 - Consumed by application services, not scene nodes directly.

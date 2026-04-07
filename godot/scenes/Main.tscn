@@ -31,7 +31,14 @@ theme_override_constants/separation = 16
 layout_mode = 2
 text = "Pixapillars"
 
+[node name="PromptInput" type="LineEdit" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+placeholder_text = "Describe the next image page..."
+
+[node name="QueueButton" type="Button" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Queue Generation"
+
 [node name="StatusLabel" type="Label" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
 text = "Bootstrapping C# host..."
-

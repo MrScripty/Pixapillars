@@ -47,6 +47,11 @@ public sealed record AppStateDocument(
     IReadOnlyList<SessionHandle> Sessions,
     DateTimeOffset SavedAt);
 
+public sealed record GenerationSubmissionResult(
+    bool Success,
+    string Message,
+    GenerationJob? Job);
+
 public enum GenerationJobState
 {
     Queued = 0,
