@@ -31,6 +31,15 @@ theme_override_constants/separation = 16
 layout_mode = 2
 text = "Pixapillars"
 
+[node name="PageListLabel" type="Label" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Prompt Pages"
+
+[node name="PageList" type="ItemList" parent="MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(0, 180)
+layout_mode = 2
+select_mode = 0
+
 [node name="PromptInput" type="LineEdit" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
 placeholder_text = "Describe the next image page..."

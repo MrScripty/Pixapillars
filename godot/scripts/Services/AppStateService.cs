@@ -9,6 +9,7 @@ public sealed class AppStateService
     private readonly List<ImageRecord> _images = new();
     private readonly List<GenerationJob> _jobs = new();
     private readonly List<SessionHandle> _sessions = new();
+    private string? _currentPageId;
 
     public event Action<AppSnapshot>? SnapshotChanged;
 
@@ -22,6 +23,7 @@ public sealed class AppStateService
             _images.ToArray(),
             _jobs.ToArray(),
             _sessions.ToArray(),
+            _currentPageId,
             DateTimeOffset.UtcNow);
     }
 
@@ -40,6 +42,7 @@ public sealed class AppStateService
             _images.AddRange(document.Images);
             _jobs.AddRange(document.Jobs);
             _sessions.AddRange(document.Sessions);
+            _currentPageId = document.CurrentPageId;
         }
 
         PublishSnapshot();
@@ -54,8 +57,21 @@ public sealed class AppStateService
             DateTimeOffset.UtcNow);
 
         _pages.Add(page);
+        _currentPageId = page.Id;
         PublishSnapshot();
         return page;
+    }
+
+    public bool SelectPage(string pageId)
+    {
+        if (_pages.All(page => !string.Equals(page.Id, pageId, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        _currentPageId = pageId;
+        PublishSnapshot();
+        return true;
     }
 
     public ImageGroup CreateGroup(string name)
@@ -156,6 +172,11 @@ public sealed class AppStateService
         return _pages.FirstOrDefault(page => string.Equals(page.Id, pageId, StringComparison.Ordinal));
     }
 
+    public PromptPage? GetCurrentPage()
+    {
+        return _currentPageId == null ? null : GetPage(_currentPageId);
+    }
+
     private AppSnapshot CreateSnapshot()
     {
         return new AppSnapshot(
@@ -168,6 +189,7 @@ public sealed class AppStateService
             _images
                 .OrderBy(image => image.CreatedAt)
                 .ToArray(),
+            _currentPageId,
             DateTimeOffset.UtcNow);
     }
 

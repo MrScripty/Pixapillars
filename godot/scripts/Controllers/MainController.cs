@@ -11,13 +11,16 @@ public partial class MainController : Control
     private AppStateService? _appStateService;
     private AppBootstrapService? _appBootstrapService;
     private GenerationService? _generationService;
+    private ItemList? _pageList;
     private LineEdit? _promptInput;
     private Button? _queueButton;
     private Label? _statusLabel;
     private string _statusMessage = "Bootstrapping C# host...";
+    private bool _isUpdatingPageList;
 
     public override async void _Ready()
     {
+        _pageList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/PageList");
         _promptInput = GetNodeOrNull<LineEdit>("MarginContainer/VBoxContainer/PromptInput");
         _queueButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/QueueButton");
         _statusLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/StatusLabel");
@@ -33,6 +36,10 @@ public partial class MainController : Control
         if (_queueButton != null)
         {
             _queueButton.Pressed += HandleQueuePressed;
+        }
+        if (_pageList != null)
+        {
+            _pageList.ItemSelected += HandlePageSelected;
         }
 
         await _appBootstrapService.RestoreAsync(CancellationToken.None);
@@ -64,6 +71,10 @@ public partial class MainController : Control
         {
             _queueButton.Pressed -= HandleQueuePressed;
         }
+        if (_pageList != null)
+        {
+            _pageList.ItemSelected -= HandlePageSelected;
+        }
 
         if (_appBootstrapService != null)
         {
@@ -73,6 +84,8 @@ public partial class MainController : Control
 
     private void HandleSnapshotChanged(AppSnapshot snapshot)
     {
+        SyncPageList(snapshot);
+
         if (_statusLabel == null)
         {
             return;
@@ -108,8 +121,68 @@ public partial class MainController : Control
         HandleSnapshotChanged(_appStateService.CurrentSnapshot);
     }
 
+    private void HandlePageSelected(long index)
+    {
+        if (_isUpdatingPageList || _appStateService == null || _pageList == null)
+        {
+            return;
+        }
+
+        if (index < 0 || index >= _pageList.ItemCount)
+        {
+            return;
+        }
+
+        var pageId = _pageList.GetItemMetadata((int)index).AsString();
+        if (string.IsNullOrWhiteSpace(pageId))
+        {
+            return;
+        }
+
+        if (_appStateService.SelectPage(pageId))
+        {
+            var page = _appStateService.GetCurrentPage();
+            _statusMessage = page == null
+                ? "Selected page."
+                : $"Selected page: {page.Prompt}.";
+        }
+    }
+
+    private void SyncPageList(AppSnapshot snapshot)
+    {
+        if (_pageList == null)
+        {
+            return;
+        }
+
+        _isUpdatingPageList = true;
+        _pageList.Clear();
+
+        var selectedIndex = -1;
+        for (var index = 0; index < snapshot.Pages.Count; index++)
+        {
+            var page = snapshot.Pages[index];
+            _pageList.AddItem(page.Prompt);
+            _pageList.SetItemMetadata(index, page.Id);
+            if (string.Equals(page.Id, snapshot.CurrentPageId, StringComparison.Ordinal))
+            {
+                selectedIndex = index;
+            }
+        }
+
+        if (selectedIndex >= 0)
+        {
+            _pageList.Select(selectedIndex);
+        }
+
+        _isUpdatingPageList = false;
+    }
+
     private static string BuildStatusText(AppSnapshot snapshot, string statusMessage)
     {
-        return $"{statusMessage} Pages: {snapshot.Pages.Count}, Groups: {snapshot.Groups.Count}, Images: {snapshot.Images.Count}.";
+        var currentPageSuffix = string.IsNullOrWhiteSpace(snapshot.CurrentPageId)
+            ? "No page selected."
+            : $"Current page: {snapshot.CurrentPageId}.";
+        return $"{statusMessage} Pages: {snapshot.Pages.Count}, Groups: {snapshot.Groups.Count}, Images: {snapshot.Images.Count}. {currentPageSuffix}";
     }
 }

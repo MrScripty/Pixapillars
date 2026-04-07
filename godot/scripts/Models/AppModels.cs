@@ -37,6 +37,7 @@ public sealed record AppSnapshot(
     IReadOnlyList<PromptPage> Pages,
     IReadOnlyList<ImageGroup> Groups,
     IReadOnlyList<ImageRecord> Images,
+    string? CurrentPageId,
     DateTimeOffset GeneratedAt);
 
 public sealed record AppStateDocument(
@@ -45,6 +46,7 @@ public sealed record AppStateDocument(
     IReadOnlyList<ImageRecord> Images,
     IReadOnlyList<GenerationJob> Jobs,
     IReadOnlyList<SessionHandle> Sessions,
+    string? CurrentPageId,
     DateTimeOffset SavedAt);
 
 public sealed record GenerationSubmissionResult(
