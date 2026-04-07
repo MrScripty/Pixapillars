@@ -82,6 +82,20 @@ select_mode = 0
 layout_mode = 2
 text = "Toggle Heart on Selected Image"
 
+[node name="SelectedImageLabel" type="Label" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Selected Image: none"
+
+[node name="LoadPreviewButton" type="Button" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Load Full Resolution Preview"
+
+[node name="ImagePreview" type="TextureRect" parent="MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(0, 320)
+layout_mode = 2
+expand_mode = 1
+stretch_mode = 5
+
 [node name="StatusLabel" type="Label" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
 text = "Bootstrapping C# host..."

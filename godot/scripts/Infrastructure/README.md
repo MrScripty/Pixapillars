@@ -51,7 +51,9 @@ bridge code can share the same rules.
 Resolve app-owned storage roots through `AppPaths.BuildDefault` and persist the
 application state through `JsonFileAppStateStore`. Import Pantograph output
 files through `GeneratedImageStore`, which stores full-resolution assets under
-the image root and smaller thumbnails under the cache thumbnail root.
+the image root and smaller thumbnails under the cache thumbnail root. Feed and
+list surfaces should prefer `ThumbnailPath`, while explicit preview/detail
+flows can opt into `LocalPath`.
 
 ## API Consumer Contract
 - Consumed by services and bridge adapters before file I/O occurs.

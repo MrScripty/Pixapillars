@@ -22,9 +22,14 @@ public partial class MainController : Control
     private Button? _queueButton;
     private Button? _refreshStatusButton;
     private Button? _heartImageButton;
+    private Label? _selectedImageLabel;
+    private Button? _loadPreviewButton;
+    private TextureRect? _imagePreview;
     private Label? _statusLabel;
     private readonly Dictionary<string, Texture2D> _thumbnailCache = new(StringComparer.Ordinal);
     private string _statusMessage = "Bootstrapping C# host...";
+    private string? _selectedImageId;
+    private string? _loadedPreviewImageId;
     private bool _isUpdatingPageList;
 
     public override async void _Ready()
@@ -42,6 +47,9 @@ public partial class MainController : Control
         _queueButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/QueueButton");
         _refreshStatusButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/RefreshStatusButton");
         _heartImageButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/HeartImageButton");
+        _selectedImageLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/SelectedImageLabel");
+        _loadPreviewButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/LoadPreviewButton");
+        _imagePreview = GetNodeOrNull<TextureRect>("MarginContainer/VBoxContainer/ImagePreview");
         _statusLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/StatusLabel");
 
         _appStateService = new AppStateService();
@@ -69,9 +77,17 @@ public partial class MainController : Control
         {
             _heartImageButton.Pressed += HandleHeartImagePressed;
         }
+        if (_loadPreviewButton != null)
+        {
+            _loadPreviewButton.Pressed += HandleLoadPreviewPressed;
+        }
         if (_pageList != null)
         {
             _pageList.ItemSelected += HandlePageSelected;
+        }
+        if (_imageList != null)
+        {
+            _imageList.ItemSelected += HandleImageSelected;
         }
 
         await _appBootstrapService.RestoreAsync(CancellationToken.None);
@@ -115,9 +131,17 @@ public partial class MainController : Control
         {
             _heartImageButton.Pressed -= HandleHeartImagePressed;
         }
+        if (_loadPreviewButton != null)
+        {
+            _loadPreviewButton.Pressed -= HandleLoadPreviewPressed;
+        }
         if (_pageList != null)
         {
             _pageList.ItemSelected -= HandlePageSelected;
+        }
+        if (_imageList != null)
+        {
+            _imageList.ItemSelected -= HandleImageSelected;
         }
 
         if (_appBootstrapService != null)
@@ -132,6 +156,7 @@ public partial class MainController : Control
         SyncCurrentPage(snapshot);
         SyncJobList(snapshot);
         SyncImageList(snapshot);
+        SyncSelectedImageDetails(snapshot);
 
         if (_statusLabel == null)
         {
@@ -297,6 +322,67 @@ public partial class MainController : Control
         HandleSnapshotChanged(_appStateService.CurrentSnapshot);
     }
 
+    private void HandleImageSelected(long index)
+    {
+        if (_imageList == null || index < 0 || index >= _imageList.ItemCount)
+        {
+            return;
+        }
+
+        var imageId = _imageList.GetItemMetadata((int)index).AsString();
+        _selectedImageId = string.IsNullOrWhiteSpace(imageId) ? null : imageId;
+        if (!string.Equals(_selectedImageId, _loadedPreviewImageId, StringComparison.Ordinal))
+        {
+            ClearLoadedPreview();
+        }
+
+        if (_appStateService != null)
+        {
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+        }
+    }
+
+    private void HandleLoadPreviewPressed()
+    {
+        if (_appStateService == null)
+        {
+            return;
+        }
+
+        var image = GetSelectedImage();
+        if (image == null)
+        {
+            _statusMessage = "Select an image before loading a full-resolution preview.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        var resolvedLocalPath = PathValidator.ResolveExistingFile(image.LocalPath);
+        if (resolvedLocalPath == null)
+        {
+            _statusMessage = "The selected image file is missing from app storage.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        var previewImage = Image.LoadFromFile(resolvedLocalPath);
+        if (previewImage == null || previewImage.IsEmpty())
+        {
+            _statusMessage = "Failed to load the selected full-resolution image.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        if (_imagePreview != null)
+        {
+            _imagePreview.Texture = ImageTexture.CreateFromImage(previewImage);
+        }
+
+        _loadedPreviewImageId = image.Id;
+        _statusMessage = $"Loaded full-resolution preview for {Path.GetFileName(image.LocalPath)}.";
+        HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+    }
+
     private void SyncPageList(AppSnapshot snapshot)
     {
         if (_pageList == null)
@@ -404,6 +490,48 @@ public partial class MainController : Control
             {
                 _imageList.SetItemIcon(index, thumbnailTexture);
             }
+
+            if (string.Equals(image.Id, _selectedImageId, StringComparison.Ordinal))
+            {
+                _imageList.Select(index);
+            }
+        }
+    }
+
+    private void SyncSelectedImageDetails(AppSnapshot snapshot)
+    {
+        var selectedImage = GetSelectedImage();
+        if (selectedImage == null
+            || !string.Equals(selectedImage.PageId, snapshot.CurrentPageId, StringComparison.Ordinal))
+        {
+            _selectedImageId = null;
+            ClearLoadedPreview();
+            if (_selectedImageLabel != null)
+            {
+                _selectedImageLabel.Text = "Selected Image: none";
+            }
+            if (_loadPreviewButton != null)
+            {
+                _loadPreviewButton.Disabled = true;
+            }
+            return;
+        }
+
+        if (_selectedImageLabel != null)
+        {
+            var heartSuffix = selectedImage.IsHearted ? " [hearted]" : string.Empty;
+            var previewSuffix = string.Equals(selectedImage.Id, _loadedPreviewImageId, StringComparison.Ordinal)
+                ? " [preview loaded]"
+                : string.Empty;
+            _selectedImageLabel.Text = $"Selected Image: {Path.GetFileName(selectedImage.LocalPath)}{heartSuffix}{previewSuffix}";
+        }
+
+        if (_loadPreviewButton != null)
+        {
+            _loadPreviewButton.Disabled = string.Equals(
+                selectedImage.Id,
+                _loadedPreviewImageId,
+                StringComparison.Ordinal);
         }
     }
 
@@ -429,6 +557,23 @@ public partial class MainController : Control
         var texture = ImageTexture.CreateFromImage(thumbnailImage);
         _thumbnailCache[resolvedThumbnailPath] = texture;
         return texture;
+    }
+
+    private ImageRecord? GetSelectedImage()
+    {
+        return _appStateService == null || string.IsNullOrWhiteSpace(_selectedImageId)
+            ? null
+            : _appStateService.GetImage(_selectedImageId);
+    }
+
+    private void ClearLoadedPreview()
+    {
+        if (_imagePreview != null)
+        {
+            _imagePreview.Texture = null;
+        }
+
+        _loadedPreviewImageId = null;
     }
 
     private static string BuildStatusText(AppSnapshot snapshot, string statusMessage)

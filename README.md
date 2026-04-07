@@ -38,4 +38,5 @@ explicit instead of burying them inside the transport adapter.
 
 Generated images are copied into app-managed storage and receive thumbnail
 derivatives so the Godot shell can render feed previews from thumbnails instead
-of loading full-resolution assets by default.
+of loading full-resolution assets by default. Full-resolution image loading is
+reserved for the selected-image preview flow.
