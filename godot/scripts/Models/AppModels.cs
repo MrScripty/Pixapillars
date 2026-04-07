@@ -23,9 +23,12 @@ public sealed record GenerationJob(
     string Id,
     string PageId,
     string SessionId,
+    string? RunId,
     string Prompt,
     GenerationJobState State,
-    DateTimeOffset CreatedAt);
+    string? StatusMessage,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
 
 public sealed record SessionHandle(
     string SessionId,

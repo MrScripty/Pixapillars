@@ -227,7 +227,13 @@ public partial class MainController : Control
 
         foreach (var job in jobs)
         {
-            _jobList.AddItem($"{job.State}: {job.Prompt}");
+            var runIdSuffix = string.IsNullOrWhiteSpace(job.RunId)
+                ? string.Empty
+                : $" [{job.RunId}]";
+            var statusMessage = string.IsNullOrWhiteSpace(job.StatusMessage)
+                ? string.Empty
+                : $" - {job.StatusMessage}";
+            _jobList.AddItem($"{job.State}: {job.Prompt}{runIdSuffix}{statusMessage}");
         }
     }
 

@@ -167,6 +167,22 @@ public sealed class AppStateService
             .FirstOrDefault();
     }
 
+    public IReadOnlyList<GenerationJob> GetJobsForPage(string pageId)
+    {
+        return _jobs
+            .Where(job => string.Equals(job.PageId, pageId, StringComparison.Ordinal))
+            .OrderByDescending(job => job.CreatedAt)
+            .ToArray();
+    }
+
+    public IReadOnlyList<ImageRecord> GetImagesForPage(string pageId)
+    {
+        return _images
+            .Where(image => string.Equals(image.PageId, pageId, StringComparison.Ordinal))
+            .OrderBy(image => image.CreatedAt)
+            .ToArray();
+    }
+
     public PromptPage? GetPage(string pageId)
     {
         return _pages.FirstOrDefault(page => string.Equals(page.Id, pageId, StringComparison.Ordinal));

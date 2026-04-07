@@ -38,13 +38,17 @@ public sealed class GenerationService
             prompt,
             priority: 0);
 
+        var createdAt = DateTimeOffset.UtcNow;
         var job = new GenerationJob(
             Guid.NewGuid().ToString("N"),
             pageId,
             session.SessionId,
+            RunId: null,
             prompt,
             GenerationJobState.Queued,
-            DateTimeOffset.UtcNow);
+            "Preparing generation request.",
+            createdAt,
+            createdAt);
 
         _appStateService.UpsertJob(job);
 
@@ -52,18 +56,22 @@ public sealed class GenerationService
         var finalState = runResult.Success
             ? GenerationJobState.Running
             : GenerationJobState.Failed;
+        var finalMessage = runResult.Success
+            ? BuildQueuedMessage(runResult.RunId)
+            : runResult.ErrorMessage ?? "Pantograph rejected the generation request.";
 
         var updatedJob = job with
         {
+            RunId = runResult.RunId,
             State = finalState,
+            StatusMessage = finalMessage,
+            UpdatedAt = DateTimeOffset.UtcNow,
         };
 
         _appStateService.UpsertJob(updatedJob);
         return new GenerationSubmissionResult(
             runResult.Success,
-            runResult.Success
-                ? $"Queued generation for page {pageId}."
-                : runResult.ErrorMessage ?? "Pantograph rejected the generation request.",
+            finalMessage,
             updatedJob);
     }
 
@@ -129,4 +137,11 @@ public sealed class GenerationService
         bool Success,
         SessionHandle? Session,
         string? ErrorMessage);
+
+    private static string BuildQueuedMessage(string? runId)
+    {
+        return string.IsNullOrWhiteSpace(runId)
+            ? "Queued generation request."
+            : $"Queued generation request ({runId}).";
+    }
 }
