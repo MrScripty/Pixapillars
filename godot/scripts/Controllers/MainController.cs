@@ -16,7 +16,8 @@ public partial class MainController : Control
     private ItemList? _pageList;
     private ItemList? _jobList;
     private ItemList? _groupList;
-    private ItemList? _imageList;
+    private GridContainer? _imageGrid;
+    private Label? _emptyImageLabel;
     private Label? _currentPageLabel;
     private LineEdit? _promptInput;
     private LineEdit? _groupNameInput;
@@ -42,11 +43,8 @@ public partial class MainController : Control
         _pageList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/PageList");
         _jobList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/JobList");
         _groupList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/GroupList");
-        _imageList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/ImageList");
-        if (_imageList != null)
-        {
-            _imageList.FixedIconSize = new Vector2i(ThumbnailIconSize, ThumbnailIconSize);
-        }
+        _emptyImageLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/ImageFeedScroll/ImageFeedVBox/EmptyImageLabel");
+        _imageGrid = GetNodeOrNull<GridContainer>("MarginContainer/VBoxContainer/ImageFeedScroll/ImageFeedVBox/ImageGrid");
         _currentPageLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/CurrentPageLabel");
         _promptInput = GetNodeOrNull<LineEdit>("MarginContainer/VBoxContainer/PromptInput");
         _groupNameInput = GetNodeOrNull<LineEdit>("MarginContainer/VBoxContainer/GroupNameInput");
@@ -105,10 +103,6 @@ public partial class MainController : Control
         if (_groupList != null)
         {
             _groupList.ItemSelected += HandleGroupSelected;
-        }
-        if (_imageList != null)
-        {
-            _imageList.ItemSelected += HandleImageSelected;
         }
 
         await _appBootstrapService.RestoreAsync(CancellationToken.None);
@@ -171,10 +165,6 @@ public partial class MainController : Control
         if (_groupList != null)
         {
             _groupList.ItemSelected -= HandleGroupSelected;
-        }
-        if (_imageList != null)
-        {
-            _imageList.ItemSelected -= HandleImageSelected;
         }
 
         if (_appBootstrapService != null)
@@ -372,32 +362,15 @@ public partial class MainController : Control
 
     private void HandleHeartImagePressed()
     {
-        if (_appStateService == null || _imageList == null)
+        if (_appStateService == null)
         {
             return;
         }
 
-        var selectedItems = _imageList.GetSelectedItems();
-        if (selectedItems.Length == 0)
-        {
-            _statusMessage = "Select an image before toggling its heart.";
-            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
-            return;
-        }
-
-        var selectedIndex = (int)selectedItems[0];
-        var imageId = _imageList.GetItemMetadata(selectedIndex).AsString();
-        if (string.IsNullOrWhiteSpace(imageId))
-        {
-            _statusMessage = "Selected image is missing metadata.";
-            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
-            return;
-        }
-
-        var image = _appStateService.GetImage(imageId);
+        var image = GetSelectedImage();
         if (image == null)
         {
-            _statusMessage = "Selected image could not be found in app state.";
+            _statusMessage = "Select an image before toggling its heart.";
             HandleSnapshotChanged(_appStateService.CurrentSnapshot);
             return;
         }
@@ -455,14 +428,8 @@ public partial class MainController : Control
         HandleSnapshotChanged(_appStateService.CurrentSnapshot);
     }
 
-    private void HandleImageSelected(long index)
+    private void HandleImageSelected(string imageId)
     {
-        if (_imageList == null || index < 0 || index >= _imageList.ItemCount)
-        {
-            return;
-        }
-
-        var imageId = _imageList.GetItemMetadata((int)index).AsString();
         _selectedImageId = string.IsNullOrWhiteSpace(imageId) ? null : imageId;
         if (!string.Equals(_selectedImageId, _loadedPreviewImageId, StringComparison.Ordinal))
         {
@@ -629,40 +596,40 @@ public partial class MainController : Control
 
     private void SyncImageList(AppSnapshot snapshot)
     {
-        if (_imageList == null)
+        if (_imageGrid == null)
         {
             return;
         }
 
-        _imageList.Clear();
+        foreach (var child in _imageGrid.GetChildren())
+        {
+            if (child is Node node)
+            {
+                node.QueueFree();
+            }
+        }
 
         var images = snapshot.Images
             .Where(image => string.Equals(image.PageId, snapshot.CurrentPageId, StringComparison.Ordinal))
             .Where(image => MatchesCurrentGroupFilter(image, snapshot.CurrentGroupFilterId))
             .ToArray();
 
+        if (_emptyImageLabel != null)
+        {
+            _emptyImageLabel.Visible = images.Length == 0;
+        }
+
         if (images.Length == 0)
         {
-            _imageList.AddItem("No images generated for this page yet.");
             return;
         }
 
         foreach (var image in images)
         {
-            var heartSuffix = image.IsHearted ? " [hearted]" : string.Empty;
-            var index = _imageList.ItemCount;
-            _imageList.AddItem($"{Path.GetFileName(image.LocalPath)}{heartSuffix}");
-            _imageList.SetItemMetadata(index, image.Id);
-
-            var thumbnailTexture = LoadThumbnailTexture(image);
-            if (thumbnailTexture != null)
+            var tileButton = BuildImageTileButton(image);
+            if (tileButton != null)
             {
-                _imageList.SetItemIcon(index, thumbnailTexture);
-            }
-
-            if (string.Equals(image.Id, _selectedImageId, StringComparison.Ordinal))
-            {
-                _imageList.Select(index);
+                _imageGrid.AddChild(tileButton);
             }
         }
     }
@@ -736,6 +703,37 @@ public partial class MainController : Control
         var texture = ImageTexture.CreateFromImage(thumbnailImage);
         _thumbnailCache[resolvedThumbnailPath] = texture;
         return texture;
+    }
+
+    private Button? BuildImageTileButton(ImageRecord image)
+    {
+        var button = new Button
+        {
+            CustomMinimumSize = new Vector2(180, 156),
+            ToggleMode = true,
+            ButtonPressed = string.Equals(image.Id, _selectedImageId, StringComparison.Ordinal),
+            Text = BuildImageTileText(image),
+            TooltipText = image.LocalPath,
+        };
+
+        var thumbnailTexture = LoadThumbnailTexture(image);
+        if (thumbnailTexture != null)
+        {
+            button.Icon = thumbnailTexture;
+            button.ExpandIcon = true;
+        }
+
+        button.Pressed += () => HandleImageSelected(image.Id);
+        return button;
+    }
+
+    private static string BuildImageTileText(ImageRecord image)
+    {
+        var heartSuffix = image.IsHearted ? "\nhearted" : string.Empty;
+        var groupSuffix = image.GroupIds.Count == 0
+            ? string.Empty
+            : $"\n{image.GroupIds.Count} group(s)";
+        return $"{Path.GetFileName(image.LocalPath)}{heartSuffix}{groupSuffix}";
     }
 
     private ImageRecord? GetSelectedImage()

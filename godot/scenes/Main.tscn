@@ -94,10 +94,25 @@ text = "Toggle Selected Image In Selected Group"
 layout_mode = 2
 text = "Page Images"
 
-[node name="ImageList" type="ItemList" parent="MarginContainer/VBoxContainer"]
-custom_minimum_size = Vector2(0, 140)
+[node name="ImageFeedScroll" type="ScrollContainer" parent="MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(0, 280)
 layout_mode = 2
-select_mode = 0
+
+[node name="ImageFeedVBox" type="VBoxContainer" parent="MarginContainer/VBoxContainer/ImageFeedScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="EmptyImageLabel" type="Label" parent="MarginContainer/VBoxContainer/ImageFeedScroll/ImageFeedVBox"]
+layout_mode = 2
+text = "No images generated for this page yet."
+
+[node name="ImageGrid" type="GridContainer" parent="MarginContainer/VBoxContainer/ImageFeedScroll/ImageFeedVBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+columns = 3
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 12
 
 [node name="HeartImageButton" type="Button" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
