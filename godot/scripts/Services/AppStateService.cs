@@ -10,6 +10,7 @@ public sealed class AppStateService
     private readonly List<GenerationJob> _jobs = new();
     private readonly List<SessionHandle> _sessions = new();
     private string? _currentPageId;
+    private string? _currentGroupFilterId;
 
     public event Action<AppSnapshot>? SnapshotChanged;
 
@@ -24,6 +25,7 @@ public sealed class AppStateService
             _jobs.ToArray(),
             _sessions.ToArray(),
             _currentPageId,
+            _currentGroupFilterId,
             DateTimeOffset.UtcNow);
     }
 
@@ -39,10 +41,17 @@ public sealed class AppStateService
         {
             _pages.AddRange(document.Pages);
             _groups.AddRange(document.Groups);
-            _images.AddRange(document.Images);
+            _images.AddRange(document.Images.Select(NormalizeImageRecord));
             _jobs.AddRange(document.Jobs);
             _sessions.AddRange(document.Sessions);
             _currentPageId = document.CurrentPageId;
+            _currentGroupFilterId = document.CurrentGroupFilterId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_currentGroupFilterId)
+            && _groups.All(group => !string.Equals(group.Id, _currentGroupFilterId, StringComparison.Ordinal)))
+        {
+            _currentGroupFilterId = null;
         }
 
         PublishSnapshot();
@@ -106,20 +115,40 @@ public sealed class AppStateService
         return group;
     }
 
+    public bool SelectGroupFilter(string? groupId)
+    {
+        if (string.IsNullOrWhiteSpace(groupId))
+        {
+            _currentGroupFilterId = null;
+            PublishSnapshot();
+            return true;
+        }
+
+        if (_groups.All(group => !string.Equals(group.Id, groupId, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        _currentGroupFilterId = groupId;
+        PublishSnapshot();
+        return true;
+    }
+
     public ImageRecord UpsertImage(ImageRecord image)
     {
+        var normalizedImage = NormalizeImageRecord(image);
         var existingIndex = _images.FindIndex(candidate => candidate.Id == image.Id);
         if (existingIndex >= 0)
         {
-            _images[existingIndex] = image;
+            _images[existingIndex] = normalizedImage;
         }
         else
         {
-            _images.Add(image);
+            _images.Add(normalizedImage);
         }
 
         PublishSnapshot();
-        return image;
+        return normalizedImage;
     }
 
     public bool SetHearted(string imageId, bool isHearted)
@@ -132,6 +161,49 @@ public sealed class AppStateService
 
         var current = _images[existingIndex];
         _images[existingIndex] = current with { IsHearted = isHearted };
+        PublishSnapshot();
+        return true;
+    }
+
+    public bool ToggleImageGroupMembership(string imageId, string groupId)
+    {
+        if (string.IsNullOrWhiteSpace(groupId))
+        {
+            return false;
+        }
+
+        if (_groups.All(group => !string.Equals(group.Id, groupId, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        var existingIndex = _images.FindIndex(candidate => candidate.Id == imageId);
+        if (existingIndex < 0)
+        {
+            return false;
+        }
+
+        var current = _images[existingIndex];
+        var nextGroupIds = current.GroupIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        if (nextGroupIds.Contains(groupId, StringComparer.Ordinal))
+        {
+            nextGroupIds.RemoveAll(id => string.Equals(id, groupId, StringComparison.Ordinal));
+        }
+        else
+        {
+            nextGroupIds.Add(groupId);
+        }
+
+        _images[existingIndex] = current with
+        {
+            GroupIds = nextGroupIds
+                .OrderBy(id => id, StringComparer.Ordinal)
+                .ToArray(),
+        };
         PublishSnapshot();
         return true;
     }
@@ -216,6 +288,11 @@ public sealed class AppStateService
         return _pages.FirstOrDefault(page => string.Equals(page.Id, pageId, StringComparison.Ordinal));
     }
 
+    public ImageGroup? GetGroup(string groupId)
+    {
+        return _groups.FirstOrDefault(group => string.Equals(group.Id, groupId, StringComparison.Ordinal));
+    }
+
     public ImageRecord? GetImage(string imageId)
     {
         return _images.FirstOrDefault(image => string.Equals(image.Id, imageId, StringComparison.Ordinal));
@@ -245,11 +322,24 @@ public sealed class AppStateService
                 .OrderByDescending(session => session.CreatedAt)
                 .ToArray(),
             _currentPageId,
+            _currentGroupFilterId,
             DateTimeOffset.UtcNow);
     }
 
     private void PublishSnapshot()
     {
         SnapshotChanged?.Invoke(CreateSnapshot());
+    }
+
+    private static ImageRecord NormalizeImageRecord(ImageRecord image)
+    {
+        return image with
+        {
+            GroupIds = image.GroupIds?
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(id => id, StringComparer.Ordinal)
+                .ToArray() ?? Array.Empty<string>(),
+        };
     }
 }

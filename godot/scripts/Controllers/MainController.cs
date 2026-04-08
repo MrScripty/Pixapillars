@@ -15,13 +15,17 @@ public partial class MainController : Control
     private GenerationService? _generationService;
     private ItemList? _pageList;
     private ItemList? _jobList;
+    private ItemList? _groupList;
     private ItemList? _imageList;
     private Label? _currentPageLabel;
     private LineEdit? _promptInput;
+    private LineEdit? _groupNameInput;
     private Button? _createPageButton;
     private Button? _queueButton;
     private Button? _refreshStatusButton;
     private Button? _heartImageButton;
+    private Button? _createGroupButton;
+    private Button? _assignGroupButton;
     private Label? _selectedImageLabel;
     private Button? _loadPreviewButton;
     private TextureRect? _imagePreview;
@@ -31,11 +35,13 @@ public partial class MainController : Control
     private string? _selectedImageId;
     private string? _loadedPreviewImageId;
     private bool _isUpdatingPageList;
+    private bool _isUpdatingGroupList;
 
     public override async void _Ready()
     {
         _pageList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/PageList");
         _jobList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/JobList");
+        _groupList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/GroupList");
         _imageList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/ImageList");
         if (_imageList != null)
         {
@@ -43,10 +49,13 @@ public partial class MainController : Control
         }
         _currentPageLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/CurrentPageLabel");
         _promptInput = GetNodeOrNull<LineEdit>("MarginContainer/VBoxContainer/PromptInput");
+        _groupNameInput = GetNodeOrNull<LineEdit>("MarginContainer/VBoxContainer/GroupNameInput");
         _createPageButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/CreatePageButton");
         _queueButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/QueueButton");
         _refreshStatusButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/RefreshStatusButton");
         _heartImageButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/HeartImageButton");
+        _createGroupButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/CreateGroupButton");
+        _assignGroupButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/AssignGroupButton");
         _selectedImageLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/SelectedImageLabel");
         _loadPreviewButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/LoadPreviewButton");
         _imagePreview = GetNodeOrNull<TextureRect>("MarginContainer/VBoxContainer/ImagePreview");
@@ -77,6 +86,14 @@ public partial class MainController : Control
         {
             _heartImageButton.Pressed += HandleHeartImagePressed;
         }
+        if (_createGroupButton != null)
+        {
+            _createGroupButton.Pressed += HandleCreateGroupPressed;
+        }
+        if (_assignGroupButton != null)
+        {
+            _assignGroupButton.Pressed += HandleAssignGroupPressed;
+        }
         if (_loadPreviewButton != null)
         {
             _loadPreviewButton.Pressed += HandleLoadPreviewPressed;
@@ -84,6 +101,10 @@ public partial class MainController : Control
         if (_pageList != null)
         {
             _pageList.ItemSelected += HandlePageSelected;
+        }
+        if (_groupList != null)
+        {
+            _groupList.ItemSelected += HandleGroupSelected;
         }
         if (_imageList != null)
         {
@@ -131,6 +152,14 @@ public partial class MainController : Control
         {
             _heartImageButton.Pressed -= HandleHeartImagePressed;
         }
+        if (_createGroupButton != null)
+        {
+            _createGroupButton.Pressed -= HandleCreateGroupPressed;
+        }
+        if (_assignGroupButton != null)
+        {
+            _assignGroupButton.Pressed -= HandleAssignGroupPressed;
+        }
         if (_loadPreviewButton != null)
         {
             _loadPreviewButton.Pressed -= HandleLoadPreviewPressed;
@@ -138,6 +167,10 @@ public partial class MainController : Control
         if (_pageList != null)
         {
             _pageList.ItemSelected -= HandlePageSelected;
+        }
+        if (_groupList != null)
+        {
+            _groupList.ItemSelected -= HandleGroupSelected;
         }
         if (_imageList != null)
         {
@@ -155,6 +188,7 @@ public partial class MainController : Control
         SyncPageList(snapshot);
         SyncCurrentPage(snapshot);
         SyncJobList(snapshot);
+        SyncGroupList(snapshot);
         SyncImageList(snapshot);
         SyncSelectedImageDetails(snapshot);
 
@@ -234,6 +268,28 @@ public partial class MainController : Control
         HandleSnapshotChanged(_appStateService.CurrentSnapshot);
     }
 
+    private void HandleCreateGroupPressed()
+    {
+        if (_appStateService == null || _groupNameInput == null)
+        {
+            return;
+        }
+
+        var groupName = _groupNameInput.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(groupName))
+        {
+            _statusMessage = "Enter a group name before creating a group.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        var group = _appStateService.CreateGroup(groupName);
+        _appStateService.SelectGroupFilter(group.Id);
+        _groupNameInput.Clear();
+        _statusMessage = $"Created group: {group.Name}.";
+        HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+    }
+
     private void HandlePageSelected(long index)
     {
         if (_isUpdatingPageList || _appStateService == null || _pageList == null)
@@ -258,6 +314,38 @@ public partial class MainController : Control
             _statusMessage = page == null
                 ? "Selected page."
                 : $"Selected page: {page.Prompt}.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+        }
+    }
+
+    private void HandleGroupSelected(long index)
+    {
+        if (_isUpdatingGroupList || _appStateService == null || _groupList == null)
+        {
+            return;
+        }
+
+        if (index < 0 || index >= _groupList.ItemCount)
+        {
+            return;
+        }
+
+        var groupId = _groupList.GetItemMetadata((int)index).AsString();
+        if (_appStateService.SelectGroupFilter(string.IsNullOrWhiteSpace(groupId) ? null : groupId))
+        {
+            if (string.IsNullOrWhiteSpace(groupId))
+            {
+                _statusMessage = "Showing all images for the current page.";
+            }
+            else
+            {
+                var group = _appStateService.GetGroup(groupId);
+                _statusMessage = group == null
+                    ? "Updated image filter."
+                    : $"Filtering images by group: {group.Name}.";
+            }
+
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
         }
     }
 
@@ -319,6 +407,51 @@ public partial class MainController : Control
         _statusMessage = nextHeartedState
             ? $"Hearted image {Path.GetFileName(image.LocalPath)}."
             : $"Removed heart from image {Path.GetFileName(image.LocalPath)}.";
+        HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+    }
+
+    private void HandleAssignGroupPressed()
+    {
+        if (_appStateService == null)
+        {
+            return;
+        }
+
+        var selectedImage = GetSelectedImage();
+        if (selectedImage == null)
+        {
+            _statusMessage = "Select an image before assigning it to a group.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        var groupId = _appStateService.CurrentSnapshot.CurrentGroupFilterId;
+        if (string.IsNullOrWhiteSpace(groupId))
+        {
+            _statusMessage = "Select a group filter before toggling group membership.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        var group = _appStateService.GetGroup(groupId);
+        if (group == null)
+        {
+            _statusMessage = "Selected group filter is no longer available.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        var wasAssigned = selectedImage.GroupIds.Contains(groupId, StringComparer.Ordinal);
+        if (!_appStateService.ToggleImageGroupMembership(selectedImage.Id, groupId))
+        {
+            _statusMessage = "Failed to update group membership.";
+            HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            return;
+        }
+
+        _statusMessage = wasAssigned
+            ? $"Removed {Path.GetFileName(selectedImage.LocalPath)} from group {group.Name}."
+            : $"Added {Path.GetFileName(selectedImage.LocalPath)} to group {group.Name}.";
         HandleSnapshotChanged(_appStateService.CurrentSnapshot);
     }
 
@@ -459,6 +592,41 @@ public partial class MainController : Control
         }
     }
 
+    private void SyncGroupList(AppSnapshot snapshot)
+    {
+        if (_groupList == null)
+        {
+            return;
+        }
+
+        _isUpdatingGroupList = true;
+        _groupList.Clear();
+
+        _groupList.AddItem("All Images");
+        _groupList.SetItemMetadata(0, string.Empty);
+
+        var selectedIndex = string.IsNullOrWhiteSpace(snapshot.CurrentGroupFilterId) ? 0 : -1;
+        for (var index = 0; index < snapshot.Groups.Count; index++)
+        {
+            var group = snapshot.Groups[index];
+            var itemIndex = index + 1;
+            _groupList.AddItem(group.Name);
+            _groupList.SetItemMetadata(itemIndex, group.Id);
+
+            if (string.Equals(group.Id, snapshot.CurrentGroupFilterId, StringComparison.Ordinal))
+            {
+                selectedIndex = itemIndex;
+            }
+        }
+
+        if (selectedIndex >= 0)
+        {
+            _groupList.Select(selectedIndex);
+        }
+
+        _isUpdatingGroupList = false;
+    }
+
     private void SyncImageList(AppSnapshot snapshot)
     {
         if (_imageList == null)
@@ -470,6 +638,7 @@ public partial class MainController : Control
 
         var images = snapshot.Images
             .Where(image => string.Equals(image.PageId, snapshot.CurrentPageId, StringComparison.Ordinal))
+            .Where(image => MatchesCurrentGroupFilter(image, snapshot.CurrentGroupFilterId))
             .ToArray();
 
         if (images.Length == 0)
@@ -502,7 +671,8 @@ public partial class MainController : Control
     {
         var selectedImage = GetSelectedImage();
         if (selectedImage == null
-            || !string.Equals(selectedImage.PageId, snapshot.CurrentPageId, StringComparison.Ordinal))
+            || !string.Equals(selectedImage.PageId, snapshot.CurrentPageId, StringComparison.Ordinal)
+            || !MatchesCurrentGroupFilter(selectedImage, snapshot.CurrentGroupFilterId))
         {
             _selectedImageId = null;
             ClearLoadedPreview();
@@ -523,7 +693,16 @@ public partial class MainController : Control
             var previewSuffix = string.Equals(selectedImage.Id, _loadedPreviewImageId, StringComparison.Ordinal)
                 ? " [preview loaded]"
                 : string.Empty;
-            _selectedImageLabel.Text = $"Selected Image: {Path.GetFileName(selectedImage.LocalPath)}{heartSuffix}{previewSuffix}";
+            var groupNames = selectedImage.GroupIds
+                .Select(groupId => _appStateService?.GetGroup(groupId)?.Name)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Cast<string>()
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToArray();
+            var groupSuffix = groupNames.Length == 0
+                ? string.Empty
+                : $" Groups: {string.Join(", ", groupNames)}.";
+            _selectedImageLabel.Text = $"Selected Image: {Path.GetFileName(selectedImage.LocalPath)}{heartSuffix}{previewSuffix}{groupSuffix}";
         }
 
         if (_loadPreviewButton != null)
@@ -576,11 +755,21 @@ public partial class MainController : Control
         _loadedPreviewImageId = null;
     }
 
-    private static string BuildStatusText(AppSnapshot snapshot, string statusMessage)
+    private static bool MatchesCurrentGroupFilter(ImageRecord image, string? currentGroupFilterId)
+    {
+        return string.IsNullOrWhiteSpace(currentGroupFilterId)
+            || image.GroupIds.Contains(currentGroupFilterId, StringComparer.Ordinal);
+    }
+
+    private string BuildStatusText(AppSnapshot snapshot, string statusMessage)
     {
         var currentPageSuffix = string.IsNullOrWhiteSpace(snapshot.CurrentPageId)
             ? "No page selected."
             : $"Current page: {snapshot.CurrentPageId}.";
-        return $"{statusMessage} Pages: {snapshot.Pages.Count}, Groups: {snapshot.Groups.Count}, Images: {snapshot.Images.Count}, Jobs: {snapshot.Jobs.Count}. {currentPageSuffix}";
+        var groupFilterName = string.IsNullOrWhiteSpace(snapshot.CurrentGroupFilterId)
+            ? "all"
+            : _appStateService?.GetGroup(snapshot.CurrentGroupFilterId)?.Name ?? snapshot.CurrentGroupFilterId;
+        var groupFilterSuffix = $"Group filter: {groupFilterName}.";
+        return $"{statusMessage} Pages: {snapshot.Pages.Count}, Groups: {snapshot.Groups.Count}, Images: {snapshot.Images.Count}, Jobs: {snapshot.Jobs.Count}. {currentPageSuffix} {groupFilterSuffix}";
     }
 }

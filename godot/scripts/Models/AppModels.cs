@@ -12,6 +12,7 @@ public sealed record ImageRecord(
     string LocalPath,
     string ThumbnailPath,
     bool IsHearted,
+    IReadOnlyList<string> GroupIds,
     DateTimeOffset CreatedAt);
 
 public sealed record ImageGroup(
@@ -43,6 +44,7 @@ public sealed record AppSnapshot(
     IReadOnlyList<GenerationJob> Jobs,
     IReadOnlyList<SessionHandle> Sessions,
     string? CurrentPageId,
+    string? CurrentGroupFilterId,
     DateTimeOffset GeneratedAt);
 
 public sealed record AppStateDocument(
@@ -52,6 +54,7 @@ public sealed record AppStateDocument(
     IReadOnlyList<GenerationJob> Jobs,
     IReadOnlyList<SessionHandle> Sessions,
     string? CurrentPageId,
+    string? CurrentGroupFilterId,
     DateTimeOffset SavedAt);
 
 public sealed record GenerationSubmissionResult(

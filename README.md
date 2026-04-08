@@ -40,3 +40,6 @@ Generated images are copied into app-managed storage and receive thumbnail
 derivatives so the Godot shell can render feed previews from thumbnails instead
 of loading full-resolution assets by default. Full-resolution image loading is
 reserved for the selected-image preview flow.
+
+Imported images can also be assigned to local groups, and the current image
+feed can be filtered by the selected group without changing page ownership.

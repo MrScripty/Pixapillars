@@ -258,6 +258,7 @@ public sealed class GenerationService
                 asset.LocalPath,
                 asset.ThumbnailPath,
                 isHearted: false,
+                Array.Empty<string>(),
                 asset.ImportedAt);
 
             _appStateService.UpsertImage(image);

@@ -69,6 +69,27 @@ custom_minimum_size = Vector2(0, 140)
 layout_mode = 2
 select_mode = 0
 
+[node name="GroupListLabel" type="Label" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Groups"
+
+[node name="GroupList" type="ItemList" parent="MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(0, 120)
+layout_mode = 2
+select_mode = 0
+
+[node name="GroupNameInput" type="LineEdit" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+placeholder_text = "Create a new group..."
+
+[node name="CreateGroupButton" type="Button" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Create Group"
+
+[node name="AssignGroupButton" type="Button" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Toggle Selected Image In Selected Group"
+
 [node name="ImageListLabel" type="Label" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
 text = "Page Images"

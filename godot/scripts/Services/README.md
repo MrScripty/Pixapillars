@@ -7,7 +7,7 @@ state, orchestration, and lifecycle decisions.
 ## Contents
 | File/Folder | Description |
 |-------------|-------------|
-| `AppStateService.cs` | In-memory owner of pages, groups, images, and immutable snapshots. |
+| `AppStateService.cs` | In-memory owner of pages, groups, image grouping/filter state, and immutable snapshots. |
 | `GenerationService.cs` | Page-scoped generation orchestration and output ingestion over the Pantograph bridge. |
 | `AppBootstrapService.cs` | Startup and shutdown coordination for persisted app state. |
 
