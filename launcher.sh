@@ -196,6 +196,7 @@ case "${ACTION}" in
             install_godot
         fi
         check_project_files
+        setup_managed_state_env
         log "[install] restoring C# project dependencies"
         restore_dotnet
         log "[done] project dependencies restored"
