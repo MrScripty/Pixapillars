@@ -243,24 +243,13 @@ public partial class MainController : Control
             currentPage = _appStateService.UpdatePagePrompt(currentPage.Id, prompt) ?? currentPage;
         }
 
-        var result = await _generationService.QueuePageGenerationAsync(
-            currentPage.Id,
-            prompt,
-            CancellationToken.None);
-
-        _statusMessage = result.Success
-            ? result.Message
-            : $"Queue failed: {result.Message}";
-        if (result.Success)
-        {
-            _promptInput!.Clear();
-        }
+        await QueueGenerationForPageAsync(currentPage, prompt, clearPromptInput: true);
         HandleSnapshotChanged(_appStateService.CurrentSnapshot);
     }
 
-    private void HandleCreatePagePressed()
+    private async void HandleCreatePagePressed()
     {
-        if (_appStateService == null || _promptInput == null)
+        if (_appStateService == null || _generationService == null || _promptInput == null)
         {
             return;
         }
@@ -274,8 +263,8 @@ public partial class MainController : Control
         }
 
         var page = _appStateService.CreatePage(prompt);
-        _statusMessage = $"Created page: {page.Prompt}.";
-        _promptInput.Clear();
+        _statusMessage = $"Created page: {BuildPreviewText(page.Prompt, StatusPromptPreviewLength)}.";
+        await QueueGenerationForPageAsync(page, prompt, clearPromptInput: true);
         HandleSnapshotChanged(_appStateService.CurrentSnapshot);
     }
 
@@ -878,5 +867,31 @@ public partial class MainController : Control
         }
 
         return $"{normalized[..(maxLength - 1)]}…";
+    }
+
+    private async Task QueueGenerationForPageAsync(
+        PromptPage page,
+        string prompt,
+        bool clearPromptInput)
+    {
+        if (_generationService == null)
+        {
+            return;
+        }
+
+        var result = await _generationService.QueuePageGenerationAsync(
+            page.Id,
+            prompt,
+            CancellationToken.None);
+
+        var promptPreview = BuildPreviewText(prompt, StatusPromptPreviewLength);
+        _statusMessage = result.Success
+            ? $"Queued generation for {promptPreview}. {result.Message}"
+            : $"Queue failed for {promptPreview}: {result.Message}";
+
+        if (result.Success && clearPromptInput)
+        {
+            _promptInput?.Clear();
+        }
     }
 }
