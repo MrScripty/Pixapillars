@@ -18,120 +18,191 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/margin_left = 32
-theme_override_constants/margin_top = 32
-theme_override_constants/margin_right = 32
-theme_override_constants/margin_bottom = 32
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 24
 
-[node name="VBoxContainer" type="VBoxContainer" parent="MarginContainer"]
+[node name="RootColumns" type="HBoxContainer" parent="MarginContainer"]
 layout_mode = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 20
 
-[node name="TitleLabel" type="Label" parent="MarginContainer/VBoxContainer"]
+[node name="LeftPanel" type="PanelContainer" parent="MarginContainer/RootColumns"]
+custom_minimum_size = Vector2(320, 0)
+layout_mode = 2
+
+[node name="LeftPadding" type="MarginContainer" parent="MarginContainer/RootColumns/LeftPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 16
+
+[node name="LeftColumn" type="VBoxContainer" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TitleLabel" type="Label" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
 text = "Pixapillars"
 
-[node name="PageListLabel" type="Label" parent="MarginContainer/VBoxContainer"]
-layout_mode = 2
-text = "Prompt Pages"
-
-[node name="PageList" type="ItemList" parent="MarginContainer/VBoxContainer"]
-custom_minimum_size = Vector2(0, 180)
-layout_mode = 2
-select_mode = 0
-
-[node name="CurrentPageLabel" type="Label" parent="MarginContainer/VBoxContainer"]
+[node name="CurrentPageLabel" type="Label" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
 text = "Current Page: none"
 
-[node name="PromptInput" type="LineEdit" parent="MarginContainer/VBoxContainer"]
+[node name="PromptInput" type="LineEdit" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
 placeholder_text = "Describe the next image page..."
 
-[node name="CreatePageButton" type="Button" parent="MarginContainer/VBoxContainer"]
+[node name="PageButtonRow" type="HBoxContainer" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
-text = "Create Prompt Page"
+theme_override_constants/separation = 8
 
-[node name="QueueButton" type="Button" parent="MarginContainer/VBoxContainer"]
+[node name="CreatePageButton" type="Button" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageButtonRow"]
 layout_mode = 2
-text = "Queue Generation for Current Page"
+size_flags_horizontal = 3
+text = "New Page"
 
-[node name="RefreshStatusButton" type="Button" parent="MarginContainer/VBoxContainer"]
+[node name="QueueButton" type="Button" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageButtonRow"]
 layout_mode = 2
-text = "Refresh Session Status"
+size_flags_horizontal = 3
+text = "Queue"
 
-[node name="JobListLabel" type="Label" parent="MarginContainer/VBoxContainer"]
+[node name="RefreshStatusButton" type="Button" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
-text = "Generation Jobs"
+text = "Refresh Generation Status"
 
-[node name="JobList" type="ItemList" parent="MarginContainer/VBoxContainer"]
-custom_minimum_size = Vector2(0, 140)
+[node name="PageListLabel" type="Label" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
+layout_mode = 2
+text = "Pages"
+
+[node name="PageList" type="ItemList" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
+custom_minimum_size = Vector2(0, 220)
 layout_mode = 2
 select_mode = 0
 
-[node name="GroupListLabel" type="Label" parent="MarginContainer/VBoxContainer"]
+[node name="GroupListLabel" type="Label" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
 text = "Groups"
 
-[node name="GroupList" type="ItemList" parent="MarginContainer/VBoxContainer"]
-custom_minimum_size = Vector2(0, 120)
+[node name="GroupList" type="ItemList" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
+custom_minimum_size = Vector2(0, 160)
 layout_mode = 2
 select_mode = 0
 
-[node name="GroupNameInput" type="LineEdit" parent="MarginContainer/VBoxContainer"]
+[node name="GroupNameInput" type="LineEdit" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
 placeholder_text = "Create a new group..."
 
-[node name="CreateGroupButton" type="Button" parent="MarginContainer/VBoxContainer"]
+[node name="GroupButtonRow" type="HBoxContainer" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CreateGroupButton" type="Button" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupButtonRow"]
+layout_mode = 2
+size_flags_horizontal = 3
 text = "Create Group"
 
-[node name="AssignGroupButton" type="Button" parent="MarginContainer/VBoxContainer"]
+[node name="AssignGroupButton" type="Button" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupButtonRow"]
 layout_mode = 2
-text = "Toggle Selected Image In Selected Group"
+size_flags_horizontal = 3
+text = "Toggle In Group"
 
-[node name="ImageListLabel" type="Label" parent="MarginContainer/VBoxContainer"]
+[node name="CenterPanel" type="PanelContainer" parent="MarginContainer/RootColumns"]
 layout_mode = 2
-text = "Page Images"
+size_flags_horizontal = 3
 
-[node name="ImageFeedScroll" type="ScrollContainer" parent="MarginContainer/VBoxContainer"]
-custom_minimum_size = Vector2(0, 280)
+[node name="CenterPadding" type="MarginContainer" parent="MarginContainer/RootColumns/CenterPanel"]
 layout_mode = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 16
 
-[node name="ImageFeedVBox" type="VBoxContainer" parent="MarginContainer/VBoxContainer/ImageFeedScroll"]
+[node name="CenterColumn" type="VBoxContainer" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 12
 
-[node name="EmptyImageLabel" type="Label" parent="MarginContainer/VBoxContainer/ImageFeedScroll/ImageFeedVBox"]
+[node name="FeedHeader" type="Label" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn"]
+layout_mode = 2
+text = "Image Feed"
+
+[node name="ImageFeedScroll" type="ScrollContainer" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn"]
+custom_minimum_size = Vector2(0, 720)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="ImageFeedVBox" type="VBoxContainer" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="EmptyImageLabel" type="Label" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox"]
 layout_mode = 2
 text = "No images generated for this page yet."
 
-[node name="ImageGrid" type="GridContainer" parent="MarginContainer/VBoxContainer/ImageFeedScroll/ImageFeedVBox"]
+[node name="ImageGrid" type="GridContainer" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox"]
 layout_mode = 2
 size_flags_horizontal = 3
 columns = 3
 theme_override_constants/h_separation = 12
 theme_override_constants/v_separation = 12
 
-[node name="HeartImageButton" type="Button" parent="MarginContainer/VBoxContainer"]
+[node name="StatusLabel" type="Label" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn"]
 layout_mode = 2
-text = "Toggle Heart on Selected Image"
+text = "Bootstrapping C# host..."
 
-[node name="SelectedImageLabel" type="Label" parent="MarginContainer/VBoxContainer"]
+[node name="RightPanel" type="PanelContainer" parent="MarginContainer/RootColumns"]
+custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
+
+[node name="RightPadding" type="MarginContainer" parent="MarginContainer/RootColumns/RightPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 16
+
+[node name="RightColumn" type="VBoxContainer" parent="MarginContainer/RootColumns/RightPanel/RightPadding"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="InspectorHeader" type="Label" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
+layout_mode = 2
+text = "Selection"
+
+[node name="SelectedImageLabel" type="Label" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
+layout_mode = 2
+autowrap_mode = 3
 text = "Selected Image: none"
 
-[node name="LoadPreviewButton" type="Button" parent="MarginContainer/VBoxContainer"]
+[node name="InspectorButtonRow" type="HBoxContainer" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
 layout_mode = 2
-text = "Load Full Resolution Preview"
+theme_override_constants/separation = 8
 
-[node name="ImagePreview" type="TextureRect" parent="MarginContainer/VBoxContainer"]
-custom_minimum_size = Vector2(0, 320)
+[node name="HeartImageButton" type="Button" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/InspectorButtonRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Heart"
+
+[node name="LoadPreviewButton" type="Button" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/InspectorButtonRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Load Full Preview"
+
+[node name="ImagePreview" type="TextureRect" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
+custom_minimum_size = Vector2(0, 420)
 layout_mode = 2
 expand_mode = 1
 stretch_mode = 5
 
-[node name="StatusLabel" type="Label" parent="MarginContainer/VBoxContainer"]
+[node name="JobListLabel" type="Label" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
 layout_mode = 2
-text = "Bootstrapping C# host..."
+text = "Generation Jobs"
+
+[node name="JobList" type="ItemList" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
+custom_minimum_size = Vector2(0, 180)
+layout_mode = 2
+select_mode = 0

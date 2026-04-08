@@ -40,24 +40,24 @@ public partial class MainController : Control
 
     public override async void _Ready()
     {
-        _pageList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/PageList");
-        _jobList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/JobList");
-        _groupList = GetNodeOrNull<ItemList>("MarginContainer/VBoxContainer/GroupList");
-        _emptyImageLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/ImageFeedScroll/ImageFeedVBox/EmptyImageLabel");
-        _imageGrid = GetNodeOrNull<GridContainer>("MarginContainer/VBoxContainer/ImageFeedScroll/ImageFeedVBox/ImageGrid");
-        _currentPageLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/CurrentPageLabel");
-        _promptInput = GetNodeOrNull<LineEdit>("MarginContainer/VBoxContainer/PromptInput");
-        _groupNameInput = GetNodeOrNull<LineEdit>("MarginContainer/VBoxContainer/GroupNameInput");
-        _createPageButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/CreatePageButton");
-        _queueButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/QueueButton");
-        _refreshStatusButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/RefreshStatusButton");
-        _heartImageButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/HeartImageButton");
-        _createGroupButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/CreateGroupButton");
-        _assignGroupButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/AssignGroupButton");
-        _selectedImageLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/SelectedImageLabel");
-        _loadPreviewButton = GetNodeOrNull<Button>("MarginContainer/VBoxContainer/LoadPreviewButton");
-        _imagePreview = GetNodeOrNull<TextureRect>("MarginContainer/VBoxContainer/ImagePreview");
-        _statusLabel = GetNodeOrNull<Label>("MarginContainer/VBoxContainer/StatusLabel");
+        _pageList = GetNodeOrNull<ItemList>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageList");
+        _jobList = GetNodeOrNull<ItemList>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/JobList");
+        _groupList = GetNodeOrNull<ItemList>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupList");
+        _emptyImageLabel = GetNodeOrNull<Label>("MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox/EmptyImageLabel");
+        _imageGrid = GetNodeOrNull<GridContainer>("MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox/ImageGrid");
+        _currentPageLabel = GetNodeOrNull<Label>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/CurrentPageLabel");
+        _promptInput = GetNodeOrNull<LineEdit>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PromptInput");
+        _groupNameInput = GetNodeOrNull<LineEdit>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupNameInput");
+        _createPageButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageButtonRow/CreatePageButton");
+        _queueButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageButtonRow/QueueButton");
+        _refreshStatusButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/RefreshStatusButton");
+        _heartImageButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/InspectorButtonRow/HeartImageButton");
+        _createGroupButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupButtonRow/CreateGroupButton");
+        _assignGroupButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupButtonRow/AssignGroupButton");
+        _selectedImageLabel = GetNodeOrNull<Label>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/SelectedImageLabel");
+        _loadPreviewButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/InspectorButtonRow/LoadPreviewButton");
+        _imagePreview = GetNodeOrNull<TextureRect>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/ImagePreview");
+        _statusLabel = GetNodeOrNull<Label>("MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/StatusLabel");
 
         _appStateService = new AppStateService();
         var appPaths = AppPaths.BuildDefault();
