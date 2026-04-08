@@ -8,6 +8,8 @@ namespace Pixapillars.Controllers;
 
 public partial class MainController : Control
 {
+    private const int StatusPromptPreviewLength = 64;
+    private const int StatusNamePreviewLength = 28;
     private const int ThumbnailIconSize = 96;
     private const int TileFontSize = 12;
     private const float LayoutMarginWidth = 48.0f;
@@ -544,7 +546,7 @@ public partial class MainController : Control
 
         _currentPageLabel.Text = currentPage == null
             ? "Current Page: none"
-            : $"Current Page: {currentPage.Prompt}";
+            : $"Current Page: {BuildPreviewText(currentPage.Prompt, StatusPromptPreviewLength)}";
     }
 
     private void SyncJobList(AppSnapshot snapshot)
@@ -568,13 +570,10 @@ public partial class MainController : Control
 
         foreach (var job in jobs)
         {
-            var runIdSuffix = string.IsNullOrWhiteSpace(job.RunId)
-                ? string.Empty
-                : $" [{job.RunId}]";
             var statusMessage = string.IsNullOrWhiteSpace(job.StatusMessage)
                 ? string.Empty
-                : $" - {job.StatusMessage}";
-            _jobList.AddItem($"{job.State}: {job.Prompt}{runIdSuffix}{statusMessage}");
+                : $" - {BuildPreviewText(job.StatusMessage, 56)}";
+            _jobList.AddItem($"{job.State}: {BuildPreviewText(job.Prompt, 44)}{statusMessage}");
         }
     }
 
@@ -749,11 +748,12 @@ public partial class MainController : Control
 
     private static string BuildImageTileText(ImageRecord image)
     {
+        var displayName = BuildPreviewText(Path.GetFileName(image.LocalPath), 24);
         var heartSuffix = image.IsHearted ? "\nhearted" : string.Empty;
         var groupSuffix = image.GroupIds.Count == 0
             ? string.Empty
             : $"\n{image.GroupIds.Count} group(s)";
-        return $"{Path.GetFileName(image.LocalPath)}{heartSuffix}{groupSuffix}";
+        return $"{displayName}{heartSuffix}{groupSuffix}";
     }
 
     private ImageRecord? GetSelectedImage()
@@ -846,13 +846,37 @@ public partial class MainController : Control
 
     private string BuildStatusText(AppSnapshot snapshot, string statusMessage)
     {
-        var currentPageSuffix = string.IsNullOrWhiteSpace(snapshot.CurrentPageId)
-            ? "No page selected."
-            : $"Current page: {snapshot.CurrentPageId}.";
+        var currentPage = string.IsNullOrWhiteSpace(snapshot.CurrentPageId)
+            ? null
+            : snapshot.Pages.FirstOrDefault(page => string.Equals(page.Id, snapshot.CurrentPageId, StringComparison.Ordinal));
+        var currentPageSuffix = currentPage == null
+            ? "Current page: none."
+            : $"Current page: {BuildPreviewText(currentPage.Prompt, StatusPromptPreviewLength)}.";
         var groupFilterName = string.IsNullOrWhiteSpace(snapshot.CurrentGroupFilterId)
             ? "all"
             : _appStateService?.GetGroup(snapshot.CurrentGroupFilterId)?.Name ?? snapshot.CurrentGroupFilterId;
-        var groupFilterSuffix = $"Group filter: {groupFilterName}.";
-        return $"{statusMessage} Pages: {snapshot.Pages.Count}, Groups: {snapshot.Groups.Count}, Images: {snapshot.Images.Count}, Jobs: {snapshot.Jobs.Count}. {currentPageSuffix} {groupFilterSuffix}";
+        var groupFilterSuffix = $"Group filter: {BuildPreviewText(groupFilterName, StatusNamePreviewLength)}.";
+        var countsLine = $"Pages: {snapshot.Pages.Count}  Groups: {snapshot.Groups.Count}  Images: {snapshot.Images.Count}  Jobs: {snapshot.Jobs.Count}";
+        return string.Join(
+            "\n",
+            BuildPreviewText(statusMessage, 120),
+            countsLine,
+            $"{currentPageSuffix} {groupFilterSuffix}");
+    }
+
+    private static string BuildPreviewText(string? value, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var normalized = value.Trim().ReplaceLineEndings(" ");
+        if (normalized.Length <= maxLength)
+        {
+            return normalized;
+        }
+
+        return $"{normalized[..(maxLength - 1)]}…";
     }
 }

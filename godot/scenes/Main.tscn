@@ -49,6 +49,8 @@ text = "Pixapillars"
 
 [node name="CurrentPageLabel" type="Label" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
+size_flags_horizontal = 3
+autowrap_mode = 3
 theme_override_font_sizes/font_size = 13
 text = "Current Page: none"
 
@@ -140,6 +142,7 @@ theme_override_constants/separation = 10
 
 [node name="FeedHeader" type="Label" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn"]
 layout_mode = 2
+size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 18
 text = "Image Feed"
 
@@ -156,6 +159,8 @@ theme_override_constants/separation = 12
 
 [node name="EmptyImageLabel" type="Label" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox"]
 layout_mode = 2
+size_flags_horizontal = 3
+autowrap_mode = 3
 theme_override_font_sizes/font_size = 13
 text = "No images generated for this page yet."
 
@@ -168,6 +173,8 @@ theme_override_constants/v_separation = 12
 
 [node name="StatusLabel" type="Label" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn"]
 layout_mode = 2
+size_flags_horizontal = 3
+autowrap_mode = 3
 theme_override_font_sizes/font_size = 12
 text = "Bootstrapping C# host..."
 
@@ -188,6 +195,7 @@ theme_override_constants/separation = 10
 
 [node name="InspectorHeader" type="Label" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
 layout_mode = 2
+size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 18
 text = "Selection"
 
