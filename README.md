@@ -19,6 +19,18 @@ The repository is in initial scaffold mode. The implementation plan lives in
 ./launcher.sh --test
 ```
 
+`./launcher.sh --install` now prefers the bundled Linux Godot Mono archive in
+`redistributable/` and extracts it for local use before falling back to a
+system `godot4` or `godot` binary.
+
+## Runtime Requirements
+
+- .NET SDK 8.0+ for the `net8.0` C# project
+- Godot 4 Mono/.NET build
+
+The bundled redistributable in this repo is
+`redistributable/Godot_v4.6.2-stable_mono_linux_x86_64.zip`.
+
 ## Pantograph Bridge Configuration
 
 The current C# host expects Pantograph bridge settings through environment

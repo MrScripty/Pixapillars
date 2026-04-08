@@ -6,6 +6,10 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GODOT_PROJECT_DIR="${PROJECT_ROOT}/godot"
 GODOT_PROJECT_FILE="${GODOT_PROJECT_DIR}/project.godot"
 CS_PROJ="${GODOT_PROJECT_DIR}/Pixapillars.csproj"
+REDISTRIBUTABLE_DIR="${PROJECT_ROOT}/redistributable"
+BUNDLED_GODOT_DIR="${REDISTRIBUTABLE_DIR}/Godot_v4.6.2-stable_mono_linux_x86_64"
+BUNDLED_GODOT_BINARY="${BUNDLED_GODOT_DIR}/Godot_v4.6.2-stable_mono_linux.x86_64"
+BUNDLED_GODOT_ARCHIVE="${REDISTRIBUTABLE_DIR}/Godot_v4.6.2-stable_mono_linux_x86_64.zip"
 LAUNCHER_STATE_ROOT="${PIXAPILLARS_LAUNCHER_STATE_ROOT:-${PROJECT_ROOT}/.launcher-state}"
 ISOLATE_STATE="${PIXAPILLARS_LAUNCHER_ISOLATE_STATE:-1}"
 
@@ -71,15 +75,30 @@ check_dotnet() {
 }
 
 install_dotnet() {
-    fail "dotnet is required. Install .NET 8 SDK and rerun --install."
+    fail "dotnet is required. Install .NET SDK 8.0+ and rerun --install."
 }
 
 check_godot() {
-    command -v godot4 >/dev/null 2>&1 || command -v godot >/dev/null 2>&1
+    [[ -x "${BUNDLED_GODOT_BINARY}" ]] || command -v godot4 >/dev/null 2>&1 || command -v godot >/dev/null 2>&1
 }
 
 install_godot() {
-    fail "Godot 4 with .NET support is required. Install it and rerun --install."
+    if [[ -x "${BUNDLED_GODOT_BINARY}" ]]; then
+        log "[ok] bundled Godot already extracted at ${BUNDLED_GODOT_BINARY}"
+        return
+    fi
+
+    if [[ -f "${BUNDLED_GODOT_ARCHIVE}" ]]; then
+        command -v unzip >/dev/null 2>&1 || fail "unzip is required to extract bundled Godot."
+        log "[install] extracting bundled Godot from ${BUNDLED_GODOT_ARCHIVE}"
+        unzip -o "${BUNDLED_GODOT_ARCHIVE}" -d "${REDISTRIBUTABLE_DIR}" >/dev/null
+        chmod +x "${BUNDLED_GODOT_BINARY}"
+        [[ -x "${BUNDLED_GODOT_BINARY}" ]] || fail "bundled Godot extraction completed but binary is still missing"
+        log "[done] bundled Godot ready at ${BUNDLED_GODOT_BINARY}"
+        return
+    fi
+
+    fail "Godot 4 with .NET support is required. Install it or add the bundled binary under ${REDISTRIBUTABLE_DIR}."
 }
 
 check_project_files() {
@@ -88,6 +107,11 @@ check_project_files() {
 }
 
 godot_cmd() {
+    if [[ -x "${BUNDLED_GODOT_BINARY}" ]]; then
+        printf '%s\n' "${BUNDLED_GODOT_BINARY}"
+        return
+    fi
+
     if command -v godot4 >/dev/null 2>&1; then
         printf '%s\n' "godot4"
     else
