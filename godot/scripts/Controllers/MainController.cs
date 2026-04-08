@@ -10,10 +10,22 @@ public partial class MainController : Control
 {
     private const int ThumbnailIconSize = 96;
     private const int TileFontSize = 12;
+    private const float LayoutMarginWidth = 48.0f;
+    private const float ColumnGapWidth = 16.0f;
+    private const float LeftColumnWidthRatio = 0.20f;
+    private const float RightColumnWidthRatio = 0.24f;
+    private const float LeftColumnMinWidth = 208.0f;
+    private const float RightColumnMinWidth = 224.0f;
+    private const float CenterColumnMinWidth = 360.0f;
+    private const float ImageTileTargetWidth = 168.0f;
+    private const float ImageGridGapWidth = 12.0f;
 
     private AppStateService? _appStateService;
     private AppBootstrapService? _appBootstrapService;
     private GenerationService? _generationService;
+    private PanelContainer? _leftPanel;
+    private PanelContainer? _centerPanel;
+    private PanelContainer? _rightPanel;
     private ItemList? _pageList;
     private ItemList? _jobList;
     private ItemList? _groupList;
@@ -36,11 +48,15 @@ public partial class MainController : Control
     private string _statusMessage = "Bootstrapping C# host...";
     private string? _selectedImageId;
     private string? _loadedPreviewImageId;
+    private Vector2 _lastResponsiveLayoutSize = Vector2.Zero;
     private bool _isUpdatingPageList;
     private bool _isUpdatingGroupList;
 
     public override async void _Ready()
     {
+        _leftPanel = GetNodeOrNull<PanelContainer>("MarginContainer/RootColumns/LeftPanel");
+        _centerPanel = GetNodeOrNull<PanelContainer>("MarginContainer/RootColumns/CenterPanel");
+        _rightPanel = GetNodeOrNull<PanelContainer>("MarginContainer/RootColumns/RightPanel");
         _pageList = GetNodeOrNull<ItemList>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageList");
         _jobList = GetNodeOrNull<ItemList>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/JobList");
         _groupList = GetNodeOrNull<ItemList>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupList");
@@ -123,6 +139,8 @@ public partial class MainController : Control
         {
             _statusLabel.Text = BuildStatusText(_appStateService.CurrentSnapshot, _statusMessage);
         }
+
+        ApplyResponsiveLayout();
     }
 
     public override async void _ExitTree()
@@ -755,10 +773,75 @@ public partial class MainController : Control
         _loadedPreviewImageId = null;
     }
 
+    public override void _Notification(int what)
+    {
+        if (what == NotificationResized)
+        {
+            ApplyResponsiveLayout();
+        }
+    }
+
     private static bool MatchesCurrentGroupFilter(ImageRecord image, string? currentGroupFilterId)
     {
         return string.IsNullOrWhiteSpace(currentGroupFilterId)
             || image.GroupIds.Contains(currentGroupFilterId, StringComparer.Ordinal);
+    }
+
+    private void ApplyResponsiveLayout()
+    {
+        var viewportSize = GetViewportRect().Size;
+        if (viewportSize == _lastResponsiveLayoutSize)
+        {
+            return;
+        }
+
+        _lastResponsiveLayoutSize = viewportSize;
+
+        var availableWidth = Math.Max(
+            CenterColumnMinWidth,
+            viewportSize.X - LayoutMarginWidth - (ColumnGapWidth * 2.0f));
+
+        var leftWidth = availableWidth * LeftColumnWidthRatio;
+        var rightWidth = availableWidth * RightColumnWidthRatio;
+        var centerWidth = availableWidth - leftWidth - rightWidth;
+
+        if (centerWidth < CenterColumnMinWidth)
+        {
+            var overflow = CenterColumnMinWidth - centerWidth;
+            var leftReducible = Math.Max(0.0f, leftWidth - LeftColumnMinWidth);
+            var rightReducible = Math.Max(0.0f, rightWidth - RightColumnMinWidth);
+            var reducibleTotal = leftReducible + rightReducible;
+
+            if (reducibleTotal > 0.0f)
+            {
+                var leftReduction = overflow * (leftReducible / reducibleTotal);
+                var rightReduction = overflow * (rightReducible / reducibleTotal);
+                leftWidth = Math.Max(LeftColumnMinWidth, leftWidth - leftReduction);
+                rightWidth = Math.Max(RightColumnMinWidth, rightWidth - rightReduction);
+                centerWidth = availableWidth - leftWidth - rightWidth;
+            }
+        }
+
+        if (_leftPanel != null)
+        {
+            _leftPanel.CustomMinimumSize = new Vector2(leftWidth, 0.0f);
+        }
+
+        if (_rightPanel != null)
+        {
+            _rightPanel.CustomMinimumSize = new Vector2(rightWidth, 0.0f);
+        }
+
+        if (_imageGrid != null)
+        {
+            var imageFeedWidth = Math.Max(
+                ImageTileTargetWidth,
+                centerWidth - 24.0f);
+            var columns = Math.Max(
+                1,
+                (int)Math.Floor((imageFeedWidth + ImageGridGapWidth) / (ImageTileTargetWidth + ImageGridGapWidth)));
+            _imageGrid.Columns = columns;
+        }
     }
 
     private string BuildStatusText(AppSnapshot snapshot, string statusMessage)

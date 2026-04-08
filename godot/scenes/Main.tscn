@@ -28,8 +28,8 @@ layout_mode = 2
 theme_override_constants/separation = 16
 
 [node name="LeftPanel" type="PanelContainer" parent="MarginContainer/RootColumns"]
-custom_minimum_size = Vector2(272, 0)
 layout_mode = 2
+size_flags_horizontal = 3
 
 [node name="LeftPadding" type="MarginContainer" parent="MarginContainer/RootColumns/LeftPanel"]
 layout_mode = 2
@@ -124,6 +124,7 @@ text = "Toggle In Group"
 [node name="CenterPanel" type="PanelContainer" parent="MarginContainer/RootColumns"]
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.6
 
 [node name="CenterPadding" type="MarginContainer" parent="MarginContainer/RootColumns/CenterPanel"]
 layout_mode = 2
@@ -171,8 +172,8 @@ theme_override_font_sizes/font_size = 12
 text = "Bootstrapping C# host..."
 
 [node name="RightPanel" type="PanelContainer" parent="MarginContainer/RootColumns"]
-custom_minimum_size = Vector2(296, 0)
 layout_mode = 2
+size_flags_horizontal = 3
 
 [node name="RightPadding" type="MarginContainer" parent="MarginContainer/RootColumns/RightPanel"]
 layout_mode = 2
