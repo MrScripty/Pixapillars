@@ -25,33 +25,36 @@ theme_override_constants/margin_bottom = 24
 
 [node name="RootColumns" type="HBoxContainer" parent="MarginContainer"]
 layout_mode = 2
-theme_override_constants/separation = 20
+theme_override_constants/separation = 16
 
 [node name="LeftPanel" type="PanelContainer" parent="MarginContainer/RootColumns"]
-custom_minimum_size = Vector2(320, 0)
+custom_minimum_size = Vector2(272, 0)
 layout_mode = 2
 
 [node name="LeftPadding" type="MarginContainer" parent="MarginContainer/RootColumns/LeftPanel"]
 layout_mode = 2
-theme_override_constants/margin_left = 16
-theme_override_constants/margin_top = 16
-theme_override_constants/margin_right = 16
-theme_override_constants/margin_bottom = 16
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 12
 
 [node name="LeftColumn" type="VBoxContainer" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding"]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
 [node name="TitleLabel" type="Label" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 22
 text = "Pixapillars"
 
 [node name="CurrentPageLabel" type="Label" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 13
 text = "Current Page: none"
 
 [node name="PromptInput" type="LineEdit" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 13
 placeholder_text = "Describe the next image page..."
 
 [node name="PageButtonRow" type="HBoxContainer" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
@@ -61,37 +64,45 @@ theme_override_constants/separation = 8
 [node name="CreatePageButton" type="Button" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageButtonRow"]
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
 text = "New Page"
 
 [node name="QueueButton" type="Button" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageButtonRow"]
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
 text = "Queue"
 
 [node name="RefreshStatusButton" type="Button" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 13
 text = "Refresh Generation Status"
 
 [node name="PageListLabel" type="Label" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 15
 text = "Pages"
 
 [node name="PageList" type="ItemList" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
-custom_minimum_size = Vector2(0, 220)
+custom_minimum_size = Vector2(0, 180)
 layout_mode = 2
+theme_override_font_sizes/font_size = 13
 select_mode = 0
 
 [node name="GroupListLabel" type="Label" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 15
 text = "Groups"
 
 [node name="GroupList" type="ItemList" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
-custom_minimum_size = Vector2(0, 160)
+custom_minimum_size = Vector2(0, 132)
 layout_mode = 2
+theme_override_font_sizes/font_size = 13
 select_mode = 0
 
 [node name="GroupNameInput" type="LineEdit" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 13
 placeholder_text = "Create a new group..."
 
 [node name="GroupButtonRow" type="HBoxContainer" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
@@ -101,11 +112,13 @@ theme_override_constants/separation = 8
 [node name="CreateGroupButton" type="Button" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupButtonRow"]
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
 text = "Create Group"
 
 [node name="AssignGroupButton" type="Button" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupButtonRow"]
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
 text = "Toggle In Group"
 
 [node name="CenterPanel" type="PanelContainer" parent="MarginContainer/RootColumns"]
@@ -114,18 +127,19 @@ size_flags_horizontal = 3
 
 [node name="CenterPadding" type="MarginContainer" parent="MarginContainer/RootColumns/CenterPanel"]
 layout_mode = 2
-theme_override_constants/margin_left = 16
-theme_override_constants/margin_top = 16
-theme_override_constants/margin_right = 16
-theme_override_constants/margin_bottom = 16
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 12
 
 [node name="CenterColumn" type="VBoxContainer" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
 [node name="FeedHeader" type="Label" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 18
 text = "Image Feed"
 
 [node name="ImageFeedScroll" type="ScrollContainer" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn"]
@@ -141,6 +155,7 @@ theme_override_constants/separation = 12
 
 [node name="EmptyImageLabel" type="Label" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 13
 text = "No images generated for this page yet."
 
 [node name="ImageGrid" type="GridContainer" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox"]
@@ -152,30 +167,33 @@ theme_override_constants/v_separation = 12
 
 [node name="StatusLabel" type="Label" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 12
 text = "Bootstrapping C# host..."
 
 [node name="RightPanel" type="PanelContainer" parent="MarginContainer/RootColumns"]
-custom_minimum_size = Vector2(360, 0)
+custom_minimum_size = Vector2(296, 0)
 layout_mode = 2
 
 [node name="RightPadding" type="MarginContainer" parent="MarginContainer/RootColumns/RightPanel"]
 layout_mode = 2
-theme_override_constants/margin_left = 16
-theme_override_constants/margin_top = 16
-theme_override_constants/margin_right = 16
-theme_override_constants/margin_bottom = 16
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 12
 
 [node name="RightColumn" type="VBoxContainer" parent="MarginContainer/RootColumns/RightPanel/RightPadding"]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
 [node name="InspectorHeader" type="Label" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 18
 text = "Selection"
 
 [node name="SelectedImageLabel" type="Label" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
 layout_mode = 2
 autowrap_mode = 3
+theme_override_font_sizes/font_size = 13
 text = "Selected Image: none"
 
 [node name="InspectorButtonRow" type="HBoxContainer" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
@@ -185,24 +203,28 @@ theme_override_constants/separation = 8
 [node name="HeartImageButton" type="Button" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/InspectorButtonRow"]
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
 text = "Heart"
 
 [node name="LoadPreviewButton" type="Button" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/InspectorButtonRow"]
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
 text = "Load Full Preview"
 
 [node name="ImagePreview" type="TextureRect" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
-custom_minimum_size = Vector2(0, 420)
+custom_minimum_size = Vector2(0, 360)
 layout_mode = 2
 expand_mode = 1
 stretch_mode = 5
 
 [node name="JobListLabel" type="Label" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 15
 text = "Generation Jobs"
 
 [node name="JobList" type="ItemList" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
-custom_minimum_size = Vector2(0, 180)
+custom_minimum_size = Vector2(0, 152)
 layout_mode = 2
+theme_override_font_sizes/font_size = 13
 select_mode = 0

@@ -9,6 +9,7 @@ namespace Pixapillars.Controllers;
 public partial class MainController : Control
 {
     private const int ThumbnailIconSize = 96;
+    private const int TileFontSize = 12;
 
     private AppStateService? _appStateService;
     private AppBootstrapService? _appBootstrapService;
@@ -709,12 +710,13 @@ public partial class MainController : Control
     {
         var button = new Button
         {
-            CustomMinimumSize = new Vector2(180, 156),
+            CustomMinimumSize = new Vector2(156, 140),
             ToggleMode = true,
             ButtonPressed = string.Equals(image.Id, _selectedImageId, StringComparison.Ordinal),
             Text = BuildImageTileText(image),
             TooltipText = image.LocalPath,
         };
+        button.AddThemeFontSizeOverride("font_size", TileFontSize);
 
         var thumbnailTexture = LoadThumbnailTexture(image);
         if (thumbnailTexture != null)
