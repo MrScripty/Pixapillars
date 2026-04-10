@@ -90,6 +90,7 @@ public partial class MainController : Control
             _appStateService,
             _pantographBridge,
             new GeneratedImageStore(appPaths),
+            new GenerationSeedService(_appStateService),
             GenerationService.GenerationServiceOptions.CreateDefault(appPaths));
         _feedDemandPlanner = new FeedDemandPlanner(FeedLayout);
         _feedGenerationCoordinator = new FeedGenerationCoordinator(_appStateService, _generationService);

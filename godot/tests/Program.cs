@@ -1,4 +1,5 @@
 using Pixapillars.Infrastructure;
+using Pixapillars.Bridge;
 using Pixapillars.Models;
 using Pixapillars.Services;
 
@@ -15,6 +16,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("GenerationSeedService auto mode advances seeds", GenerationSeedServiceAutoModeAdvancesSeeds),
     ("GenerationSeedService fixed mode repeats seed", GenerationSeedServiceFixedModeRepeatsSeed),
     ("GenerationSeedService random mode stays in range", GenerationSeedServiceRandomModeStaysInRange),
+    ("PantographRunInputBuilder includes seed input", PantographRunInputBuilderIncludesSeedInput),
     ("GenerationServiceOptions defaults output root to app cache runtime", GenerationOptionsDefaultsOutputRootToAppCacheRuntime),
 };
 
@@ -254,6 +256,42 @@ static Task GenerationSeedServiceRandomModeStaysInRange()
         1,
         appStateService.GetGenerationSettingsForPage(page.Id).NextSeedOffset,
         "random mode should record that a seed was reserved");
+    return Task.CompletedTask;
+}
+
+static Task PantographRunInputBuilderIncludesSeedInput()
+{
+    var options = new PantographBridgeOptions(
+        ProjectRoot: "/tmp/pantograph",
+        AppDataDir: "/tmp/pixapillars",
+        WorkflowRoots: Array.Empty<string>(),
+        PumasLibraryRoot: null,
+        WorkflowId: "workflow",
+        PromptNodeId: "prompt-input",
+        PromptPortId: "text",
+        OutputNodeId: "image-output",
+        OutputPortId: "image",
+        WidthNodeId: "width-input",
+        HeightNodeId: "height-input",
+        DimensionPortId: "value",
+        SeedNodeId: "seed-input",
+        SeedPortId: "value",
+        ImageWidth: 128,
+        ImageHeight: 128,
+        TimeoutMs: 120_000);
+    var request = new PantographRunRequest(
+        "session",
+        "page",
+        "prompt",
+        Seed: 1234,
+        Priority: 0);
+
+    var inputs = PantographRunInputBuilder.Build(options, request);
+    var seedInput = inputs.FirstOrDefault(input => input.NodeId == "seed-input");
+
+    AssertNotNull(seedInput, "seed input should be included");
+    AssertEqual("value", seedInput!.PortId, "seed input should target the configured port");
+    AssertEqual(1234, seedInput.Value, "seed input should carry the request seed");
     return Task.CompletedTask;
 }
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Pixapillars.Bridge;
 
@@ -20,6 +21,8 @@ public sealed record PantographBridgeOptions(
     string? WidthNodeId,
     string? HeightNodeId,
     string DimensionPortId,
+    string? SeedNodeId,
+    string SeedPortId,
     int ImageWidth,
     int ImageHeight,
     ulong TimeoutMs);
@@ -34,7 +37,13 @@ public sealed record PantographRunRequest(
     string SessionId,
     string PageId,
     string Prompt,
+    int Seed,
     int Priority);
+
+public sealed record PantographRunInput(
+    [property: JsonPropertyName("node_id")] string NodeId,
+    [property: JsonPropertyName("port_id")] string PortId,
+    object Value);
 
 public sealed record PantographRunResult(
     bool Success,

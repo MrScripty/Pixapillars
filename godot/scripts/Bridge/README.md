@@ -9,6 +9,7 @@ implementations used by the C# host.
 |-------------|-------------|
 | `IPantographBridge.cs` | Application-facing Pantograph bridge interface. |
 | `PantographBridgeModels.cs` | DTOs and enums for Pixapillars-to-Pantograph coordination. |
+| `PantographRunInputBuilder.cs` | Builds validated run input payloads for prompt, dimensions, and seed. |
 | `NativePantographBridge.cs` | Direct C# binding adapter over Pantograph's embedded runtime. |
 | `PantographHeadless/` | Generated C# UniFFI binding source for `pantograph_headless`. |
 | `UnavailablePantographBridge.cs` | Safe fallback bridge for unconfigured local development. |
@@ -91,5 +92,7 @@ outputs are also imported into Pixapillars-managed image storage.
 
 ## Structured Producer Contract
 - DTO field names and enum values define the host-side Pantograph contract.
+- `PantographRunInputBuilder` maps Pixapillars run requests to Pantograph
+  workflow input node IDs and ports, including the configured seed input.
 - Any transport-specific metadata should stay out of these types.
 - Contract changes require coordinated updates in services and persistence consumers.

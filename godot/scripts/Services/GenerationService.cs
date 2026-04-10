@@ -16,17 +16,20 @@ public sealed class GenerationService : IGenerationRunner
     private readonly AppStateService _appStateService;
     private readonly IPantographBridge _bridge;
     private readonly GeneratedImageStore _generatedImageStore;
+    private readonly GenerationSeedService _generationSeedService;
     private readonly GenerationServiceOptions _options;
 
     public GenerationService(
         AppStateService appStateService,
         IPantographBridge bridge,
         GeneratedImageStore generatedImageStore,
+        GenerationSeedService generationSeedService,
         GenerationServiceOptions? options = null)
     {
         _appStateService = appStateService ?? throw new ArgumentNullException(nameof(appStateService));
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
         _generatedImageStore = generatedImageStore ?? throw new ArgumentNullException(nameof(generatedImageStore));
+        _generationSeedService = generationSeedService ?? throw new ArgumentNullException(nameof(generationSeedService));
         _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
@@ -45,10 +48,12 @@ public sealed class GenerationService : IGenerationRunner
         }
 
         var session = sessionResult.Session;
+        var seedReservation = _generationSeedService.ReserveNextSeed(pageId);
         var runRequest = new PantographRunRequest(
             session.SessionId,
             pageId,
             prompt,
+            seedReservation.Seed,
             Priority: 0);
 
         var createdAt = DateTimeOffset.UtcNow;
@@ -74,6 +79,7 @@ public sealed class GenerationService : IGenerationRunner
             var importedCount = await ImportGeneratedOutputsAsync(
                 pageId,
                 runResult.Outputs,
+                seedReservation.Seed,
                 cancellationToken);
 
             if (importedCount > 0)
@@ -243,6 +249,7 @@ public sealed class GenerationService : IGenerationRunner
     private async Task<int> ImportGeneratedOutputsAsync(
         string pageId,
         IReadOnlyList<PantographOutputBinding> outputs,
+        int seed,
         CancellationToken cancellationToken)
     {
         var imageOutputs = ExtractImageOutputs(outputs);
@@ -276,7 +283,7 @@ public sealed class GenerationService : IGenerationRunner
                 pageId,
                 asset.LocalPath,
                 asset.ThumbnailPath,
-                Seed: null,
+                seed,
                 false,
                 Array.Empty<string>(),
                 asset.ImportedAt);

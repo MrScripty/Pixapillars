@@ -16,6 +16,8 @@ public static class PantographBridgeFactory
     private const string WidthNodeIdEnvVar = "PIXAPILLARS_PANTOGRAPH_WIDTH_NODE_ID";
     private const string HeightNodeIdEnvVar = "PIXAPILLARS_PANTOGRAPH_HEIGHT_NODE_ID";
     private const string DimensionPortIdEnvVar = "PIXAPILLARS_PANTOGRAPH_DIMENSION_PORT_ID";
+    private const string SeedNodeIdEnvVar = "PIXAPILLARS_PANTOGRAPH_SEED_NODE_ID";
+    private const string SeedPortIdEnvVar = "PIXAPILLARS_PANTOGRAPH_SEED_PORT_ID";
     private const string ImageWidthEnvVar = "PIXAPILLARS_PANTOGRAPH_IMAGE_WIDTH";
     private const string ImageHeightEnvVar = "PIXAPILLARS_PANTOGRAPH_IMAGE_HEIGHT";
     private const string TimeoutMsEnvVar = "PIXAPILLARS_PANTOGRAPH_TIMEOUT_MS";
@@ -27,6 +29,8 @@ public static class PantographBridgeFactory
     private const string DefaultWidthNodeId = "width-input";
     private const string DefaultHeightNodeId = "height-input";
     private const string DefaultDimensionPortId = "value";
+    private const string DefaultSeedNodeId = "seed-input";
+    private const string DefaultSeedPortId = "value";
     private const int DefaultImageEdge = 128;
     private const ulong DefaultTimeoutMs = 120_000;
 
@@ -49,6 +53,8 @@ public static class PantographBridgeFactory
             Environment.GetEnvironmentVariable(WidthNodeIdEnvVar) ?? DefaultWidthNodeId,
             Environment.GetEnvironmentVariable(HeightNodeIdEnvVar) ?? DefaultHeightNodeId,
             Environment.GetEnvironmentVariable(DimensionPortIdEnvVar) ?? DefaultDimensionPortId,
+            Environment.GetEnvironmentVariable(SeedNodeIdEnvVar) ?? DefaultSeedNodeId,
+            Environment.GetEnvironmentVariable(SeedPortIdEnvVar) ?? DefaultSeedPortId,
             ResolvePositiveInt(ImageWidthEnvVar, DefaultImageEdge),
             ResolvePositiveInt(ImageHeightEnvVar, DefaultImageEdge),
             ResolvePositiveUlong(TimeoutMsEnvVar, DefaultTimeoutMs));

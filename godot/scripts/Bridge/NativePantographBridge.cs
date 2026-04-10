@@ -70,7 +70,7 @@ public sealed class NativePantographBridge : IPantographBridge
         try
         {
             var runtime = await GetRuntimeAsync(cancellationToken);
-            var inputs = BuildRunInputs(request);
+            var inputs = PantographRunInputBuilder.Build(_options, request);
             var responseJson = await runtime.WorkflowRunSession(JsonSerializer.Serialize(
                 new
                 {
@@ -190,39 +190,6 @@ public sealed class NativePantographBridge : IPantographBridge
                 projectRoot: _options.ProjectRoot,
                 workflowRoots: workflowRoots.ToList()),
             pumasApi: null);
-    }
-
-    private object[] BuildRunInputs(PantographRunRequest request)
-    {
-        var inputs = new List<object>
-        {
-            new
-            {
-                node_id = _options.PromptNodeId,
-                port_id = _options.PromptPortId,
-                value = request.Prompt,
-            },
-        };
-
-        AddNumberInput(inputs, _options.WidthNodeId, _options.ImageWidth);
-        AddNumberInput(inputs, _options.HeightNodeId, _options.ImageHeight);
-
-        return inputs.ToArray();
-    }
-
-    private void AddNumberInput(List<object> inputs, string? nodeId, int value)
-    {
-        if (string.IsNullOrWhiteSpace(nodeId) || string.IsNullOrWhiteSpace(_options.DimensionPortId))
-        {
-            return;
-        }
-
-        inputs.Add(new
-        {
-            node_id = nodeId,
-            port_id = _options.DimensionPortId,
-            value,
-        });
     }
 
     private object[]? BuildOutputTargets()
