@@ -276,6 +276,7 @@ public sealed class GenerationService : IGenerationRunner
                 pageId,
                 asset.LocalPath,
                 asset.ThumbnailPath,
+                Seed: null,
                 false,
                 Array.Empty<string>(),
                 asset.ImportedAt);

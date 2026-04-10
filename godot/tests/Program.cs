@@ -12,6 +12,9 @@ var tests = new (string Name, Func<Task> Run)[]
     ("FeedDemandPlanner appends rows near scroll bottom", FeedDemandPlannerAppendsRowsNearScrollBottom),
     ("FeedGenerationCoordinator respects fill bounds", FeedGenerationCoordinatorRespectsFillBounds),
     ("FeedGenerationCoordinator skips filled pages", FeedGenerationCoordinatorSkipsFilledPages),
+    ("GenerationSeedService auto mode advances seeds", GenerationSeedServiceAutoModeAdvancesSeeds),
+    ("GenerationSeedService fixed mode repeats seed", GenerationSeedServiceFixedModeRepeatsSeed),
+    ("GenerationSeedService random mode stays in range", GenerationSeedServiceRandomModeStaysInRange),
     ("GenerationServiceOptions defaults output root to app cache runtime", GenerationOptionsDefaultsOutputRootToAppCacheRuntime),
 };
 
@@ -102,6 +105,7 @@ static Task ImageDisplayPathResolverFallsBackToLocalImage()
         "page-id",
         localPath,
         missingThumbnailPath,
+        Seed: null,
         false,
         Array.Empty<string>(),
         DateTimeOffset.UtcNow);
@@ -202,6 +206,57 @@ static async Task FeedGenerationCoordinatorSkipsFilledPages()
     AssertEqual(0, generationRunner.CallCount, "filled page should not call generation");
 }
 
+static Task GenerationSeedServiceAutoModeAdvancesSeeds()
+{
+    var appStateService = new AppStateService();
+    var page = appStateService.CreatePage("seed test");
+    var seedService = new GenerationSeedService(appStateService);
+    seedService.ConfigureSeedMode(page.Id, SeedMode.Auto, baseSeed: 7);
+
+    AssertEqual(7, seedService.ReserveNextSeed(page.Id).Seed, "first auto seed should use the base");
+    AssertEqual(8, seedService.ReserveNextSeed(page.Id).Seed, "second auto seed should increment");
+    AssertEqual(9, seedService.ReserveNextSeed(page.Id).Seed, "third auto seed should increment");
+    AssertEqual(
+        3,
+        appStateService.GetGenerationSettingsForPage(page.Id).NextSeedOffset,
+        "auto mode should persist the next seed offset");
+    return Task.CompletedTask;
+}
+
+static Task GenerationSeedServiceFixedModeRepeatsSeed()
+{
+    var appStateService = new AppStateService();
+    var page = appStateService.CreatePage("seed test");
+    var seedService = new GenerationSeedService(appStateService);
+    seedService.ConfigureSeedMode(page.Id, SeedMode.Fixed, baseSeed: 42);
+
+    AssertEqual(42, seedService.ReserveNextSeed(page.Id).Seed, "first fixed seed should use the base");
+    AssertEqual(42, seedService.ReserveNextSeed(page.Id).Seed, "second fixed seed should repeat the base");
+    AssertEqual(
+        0,
+        appStateService.GetGenerationSettingsForPage(page.Id).NextSeedOffset,
+        "fixed mode should not advance the seed offset");
+    return Task.CompletedTask;
+}
+
+static Task GenerationSeedServiceRandomModeStaysInRange()
+{
+    var appStateService = new AppStateService();
+    var page = appStateService.CreatePage("seed test");
+    var seedService = new GenerationSeedService(appStateService);
+    seedService.ConfigureSeedMode(page.Id, SeedMode.Randomize, baseSeed: 0);
+
+    var seed = seedService.ReserveNextSeed(page.Id).Seed;
+
+    AssertTrue(seed >= 0, "random seed should not be negative");
+    AssertTrue(seed <= GenerationSeedService.MaxSeed, "random seed should stay within the supported range");
+    AssertEqual(
+        1,
+        appStateService.GetGenerationSettingsForPage(page.Id).NextSeedOffset,
+        "random mode should record that a seed was reserved");
+    return Task.CompletedTask;
+}
+
 static Task GenerationOptionsDefaultsOutputRootToAppCacheRuntime()
 {
     using var fixture = TempDirectory.Create();
@@ -236,6 +291,7 @@ static ImageRecord CreateTestImage(string pageId)
         pageId,
         "/tmp/full.png",
         "/tmp/thumb.png",
+        Seed: null,
         false,
         Array.Empty<string>(),
         DateTimeOffset.UtcNow);
@@ -342,6 +398,7 @@ sealed class RecordingGenerationRunner : IGenerationRunner
             pageId,
             "/tmp/full.png",
             "/tmp/thumb.png",
+            Seed: null,
             false,
             Array.Empty<string>(),
             DateTimeOffset.UtcNow);

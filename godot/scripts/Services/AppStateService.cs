@@ -9,6 +9,7 @@ public sealed class AppStateService
     private readonly List<ImageRecord> _images = new();
     private readonly List<GenerationJob> _jobs = new();
     private readonly List<SessionHandle> _sessions = new();
+    private readonly List<PageGenerationSettings> _pageGenerationSettings = new();
     private string? _currentPageId;
     private string? _currentGroupFilterId;
 
@@ -24,6 +25,7 @@ public sealed class AppStateService
             _images.ToArray(),
             _jobs.ToArray(),
             _sessions.ToArray(),
+            _pageGenerationSettings.ToArray(),
             _currentPageId,
             _currentGroupFilterId,
             DateTimeOffset.UtcNow);
@@ -36,6 +38,7 @@ public sealed class AppStateService
         _images.Clear();
         _jobs.Clear();
         _sessions.Clear();
+        _pageGenerationSettings.Clear();
 
         if (document != null)
         {
@@ -44,6 +47,8 @@ public sealed class AppStateService
             _images.AddRange(document.Images.Select(NormalizeImageRecord));
             _jobs.AddRange(document.Jobs);
             _sessions.AddRange(document.Sessions);
+            _pageGenerationSettings.AddRange((document.PageGenerationSettings ?? Array.Empty<PageGenerationSettings>())
+                .Select(NormalizeGenerationSettings));
             _currentPageId = document.CurrentPageId;
             _currentGroupFilterId = document.CurrentGroupFilterId;
         }
@@ -66,6 +71,7 @@ public sealed class AppStateService
             DateTimeOffset.UtcNow);
 
         _pages.Add(page);
+        _pageGenerationSettings.Add(CreateDefaultGenerationSettings(page.Id));
         _currentPageId = page.Id;
         PublishSnapshot();
         return page;
@@ -251,6 +257,24 @@ public sealed class AppStateService
         return job;
     }
 
+    public PageGenerationSettings UpsertGenerationSettings(PageGenerationSettings settings)
+    {
+        var normalizedSettings = NormalizeGenerationSettings(settings);
+        var existingIndex = _pageGenerationSettings.FindIndex(
+            candidate => string.Equals(candidate.PageId, normalizedSettings.PageId, StringComparison.Ordinal));
+        if (existingIndex >= 0)
+        {
+            _pageGenerationSettings[existingIndex] = normalizedSettings;
+        }
+        else
+        {
+            _pageGenerationSettings.Add(normalizedSettings);
+        }
+
+        PublishSnapshot();
+        return normalizedSettings;
+    }
+
     public GenerationJob? GetLatestJobForPage(string pageId)
     {
         return _jobs
@@ -303,6 +327,15 @@ public sealed class AppStateService
         return _currentPageId == null ? null : GetPage(_currentPageId);
     }
 
+    public PageGenerationSettings GetGenerationSettingsForPage(string pageId)
+    {
+        var existing = _pageGenerationSettings.FirstOrDefault(
+            settings => string.Equals(settings.PageId, pageId, StringComparison.Ordinal));
+        return existing == null
+            ? CreateDefaultGenerationSettings(pageId)
+            : NormalizeGenerationSettings(existing);
+    }
+
     private AppSnapshot CreateSnapshot()
     {
         return new AppSnapshot(
@@ -320,6 +353,9 @@ public sealed class AppStateService
                 .ToArray(),
             _sessions
                 .OrderByDescending(session => session.CreatedAt)
+                .ToArray(),
+            _pageGenerationSettings
+                .OrderBy(settings => settings.PageId, StringComparer.Ordinal)
                 .ToArray(),
             _currentPageId,
             _currentGroupFilterId,
@@ -340,6 +376,26 @@ public sealed class AppStateService
                 .Distinct(StringComparer.Ordinal)
                 .OrderBy(id => id, StringComparer.Ordinal)
                 .ToArray() ?? Array.Empty<string>(),
+        };
+    }
+
+    private static PageGenerationSettings CreateDefaultGenerationSettings(string pageId)
+    {
+        return new PageGenerationSettings(
+            pageId,
+            SeedMode.Auto,
+            BaseSeed: 1,
+            NextSeedOffset: 0,
+            DateTimeOffset.UtcNow);
+    }
+
+    private static PageGenerationSettings NormalizeGenerationSettings(PageGenerationSettings settings)
+    {
+        return settings with
+        {
+            SeedMode = Enum.IsDefined(settings.SeedMode) ? settings.SeedMode : SeedMode.Auto,
+            BaseSeed = Math.Max(0, settings.BaseSeed),
+            NextSeedOffset = Math.Max(0, settings.NextSeedOffset),
         };
     }
 }

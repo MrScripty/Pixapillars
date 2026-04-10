@@ -11,7 +11,8 @@ jobs, sessions, and immutable application snapshots.
 
 ## Problem
 The app needs stable data shapes that can be shared between services,
-controllers, persistence, and bridge code without coupling those layers.
+controllers, persistence, generation seed policy, and bridge code without
+coupling those layers.
 
 ## Constraints
 - Models must avoid framework-specific behavior.
@@ -52,6 +53,8 @@ Create immutable snapshots in services and hand them to controllers for view upd
 
 ## Structured Producer Contract
 - These record types define the host-side business data contract.
+- `PageGenerationSettings` stores per-page seed policy and seed progression.
+- `ImageRecord.Seed` stores the seed used when it is known; older records may
+  have no seed.
 - Ordering guarantees should be applied by services, not assumed by raw collections.
 - Persisted consumers must be updated if field semantics change.
-

@@ -11,9 +11,17 @@ public sealed record ImageRecord(
     string PageId,
     string LocalPath,
     string ThumbnailPath,
+    int? Seed,
     bool IsHearted,
     IReadOnlyList<string> GroupIds,
     DateTimeOffset CreatedAt);
+
+public sealed record PageGenerationSettings(
+    string PageId,
+    SeedMode SeedMode,
+    int BaseSeed,
+    int NextSeedOffset,
+    DateTimeOffset UpdatedAt);
 
 public sealed record ImageGroup(
     string Id,
@@ -43,6 +51,7 @@ public sealed record AppSnapshot(
     IReadOnlyList<ImageRecord> Images,
     IReadOnlyList<GenerationJob> Jobs,
     IReadOnlyList<SessionHandle> Sessions,
+    IReadOnlyList<PageGenerationSettings> PageGenerationSettings,
     string? CurrentPageId,
     string? CurrentGroupFilterId,
     DateTimeOffset GeneratedAt);
@@ -53,6 +62,7 @@ public sealed record AppStateDocument(
     IReadOnlyList<ImageRecord> Images,
     IReadOnlyList<GenerationJob> Jobs,
     IReadOnlyList<SessionHandle> Sessions,
+    IReadOnlyList<PageGenerationSettings> PageGenerationSettings,
     string? CurrentPageId,
     string? CurrentGroupFilterId,
     DateTimeOffset SavedAt);
@@ -69,4 +79,11 @@ public enum GenerationJobState
     Completed = 2,
     Failed = 3,
     Cancelled = 4,
+}
+
+public enum SeedMode
+{
+    Auto = 0,
+    Fixed = 1,
+    Randomize = 2,
 }
