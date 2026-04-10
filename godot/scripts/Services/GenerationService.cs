@@ -245,17 +245,29 @@ public sealed class GenerationService
         IReadOnlyList<PantographOutputBinding> outputs,
         CancellationToken cancellationToken)
     {
-        var sourcePaths = ExtractImagePaths(outputs);
-        if (sourcePaths.Count == 0 || string.IsNullOrWhiteSpace(_options.OutputRoot))
+        var imageOutputs = ExtractImageOutputs(outputs);
+        if (imageOutputs.Paths.Count == 0 && imageOutputs.Base64Payloads.Count == 0)
         {
             return 0;
         }
 
-        var importedAssets = await _generatedImageStore.ImportFilesAsync(
-            pageId,
-            sourcePaths,
-            _options.OutputRoot,
-            cancellationToken);
+        var importedAssets = new List<ImportedImageAsset>();
+        if (imageOutputs.Paths.Count > 0 && !string.IsNullOrWhiteSpace(_options.OutputRoot))
+        {
+            importedAssets.AddRange(await _generatedImageStore.ImportFilesAsync(
+                pageId,
+                imageOutputs.Paths,
+                _options.OutputRoot,
+                cancellationToken));
+        }
+
+        if (imageOutputs.Base64Payloads.Count > 0)
+        {
+            importedAssets.AddRange(await _generatedImageStore.ImportBase64PngsAsync(
+                pageId,
+                imageOutputs.Base64Payloads,
+                cancellationToken));
+        }
 
         foreach (var asset in importedAssets)
         {
@@ -274,20 +286,24 @@ public sealed class GenerationService
         return importedAssets.Count;
     }
 
-    private static IReadOnlyList<string> ExtractImagePaths(IReadOnlyList<PantographOutputBinding> outputs)
+    private static ImageOutputExtraction ExtractImageOutputs(IReadOnlyList<PantographOutputBinding> outputs)
     {
         var paths = new List<string>();
+        var base64Payloads = new List<string>();
         foreach (var output in outputs)
         {
-            ExtractPathsFromValue(output.Value, paths);
+            ExtractImagesFromValue(output.Value, paths, base64Payloads);
         }
 
-        return paths
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
+        return new ImageOutputExtraction(
+            paths.Distinct(StringComparer.Ordinal).ToArray(),
+            base64Payloads.Distinct(StringComparer.Ordinal).ToArray());
     }
 
-    private static void ExtractPathsFromValue(JsonElement value, List<string> paths)
+    private static void ExtractImagesFromValue(
+        JsonElement value,
+        List<string> paths,
+        List<string> base64Payloads)
     {
         switch (value.ValueKind)
         {
@@ -296,7 +312,14 @@ public sealed class GenerationService
                 var stringValue = value.GetString();
                 if (!string.IsNullOrWhiteSpace(stringValue))
                 {
-                    paths.Add(stringValue);
+                    if (Path.IsPathFullyQualified(stringValue))
+                    {
+                        paths.Add(stringValue);
+                    }
+                    else if (GeneratedImageStore.TryDecodeBase64Image(stringValue, out _))
+                    {
+                        base64Payloads.Add(stringValue);
+                    }
                 }
                 break;
             }
@@ -304,7 +327,7 @@ public sealed class GenerationService
             {
                 foreach (var child in value.EnumerateArray())
                 {
-                    ExtractPathsFromValue(child, paths);
+                    ExtractImagesFromValue(child, paths, base64Payloads);
                 }
                 break;
             }
@@ -312,12 +335,20 @@ public sealed class GenerationService
             {
                 if (value.TryGetProperty("path", out var pathValue))
                 {
-                    ExtractPathsFromValue(pathValue, paths);
+                    ExtractImagesFromValue(pathValue, paths, base64Payloads);
+                }
+                else if (value.TryGetProperty("image", out var imageValue))
+                {
+                    ExtractImagesFromValue(imageValue, paths, base64Payloads);
                 }
                 break;
             }
         }
     }
+
+    private sealed record ImageOutputExtraction(
+        IReadOnlyList<string> Paths,
+        IReadOnlyList<string> Base64Payloads);
 
     public sealed record GenerationServiceOptions(
         string WorkflowId,

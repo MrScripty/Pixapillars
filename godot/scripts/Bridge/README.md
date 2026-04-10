@@ -63,13 +63,26 @@ Current environment variables:
 - `PIXAPILLARS_PANTOGRAPH_PROMPT_PORT_ID`
 - `PIXAPILLARS_PANTOGRAPH_OUTPUT_NODE_ID`
 - `PIXAPILLARS_PANTOGRAPH_OUTPUT_PORT_ID`
+- `PIXAPILLARS_PANTOGRAPH_WIDTH_NODE_ID`
+- `PIXAPILLARS_PANTOGRAPH_HEIGHT_NODE_ID`
+- `PIXAPILLARS_PANTOGRAPH_DIMENSION_PORT_ID`
+- `PIXAPILLARS_PANTOGRAPH_IMAGE_WIDTH`
+- `PIXAPILLARS_PANTOGRAPH_IMAGE_HEIGHT`
+- `PIXAPILLARS_PANTOGRAPH_TIMEOUT_MS`
 - `PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT`
+- `PIXAPILLARS_PUMAS_LIBRARY_ROOT`
 
 The prompt and output node/port values remain explicit until Pixapillars uses
 Pantograph workflow I/O discovery to resolve bindable surfaces dynamically.
 
+The native bridge prepares an app-local workflow copy before runtime startup.
+That copy makes node types explicit for the embedded executor, points Pumas
+model paths at the configured local Pumas-Library when available, and marks
+diffusion execution environments ready for the current direct native runtime.
+
 Generated image paths returned by Pantograph are importable only when they
-resolve inside `PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT`.
+resolve inside `PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT`. Inline base64 PNG image
+outputs are also imported into Pixapillars-managed image storage.
 
 ## API Consumer Contract
 - Consumed by application services, not scene nodes directly.

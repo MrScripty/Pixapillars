@@ -48,11 +48,24 @@ output by default.
 - `PIXAPILLARS_PANTOGRAPH_PROMPT_PORT_ID`
 - `PIXAPILLARS_PANTOGRAPH_OUTPUT_NODE_ID`
 - `PIXAPILLARS_PANTOGRAPH_OUTPUT_PORT_ID`
+- `PIXAPILLARS_PANTOGRAPH_WIDTH_NODE_ID`
+- `PIXAPILLARS_PANTOGRAPH_HEIGHT_NODE_ID`
+- `PIXAPILLARS_PANTOGRAPH_DIMENSION_PORT_ID`
+- `PIXAPILLARS_PANTOGRAPH_IMAGE_WIDTH`
+- `PIXAPILLARS_PANTOGRAPH_IMAGE_HEIGHT`
+- `PIXAPILLARS_PANTOGRAPH_TIMEOUT_MS`
 - `PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT`
+- `PIXAPILLARS_PUMAS_LIBRARY_ROOT`
 
 Defaults assume the sibling Pantograph repo at
 `../../ai-systems/Pantograph`, workflow `Tiny SD Turbo Diffusion`, prompt
-binding `prompt-input:text`, and output binding `image-output:image`.
+binding `prompt-input:text`, output binding `image-output:image`, and sibling
+Pumas-Library repo at `../../ai-systems/Pumas-Library`.
+
+The current native Pantograph session API caps individual binding payloads at
+32 KiB. Until Pantograph exposes file-backed image artifacts through the native
+session API, Pixapillars defaults generation dimensions to 128x128 so inline PNG
+outputs can be returned and imported reliably.
 
 Build the Pantograph native library before running generation if it is not
 already present:

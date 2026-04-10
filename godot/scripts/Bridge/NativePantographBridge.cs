@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Pixapillars.Infrastructure;
 using uniffi.pantograph_headless;
@@ -69,22 +70,16 @@ public sealed class NativePantographBridge : IPantographBridge
         try
         {
             var runtime = await GetRuntimeAsync(cancellationToken);
+            var inputs = BuildRunInputs(request);
             var responseJson = await runtime.WorkflowRunSession(JsonSerializer.Serialize(
                 new
                 {
                     session_id = request.SessionId,
-                    inputs = new object[]
-                    {
-                        new
-                        {
-                            node_id = _options.PromptNodeId,
-                            port_id = _options.PromptPortId,
-                            value = request.Prompt,
-                        },
-                    },
+                    inputs,
                     output_targets = BuildOutputTargets(),
                     run_id = $"{request.PageId}-{Guid.NewGuid():N}",
                     priority = request.Priority,
+                    timeout_ms = _options.TimeoutMs,
                 },
                 AppJson.Default));
             var response = JsonSerializer.Deserialize<RunSessionResponse>(
@@ -187,13 +182,47 @@ public sealed class NativePantographBridge : IPantographBridge
     {
         Directory.CreateDirectory(_options.AppDataDir);
         Directory.CreateDirectory(_options.ProjectRoot);
+        var workflowRoots = PrepareWorkflowRoots();
 
         return await FfiPantographRuntime.FfiPantographRuntimeAsync(
             new FfiEmbeddedRuntimeConfig(
                 appDataDir: _options.AppDataDir,
                 projectRoot: _options.ProjectRoot,
-                workflowRoots: _options.WorkflowRoots.ToList()),
+                workflowRoots: workflowRoots.ToList()),
             pumasApi: null);
+    }
+
+    private object[] BuildRunInputs(PantographRunRequest request)
+    {
+        var inputs = new List<object>
+        {
+            new
+            {
+                node_id = _options.PromptNodeId,
+                port_id = _options.PromptPortId,
+                value = request.Prompt,
+            },
+        };
+
+        AddNumberInput(inputs, _options.WidthNodeId, _options.ImageWidth);
+        AddNumberInput(inputs, _options.HeightNodeId, _options.ImageHeight);
+
+        return inputs.ToArray();
+    }
+
+    private void AddNumberInput(List<object> inputs, string? nodeId, int value)
+    {
+        if (string.IsNullOrWhiteSpace(nodeId) || string.IsNullOrWhiteSpace(_options.DimensionPortId))
+        {
+            return;
+        }
+
+        inputs.Add(new
+        {
+            node_id = nodeId,
+            port_id = _options.DimensionPortId,
+            value,
+        });
     }
 
     private object[]? BuildOutputTargets()
@@ -212,6 +241,143 @@ public sealed class NativePantographBridge : IPantographBridge
                 port_id = _options.OutputPortId,
             },
         };
+    }
+
+    private IReadOnlyList<string> PrepareWorkflowRoots()
+    {
+        var preparedRoot = Path.Combine(_options.AppDataDir, "workflows");
+        Directory.CreateDirectory(preparedRoot);
+        InstallPreparedWorkflow(preparedRoot);
+
+        var roots = new List<string> { preparedRoot };
+        roots.AddRange(_options.WorkflowRoots);
+        roots.Add(Path.Combine(_options.ProjectRoot, ".pantograph", "workflows"));
+
+        return roots
+            .Select(Path.GetFullPath)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    private void InstallPreparedWorkflow(string preparedRoot)
+    {
+        var sourcePath = ResolveSourceWorkflowPath();
+        if (sourcePath == null)
+        {
+            return;
+        }
+
+        var workflow = JsonNode.Parse(File.ReadAllText(sourcePath))?.AsObject();
+        var nodes = workflow?["graph"]?["nodes"]?.AsArray();
+        if (workflow == null || nodes == null)
+        {
+            return;
+        }
+
+        foreach (var node in nodes.OfType<JsonObject>())
+        {
+            PatchWorkflowNode(node);
+        }
+
+        var targetPath = Path.Combine(preparedRoot, $"{_options.WorkflowId}.json");
+        File.WriteAllText(targetPath, workflow.ToJsonString(AppJson.Default));
+    }
+
+    private string? ResolveSourceWorkflowPath()
+    {
+        foreach (var root in BuildSourceWorkflowRoots())
+        {
+            var path = Path.Combine(root, $"{_options.WorkflowId}.json");
+            if (File.Exists(path))
+            {
+                return path;
+            }
+        }
+
+        return null;
+    }
+
+    private IEnumerable<string> BuildSourceWorkflowRoots()
+    {
+        foreach (var root in _options.WorkflowRoots)
+        {
+            yield return root;
+        }
+
+        yield return Path.Combine(_options.ProjectRoot, ".pantograph", "workflows");
+    }
+
+    private void PatchWorkflowNode(JsonObject node)
+    {
+        var nodeType = node["node_type"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(nodeType))
+        {
+            return;
+        }
+
+        if (node["data"] is not JsonObject data)
+        {
+            data = new JsonObject();
+            node["data"] = data;
+        }
+
+        data["node_type"] = nodeType;
+        PatchPumasModelPath(data);
+        PatchDefaultDimension(node, data);
+
+        if (nodeType == "diffusion-inference")
+        {
+            data["environment_ref"] = new JsonObject
+            {
+                ["state"] = "ready",
+                ["env_ids"] = new JsonArray("pixapillars-python-env"),
+            };
+        }
+    }
+
+    private void PatchPumasModelPath(JsonObject data)
+    {
+        if (string.IsNullOrWhiteSpace(_options.PumasLibraryRoot))
+        {
+            return;
+        }
+
+        var modelId = GetOptionalString(data, "model_id") ?? GetOptionalString(data, "dependency_requirements_id");
+        if (string.IsNullOrWhiteSpace(modelId))
+        {
+            return;
+        }
+
+        var candidate = Path.Combine(
+            _options.PumasLibraryRoot,
+            "shared-resources",
+            "models",
+            Path.Combine(modelId.Split('/', StringSplitOptions.RemoveEmptyEntries)));
+        if (!Directory.Exists(candidate) && !File.Exists(candidate))
+        {
+            return;
+        }
+
+        data["modelPath"] = candidate;
+        data["model_path"] = candidate;
+    }
+
+    private void PatchDefaultDimension(JsonObject node, JsonObject data)
+    {
+        var nodeId = node["id"]?.GetValue<string>();
+        if (nodeId == _options.WidthNodeId)
+        {
+            data["value"] = _options.ImageWidth;
+        }
+        else if (nodeId == _options.HeightNodeId)
+        {
+            data["value"] = _options.ImageHeight;
+        }
+    }
+
+    private static string? GetOptionalString(JsonObject data, string propertyName)
+    {
+        return data[propertyName]?.GetValue<string>();
     }
 
     private static PantographSessionResult CreateFailedSessionResult(string code, string message)
@@ -262,12 +428,43 @@ public sealed class NativePantographBridge : IPantographBridge
             or EntryPointNotFoundException
             or InvalidOperationException
             or IOException
+            or UnauthorizedAccessException
             or OperationCanceledException;
     }
 
     private static string BuildErrorMessage(string prefix, Exception exception)
     {
-        return $"{prefix}: {exception.Message}";
+        return $"{prefix}: {ExtractErrorMessage(exception.Message)}";
+    }
+
+    private static string ExtractErrorMessage(string message)
+    {
+        const string messagePrefix = "@message=";
+        var payload = message.StartsWith(messagePrefix, StringComparison.Ordinal)
+            ? message[messagePrefix.Length..]
+            : message;
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("message", out var messageValue)
+                && messageValue.ValueKind == JsonValueKind.String)
+            {
+                var code = document.RootElement.TryGetProperty("code", out var codeValue)
+                    && codeValue.ValueKind == JsonValueKind.String
+                    ? codeValue.GetString()
+                    : null;
+                return string.IsNullOrWhiteSpace(code)
+                    ? messageValue.GetString() ?? message
+                    : $"{messageValue.GetString()} ({code})";
+            }
+        }
+        catch (JsonException)
+        {
+            return message;
+        }
+
+        return message;
     }
 
     private sealed record CreateSessionResponse(

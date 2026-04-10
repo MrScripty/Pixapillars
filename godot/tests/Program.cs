@@ -5,6 +5,7 @@ var tests = new (string Name, Func<Task> Run)[]
 {
     ("PathValidator rejects sibling prefix escapes", PathValidatorRejectsSiblingPrefixEscapes),
     ("GeneratedImageStore resolves only allowed import sources", GeneratedImageStoreResolvesOnlyAllowedImportSources),
+    ("GeneratedImageStore decodes base64 PNG outputs", GeneratedImageStoreDecodesBase64PngOutputs),
     ("GenerationServiceOptions defaults output root to app cache runtime", GenerationOptionsDefaultsOutputRootToAppCacheRuntime),
 };
 
@@ -72,6 +73,18 @@ static Task GeneratedImageStoreResolvesOnlyAllowedImportSources()
     return Task.CompletedTask;
 }
 
+static Task GeneratedImageStoreDecodesBase64PngOutputs()
+{
+    AssertTrue(
+        GeneratedImageStore.TryDecodeBase64Image(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/axzVn8AAAAASUVORK5CYII=",
+            out var bytes),
+        "base64 PNG output should decode");
+    AssertTrue(bytes.Length > 0, "decoded image should contain bytes");
+    return Task.CompletedTask;
+}
+
+
 static Task GenerationOptionsDefaultsOutputRootToAppCacheRuntime()
 {
     using var fixture = TempDirectory.Create();
@@ -118,6 +131,14 @@ static void AssertNull(object? value, string message)
 static void AssertNotNull(object? value, string message)
 {
     if (value == null)
+    {
+        throw new InvalidOperationException(message);
+    }
+}
+
+static void AssertTrue(bool value, string message)
+{
+    if (!value)
     {
         throw new InvalidOperationException(message);
     }

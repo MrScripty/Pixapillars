@@ -11,11 +11,18 @@ public sealed record PantographBridgeOptions(
     string ProjectRoot,
     string AppDataDir,
     IReadOnlyList<string> WorkflowRoots,
+    string? PumasLibraryRoot,
     string WorkflowId,
     string PromptNodeId,
     string PromptPortId,
     string? OutputNodeId,
-    string? OutputPortId);
+    string? OutputPortId,
+    string? WidthNodeId,
+    string? HeightNodeId,
+    string DimensionPortId,
+    int ImageWidth,
+    int ImageHeight,
+    ulong TimeoutMs);
 
 public sealed record PantographSessionResult(
     bool Success,
