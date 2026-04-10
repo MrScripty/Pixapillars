@@ -83,7 +83,9 @@ diffusion execution environments ready for the current direct native runtime.
 
 Generated image paths returned by Pantograph are importable only when they
 resolve inside `PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT`. Inline base64 PNG image
-outputs are also imported into Pixapillars-managed image storage.
+outputs are also imported into Pixapillars-managed image storage. Default
+generation dimensions stay at 96x96 until Pantograph can return file-backed
+image artifacts or raise the native output binding payload cap.
 
 ## API Consumer Contract
 - Consumed by application services, not scene nodes directly.

@@ -31,7 +31,9 @@ public static class PantographBridgeFactory
     private const string DefaultDimensionPortId = "value";
     private const string DefaultSeedNodeId = "seed-input";
     private const string DefaultSeedPortId = "value";
-    private const int DefaultImageEdge = 128;
+    // Pantograph currently validates returned output binding payloads against a
+    // 32 KiB cap, so keep the default inline PNG payload comfortably below it.
+    private const int DefaultImageEdge = 96;
     private const ulong DefaultTimeoutMs = 120_000;
 
     public static IPantographBridge CreateDefault(AppPaths appPaths)

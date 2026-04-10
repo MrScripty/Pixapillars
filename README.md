@@ -64,7 +64,7 @@ Pumas-Library repo at `../../ai-systems/Pumas-Library`.
 
 The current native Pantograph session API caps individual binding payloads at
 32 KiB. Until Pantograph exposes file-backed image artifacts through the native
-session API, Pixapillars defaults generation dimensions to 128x128 so inline PNG
+session API, Pixapillars defaults generation dimensions to 96x96 so inline PNG
 outputs can be returned and imported reliably.
 
 Build the Pantograph native library before running generation if it is not
