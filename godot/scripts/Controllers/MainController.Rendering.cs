@@ -10,6 +10,7 @@ public partial class MainController
     {
         SyncPageList(snapshot);
         SyncCurrentPage(snapshot);
+        SyncSeedControls(snapshot);
         SyncJobList(snapshot);
         SyncGroupList(snapshot);
         SyncImageList(snapshot);

@@ -13,7 +13,9 @@ layer.
 | `MainController.GenerationEvents.cs` | Prompt, queue, scroll-fill, status refresh, and cancellation handlers. |
 | `MainController.CurationEvents.cs` | Group, heart, image selection, and full-preview handlers. |
 | `MainController.Layout.cs` | Responsive scene layout measurement and column sizing. |
+| `MainController.Lifecycle.cs` | Shutdown cleanup, event unsubscription, and persistence flush. |
 | `MainController.Rendering.cs` | Snapshot-to-control synchronization for page, job, group, and status views. |
+| `MainController.SeedControls.cs` | Seed mode and base seed controls backed by page generation settings. |
 | `MainController.ImageTiles.cs` | Thumbnail tile construction and image tile input handling. |
 | `MainController.Selection.cs` | Selected-image detail state and full-preview cleanup. |
 | `MainController.Text.cs` | UI text truncation and status string formatting. |

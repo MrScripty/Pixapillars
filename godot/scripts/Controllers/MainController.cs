@@ -25,6 +25,7 @@ public partial class MainController : Control
     private AppStateService? _appStateService;
     private AppBootstrapService? _appBootstrapService;
     private GenerationService? _generationService;
+    private GenerationSeedService? _generationSeedService;
     private FeedDemandPlanner? _feedDemandPlanner;
     private FeedGenerationCoordinator? _feedGenerationCoordinator;
     private IPantographBridge? _pantographBridge;
@@ -39,6 +40,8 @@ public partial class MainController : Control
     private RichTextLabel? _emptyImageLabel;
     private RichTextLabel? _currentPageLabel;
     private LineEdit? _promptInput;
+    private OptionButton? _seedModeOption;
+    private SpinBox? _seedInput;
     private LineEdit? _groupNameInput;
     private Button? _createPageButton;
     private Button? _queueButton;
@@ -58,6 +61,7 @@ public partial class MainController : Control
     private Vector2 _lastResponsiveLayoutSize = Vector2.Zero;
     private bool _isUpdatingPageList;
     private bool _isUpdatingGroupList;
+    private bool _isUpdatingSeedControls;
 
     public override async void _Ready()
     {
@@ -72,6 +76,8 @@ public partial class MainController : Control
         _imageGrid = GetNodeOrNull<GridContainer>("MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox/ImageGrid");
         _currentPageLabel = GetNodeOrNull<RichTextLabel>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/CurrentPageLabel");
         _promptInput = GetNodeOrNull<LineEdit>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PromptInput");
+        _seedModeOption = GetNodeOrNull<OptionButton>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/SeedModeOption");
+        _seedInput = GetNodeOrNull<SpinBox>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/SeedInput");
         _groupNameInput = GetNodeOrNull<LineEdit>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupNameInput");
         _createPageButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageButtonRow/CreatePageButton");
         _queueButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageButtonRow/QueueButton");
@@ -88,11 +94,12 @@ public partial class MainController : Control
         _appStateService = new AppStateService();
         var appPaths = AppPaths.BuildDefault();
         _pantographBridge = PantographBridgeFactory.CreateDefault(appPaths);
+        _generationSeedService = new GenerationSeedService(_appStateService);
         _generationService = new GenerationService(
             _appStateService,
             _pantographBridge,
             new GeneratedImageStore(appPaths),
-            new GenerationSeedService(_appStateService),
+            _generationSeedService,
             GenerationService.GenerationServiceOptions.CreateDefault(appPaths));
         _feedDemandPlanner = new FeedDemandPlanner(FeedLayout);
         _feedGenerationCoordinator = new FeedGenerationCoordinator(_appStateService, _generationService);
@@ -111,6 +118,15 @@ public partial class MainController : Control
         if (_refreshStatusButton != null)
         {
             _refreshStatusButton.Pressed += HandleRefreshStatusPressed;
+        }
+        ConfigureSeedControls();
+        if (_seedModeOption != null)
+        {
+            _seedModeOption.ItemSelected += HandleSeedModeSelected;
+        }
+        if (_seedInput != null)
+        {
+            _seedInput.ValueChanged += HandleSeedInputValueChanged;
         }
         if (_cancelGenerationButton != null)
         {
@@ -167,70 +183,4 @@ public partial class MainController : Control
         ApplyResponsiveLayout();
     }
 
-    public override async void _ExitTree()
-    {
-        if (_appStateService != null)
-        {
-            _appStateService.SnapshotChanged -= HandleSnapshotChanged;
-        }
-        if (_createPageButton != null)
-        {
-            _createPageButton.Pressed -= HandleCreatePagePressed;
-        }
-        if (_queueButton != null)
-        {
-            _queueButton.Pressed -= HandleQueuePressed;
-        }
-        if (_refreshStatusButton != null)
-        {
-            _refreshStatusButton.Pressed -= HandleRefreshStatusPressed;
-        }
-        if (_cancelGenerationButton != null)
-        {
-            _cancelGenerationButton.Pressed -= HandleCancelGenerationPressed;
-        }
-        if (_heartImageButton != null)
-        {
-            _heartImageButton.Pressed -= HandleHeartImagePressed;
-        }
-        if (_createGroupButton != null)
-        {
-            _createGroupButton.Pressed -= HandleCreateGroupPressed;
-        }
-        if (_assignGroupButton != null)
-        {
-            _assignGroupButton.Pressed -= HandleAssignGroupPressed;
-        }
-        if (_loadPreviewButton != null)
-        {
-            _loadPreviewButton.Pressed -= HandleLoadPreviewPressed;
-        }
-        if (_pageList != null)
-        {
-            _pageList.ItemSelected -= HandlePageSelected;
-        }
-        if (_groupList != null)
-        {
-            _groupList.ItemSelected -= HandleGroupSelected;
-        }
-        if (_imageFeedScroll?.GetVScrollBar() is VScrollBar verticalScrollBar)
-        {
-            verticalScrollBar.ValueChanged -= HandleFeedScrollValueChanged;
-        }
-
-        _feedGenerationCoordinator?.CancelActiveDemand();
-        if (_feedGenerationCoordinator != null)
-        {
-            _feedGenerationCoordinator.StatusChanged -= HandleFeedGenerationStatusChanged;
-        }
-        _feedGenerationCoordinator?.Dispose();
-        if (_appBootstrapService != null)
-        {
-            await _appBootstrapService.PersistAsync(CancellationToken.None);
-        }
-        if (_pantographBridge != null)
-        {
-            await _pantographBridge.DisposeAsync();
-        }
-    }
 }

@@ -71,6 +71,24 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 13
 placeholder_text = "Describe the next image page..."
 
+[node name="SeedLabel" type="RichTextLabel" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
+layout_mode = 2
+focus_mode = 2
+theme_override_font_sizes/font_size = 15
+fit_content = true
+text = "Seed"
+
+[node name="SeedModeOption" type="OptionButton" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+
+[node name="SeedInput" type="SpinBox" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+max_value = 2147483646.0
+rounded = true
+allow_greater = false
+
 [node name="PageButtonRow" type="HBoxContainer" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
 theme_override_constants/separation = 8
