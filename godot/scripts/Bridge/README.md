@@ -9,7 +9,8 @@ implementations used by the C# host.
 |-------------|-------------|
 | `IPantographBridge.cs` | Application-facing Pantograph bridge interface. |
 | `PantographBridgeModels.cs` | DTOs and enums for Pixapillars-to-Pantograph coordination. |
-| `HttpPantographBridge.cs` | HTTP adapter for a local Pixapillars Pantograph bridge service. |
+| `NativePantographBridge.cs` | Direct C# binding adapter over Pantograph's embedded runtime. |
+| `PantographHeadless/` | Generated C# UniFFI binding source for `pantograph_headless`. |
 | `UnavailablePantographBridge.cs` | Safe fallback bridge for unconfigured local development. |
 | `PantographBridgeFactory.cs` | Default bridge creation based on environment configuration. |
 
@@ -23,8 +24,8 @@ session contract details leak throughout the Godot and C# codebase.
 - Lifecycle ownership for sessions and queued work must remain explicit.
 
 ## Decision
-Define a narrow application-facing bridge contract now and defer the transport
-choice to later implementation slices.
+Define a narrow application-facing bridge contract and implement it through
+Pantograph's direct native C# binding surface.
 
 ## Alternatives Rejected
 - Calling Pantograph details directly from controllers and services: rejected
@@ -35,7 +36,7 @@ choice to later implementation slices.
 - Bridge DTOs remain stable enough for controllers and services to depend on.
 
 ## Revisit Triggers
-- Direct bindings replace the lightweight bridge transport.
+- Generated C# binding packaging changes.
 - Streaming or event delivery needs a richer lifecycle contract.
 
 ## Dependencies
@@ -52,18 +53,20 @@ Create the default bridge through `PantographBridgeFactory.CreateDefault()` and
 inject the returned `IPantographBridge` into generation services.
 
 Current environment variables:
-- `PIXAPILLARS_PANTOGRAPH_BASE_URL`
-- `PIXAPILLARS_PANTOGRAPH_API_TOKEN`
+- `PIXAPILLARS_PANTOGRAPH_PROJECT_ROOT`
+- `PIXAPILLARS_PANTOGRAPH_HEADLESS_LIBRARY_DIR`
+- `PIXAPILLARS_PANTOGRAPH_APP_DATA_DIR`
+- `PIXAPILLARS_PANTOGRAPH_WORKFLOW_ROOTS`
 - `PIXAPILLARS_PANTOGRAPH_WORKFLOW_ID`
+- `PIXAPILLARS_PANTOGRAPH_USAGE_PROFILE`
 - `PIXAPILLARS_PANTOGRAPH_PROMPT_NODE_ID`
 - `PIXAPILLARS_PANTOGRAPH_PROMPT_PORT_ID`
 - `PIXAPILLARS_PANTOGRAPH_OUTPUT_NODE_ID`
 - `PIXAPILLARS_PANTOGRAPH_OUTPUT_PORT_ID`
 - `PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT`
 
-The prompt and output node/port values are temporary explicit configuration
-until Pixapillars uses Pantograph workflow I/O discovery to resolve bindable
-surfaces dynamically.
+The prompt and output node/port values remain explicit until Pixapillars uses
+Pantograph workflow I/O discovery to resolve bindable surfaces dynamically.
 
 Generated image paths returned by Pantograph are importable only when they
 resolve inside `PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT`.

@@ -31,22 +31,35 @@ system `godot4` or `godot` binary.
 The bundled redistributable in this repo is
 `redistributable/Godot_v4.6.2-stable_mono_linux_x86_64.zip`.
 
-## Pantograph Bridge Configuration
+## Pantograph Native Binding Configuration
 
-The current C# host expects Pantograph bridge settings through environment
-variables:
+Pixapillars uses Pantograph's generated C# binding and the
+`pantograph_headless` native library. It does not use a Pantograph HTTP server.
+The launcher points .NET native-library resolution at the local Pantograph build
+output by default.
 
-- `PIXAPILLARS_PANTOGRAPH_BASE_URL`
-- `PIXAPILLARS_PANTOGRAPH_API_TOKEN`
+- `PIXAPILLARS_PANTOGRAPH_PROJECT_ROOT`
+- `PIXAPILLARS_PANTOGRAPH_HEADLESS_LIBRARY_DIR`
+- `PIXAPILLARS_PANTOGRAPH_APP_DATA_DIR`
+- `PIXAPILLARS_PANTOGRAPH_WORKFLOW_ROOTS`
 - `PIXAPILLARS_PANTOGRAPH_WORKFLOW_ID`
+- `PIXAPILLARS_PANTOGRAPH_USAGE_PROFILE`
 - `PIXAPILLARS_PANTOGRAPH_PROMPT_NODE_ID`
 - `PIXAPILLARS_PANTOGRAPH_PROMPT_PORT_ID`
 - `PIXAPILLARS_PANTOGRAPH_OUTPUT_NODE_ID`
 - `PIXAPILLARS_PANTOGRAPH_OUTPUT_PORT_ID`
+- `PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT`
 
-The prompt and output node/port variables exist because workflow I/O discovery
-is not yet wired into the host. They make the current binding assumptions
-explicit instead of burying them inside the transport adapter.
+Defaults assume the sibling Pantograph repo at
+`../../ai-systems/Pantograph`, workflow `Tiny SD Turbo Diffusion`, prompt
+binding `prompt-input:text`, and output binding `image-output:image`.
+
+Build the Pantograph native library before running generation if it is not
+already present:
+
+```bash
+cargo build --manifest-path "../../ai-systems/Pantograph/Cargo.toml" -p pantograph-uniffi
+```
 
 Generated images are copied into app-managed storage and receive thumbnail
 derivatives so the Godot shell can render feed previews from thumbnails instead

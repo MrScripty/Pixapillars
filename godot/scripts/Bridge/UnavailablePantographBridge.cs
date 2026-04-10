@@ -39,12 +39,17 @@ public sealed class UnavailablePantographBridge : IPantographBridge
         return Task.FromResult(new PantographSessionStatus(
             sessionId,
             PantographSessionState.Failed,
-            queuedRuns: 0,
-            activeRunId: null));
+            QueuedRuns: 0,
+            ActiveRunId: null));
     }
 
     public Task CloseSessionAsync(string sessionId, CancellationToken cancellationToken)
     {
         return Task.CompletedTask;
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        return ValueTask.CompletedTask;
     }
 }

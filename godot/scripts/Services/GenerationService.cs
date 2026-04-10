@@ -7,8 +7,10 @@ namespace Pixapillars.Services;
 
 public sealed class GenerationService
 {
-    private const string DefaultWorkflowId = "pixapillars-text-to-image";
+    private const string DefaultWorkflowId = "Tiny SD Turbo Diffusion";
     private const string DefaultUsageProfile = "pixapillars-feed";
+    private const string WorkflowIdEnvVar = "PIXAPILLARS_PANTOGRAPH_WORKFLOW_ID";
+    private const string UsageProfileEnvVar = "PIXAPILLARS_PANTOGRAPH_USAGE_PROFILE";
     private const string OutputRootEnvVar = "PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT";
 
     private readonly AppStateService _appStateService;
@@ -25,7 +27,7 @@ public sealed class GenerationService
         _appStateService = appStateService ?? throw new ArgumentNullException(nameof(appStateService));
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
         _generatedImageStore = generatedImageStore ?? throw new ArgumentNullException(nameof(generatedImageStore));
-        _options = options ?? GenerationServiceOptions.CreateDefault();
+        _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
     public async Task<GenerationSubmissionResult> QueuePageGenerationAsync(
@@ -322,12 +324,14 @@ public sealed class GenerationService
         string UsageProfile,
         string? OutputRoot)
     {
-        public static GenerationServiceOptions CreateDefault()
+        public static GenerationServiceOptions CreateDefault(AppPaths appPaths)
         {
+            ArgumentNullException.ThrowIfNull(appPaths);
+            var defaultOutputRoot = Path.Combine(appPaths.CacheRoot, "pantograph-runtime");
             return new GenerationServiceOptions(
-                DefaultWorkflowId,
-                DefaultUsageProfile,
-                NormalizeOptional(Environment.GetEnvironmentVariable(OutputRootEnvVar)));
+                NormalizeOptional(Environment.GetEnvironmentVariable(WorkflowIdEnvVar)) ?? DefaultWorkflowId,
+                NormalizeOptional(Environment.GetEnvironmentVariable(UsageProfileEnvVar)) ?? DefaultUsageProfile,
+                NormalizeOptional(Environment.GetEnvironmentVariable(OutputRootEnvVar)) ?? defaultOutputRoot);
         }
 
         private static string? NormalizeOptional(string? value)

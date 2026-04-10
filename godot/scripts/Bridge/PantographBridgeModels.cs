@@ -8,8 +8,9 @@ public sealed record PantographSessionRequest(
     bool KeepAlive);
 
 public sealed record PantographBridgeOptions(
-    string BaseUrl,
-    string ApiToken,
+    string ProjectRoot,
+    string AppDataDir,
+    IReadOnlyList<string> WorkflowRoots,
     string WorkflowId,
     string PromptNodeId,
     string PromptPortId,

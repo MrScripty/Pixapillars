@@ -11,6 +11,8 @@ REDISTRIBUTABLE_DIR="${PROJECT_ROOT}/redistributable"
 BUNDLED_GODOT_DIR="${REDISTRIBUTABLE_DIR}/Godot_v4.6.2-stable_mono_linux_x86_64"
 BUNDLED_GODOT_BINARY="${BUNDLED_GODOT_DIR}/Godot_v4.6.2-stable_mono_linux.x86_64"
 BUNDLED_GODOT_ARCHIVE="${REDISTRIBUTABLE_DIR}/Godot_v4.6.2-stable_mono_linux_x86_64.zip"
+PANTOGRAPH_ROOT="${PIXAPILLARS_PANTOGRAPH_PROJECT_ROOT:-${PROJECT_ROOT}/../../ai-systems/Pantograph}"
+PANTOGRAPH_HEADLESS_LIBRARY_DIR="${PIXAPILLARS_PANTOGRAPH_HEADLESS_LIBRARY_DIR:-${PANTOGRAPH_ROOT}/target/debug}"
 LAUNCHER_STATE_ROOT="${PIXAPILLARS_LAUNCHER_STATE_ROOT:-${PROJECT_ROOT}/.launcher-state}"
 ISOLATE_STATE="${PIXAPILLARS_LAUNCHER_ISOLATE_STATE:-1}"
 
@@ -69,6 +71,20 @@ setup_managed_state_env() {
     mkdir -p "${XDG_STATE_HOME}" "${XDG_DATA_HOME}" "${PIXAPILLARS_STATE_ROOT}"
     mkdir -p "${DOTNET_CLI_HOME}" "${NUGET_PACKAGES}"
     log "[state] using isolated state at ${LAUNCHER_STATE_ROOT}"
+}
+
+setup_pantograph_env() {
+    export PIXAPILLARS_PANTOGRAPH_PROJECT_ROOT="${PANTOGRAPH_ROOT}"
+    export PIXAPILLARS_PANTOGRAPH_APP_DATA_DIR="${PIXAPILLARS_PANTOGRAPH_APP_DATA_DIR:-${PIXAPILLARS_STATE_ROOT:-${LAUNCHER_STATE_ROOT}/pixapillars}/pantograph-runtime}"
+    export PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT="${PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT:-${PIXAPILLARS_PANTOGRAPH_APP_DATA_DIR}}"
+
+    if [[ -f "${PANTOGRAPH_HEADLESS_LIBRARY_DIR}/libpantograph_headless.so" ]]; then
+        export LD_LIBRARY_PATH="${PANTOGRAPH_HEADLESS_LIBRARY_DIR}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+        log "[pantograph] using native library from ${PANTOGRAPH_HEADLESS_LIBRARY_DIR}"
+    else
+        log "[pantograph] native library not found at ${PANTOGRAPH_HEADLESS_LIBRARY_DIR}/libpantograph_headless.so"
+        log "[pantograph] build Pantograph's pantograph-uniffi crate or set PIXAPILLARS_PANTOGRAPH_HEADLESS_LIBRARY_DIR"
+    fi
 }
 
 check_dotnet() {
@@ -198,6 +214,7 @@ case "${ACTION}" in
         fi
         check_project_files
         setup_managed_state_env
+        setup_pantograph_env
         log "[install] restoring C# project dependencies"
         restore_dotnet
         log "[done] project dependencies restored"
@@ -206,30 +223,35 @@ case "${ACTION}" in
         check_dotnet || fail "dotnet is required for --build"
         check_project_files
         setup_managed_state_env
+        setup_pantograph_env
         build_debug
         ;;
     --build-release)
         check_dotnet || fail "dotnet is required for --build-release"
         check_project_files
         setup_managed_state_env
+        setup_pantograph_env
         build_release
         ;;
     --run)
         check_godot || fail "godot is required for --run"
         check_project_files
         setup_managed_state_env
+        setup_pantograph_env
         run_godot_editorless
         ;;
     --run-release)
         check_godot || fail "godot is required for --run-release"
         check_project_files
         setup_managed_state_env
+        setup_pantograph_env
         run_godot_editorless
         ;;
     --test)
         check_dotnet || fail "dotnet is required for --test"
         check_project_files
         setup_managed_state_env
+        setup_pantograph_env
         run_tests
         ;;
     --release-smoke)
@@ -237,6 +259,7 @@ case "${ACTION}" in
         check_godot || fail "godot is required for --release-smoke"
         check_project_files
         setup_managed_state_env
+        setup_pantograph_env
         release_smoke
         ;;
     *)

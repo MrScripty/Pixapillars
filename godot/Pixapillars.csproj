@@ -7,6 +7,7 @@
     <LangVersion>12.0</LangVersion>
     <GodotProjectDir>$(MSBuildProjectDirectory)</GodotProjectDir>
     <EnableDynamicLoading>true</EnableDynamicLoading>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>

@@ -25,6 +25,7 @@ public partial class MainController : Control
     private AppStateService? _appStateService;
     private AppBootstrapService? _appBootstrapService;
     private GenerationService? _generationService;
+    private IPantographBridge? _pantographBridge;
     private PanelContainer? _leftPanel;
     private PanelContainer? _centerPanel;
     private PanelContainer? _rightPanel;
@@ -80,10 +81,12 @@ public partial class MainController : Control
 
         _appStateService = new AppStateService();
         var appPaths = AppPaths.BuildDefault();
+        _pantographBridge = PantographBridgeFactory.CreateDefault(appPaths);
         _generationService = new GenerationService(
             _appStateService,
-            PantographBridgeFactory.CreateDefault(),
-            new GeneratedImageStore(appPaths));
+            _pantographBridge,
+            new GeneratedImageStore(appPaths),
+            GenerationService.GenerationServiceOptions.CreateDefault(appPaths));
         var stateStore = new JsonFileAppStateStore(appPaths.StateFilePath);
         _appBootstrapService = new AppBootstrapService(_appStateService, stateStore);
         _appStateService.SnapshotChanged += HandleSnapshotChanged;
@@ -191,6 +194,10 @@ public partial class MainController : Control
         if (_appBootstrapService != null)
         {
             await _appBootstrapService.PersistAsync(CancellationToken.None);
+        }
+        if (_pantographBridge != null)
+        {
+            await _pantographBridge.DisposeAsync();
         }
     }
 

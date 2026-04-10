@@ -2,7 +2,7 @@ using Pixapillars.Models;
 
 namespace Pixapillars.Bridge;
 
-public interface IPantographBridge
+public interface IPantographBridge : IAsyncDisposable
 {
     Task<PantographSessionResult> CreateSessionAsync(
         PantographSessionRequest request,
@@ -18,4 +18,3 @@ public interface IPantographBridge
 
     Task CloseSessionAsync(string sessionId, CancellationToken cancellationToken);
 }
-
