@@ -67,11 +67,11 @@ public partial class MainController
         if (_imageGrid != null)
         {
             var imageFeedWidth = Math.Max(
-                ImageTileTargetWidth,
+                FeedLayout.TileWidth,
                 centerWidth - 24.0f);
             var columns = Math.Max(
                 1,
-                (int)Math.Floor((imageFeedWidth + ImageGridGapWidth) / (ImageTileTargetWidth + ImageGridGapWidth)));
+                (int)Math.Floor((imageFeedWidth + FeedLayout.GridGap) / (FeedLayout.TileWidth + FeedLayout.GridGap)));
             _imageGrid.Columns = columns;
         }
     }

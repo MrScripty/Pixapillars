@@ -10,7 +10,7 @@ public partial class MainController
     {
         var tile = new PanelContainer
         {
-            CustomMinimumSize = new Vector2(ImageTileTargetWidth, ImageTileTargetHeight),
+            CustomMinimumSize = new Vector2(FeedLayout.TileWidth, FeedLayout.TileHeight),
             TooltipText = image.LocalPath,
             FocusMode = FocusModeEnum.All,
             MouseDefaultCursorShape = CursorShape.PointingHand,
@@ -26,7 +26,7 @@ public partial class MainController
         var thumbnailTexture = LoadThumbnailTexture(image);
         var thumbnail = new TextureRect
         {
-            CustomMinimumSize = new Vector2(0.0f, ImageTileThumbnailHeight),
+            CustomMinimumSize = new Vector2(0.0f, FeedLayout.ThumbnailHeight),
             Texture = thumbnailTexture,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,

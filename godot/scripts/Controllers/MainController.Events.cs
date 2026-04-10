@@ -1,4 +1,6 @@
+using Godot;
 using Pixapillars.Models;
+using Pixapillars.Services;
 
 namespace Pixapillars.Controllers;
 
@@ -36,7 +38,7 @@ public partial class MainController
             currentPage = _appStateService.UpdatePagePrompt(currentPage.Id, prompt) ?? currentPage;
         }
 
-        await QueueGenerationForPageAsync(currentPage, prompt, clearPromptInput: true);
+        await FillFeedForPageAsync(currentPage, prompt, requestAdditionalRows: false, clearPromptInput: true);
         HandleSnapshotChanged(_appStateService.CurrentSnapshot);
     }
 
@@ -57,7 +59,7 @@ public partial class MainController
 
         var page = _appStateService.CreatePage(prompt);
         _statusMessage = $"Created page: {BuildPreviewText(page.Prompt, StatusPromptPreviewLength)}.";
-        await QueueGenerationForPageAsync(page, prompt, clearPromptInput: true);
+        await FillFeedForPageAsync(page, prompt, requestAdditionalRows: false, clearPromptInput: true);
         HandleSnapshotChanged(_appStateService.CurrentSnapshot);
     }
 
@@ -81,6 +83,7 @@ public partial class MainController
 
         if (_appStateService.SelectPage(pageId))
         {
+            _feedGenerationCoordinator?.CancelActiveDemand();
             var page = _appStateService.GetCurrentPage();
             _statusMessage = page == null
                 ? "Selected page."
@@ -111,29 +114,117 @@ public partial class MainController
     }
 
 
-    private async Task QueueGenerationForPageAsync(
+    private async void HandleFeedScrollValueChanged(double _)
+    {
+        try
+        {
+            if (!IsFeedNearBottom())
+            {
+                return;
+            }
+
+            await EnsureSelectedPageFeedAsync(requestAdditionalRows: true, clearPromptInput: false);
+        }
+        catch (OperationCanceledException)
+        {
+            _statusMessage = "Feed generation was cancelled.";
+        }
+        catch (Exception exception)
+        {
+            _statusMessage = $"Feed generation failed: {exception.Message}";
+            if (_appStateService != null)
+            {
+                HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+            }
+        }
+    }
+
+    private async Task FillFeedForPageAsync(
         PromptPage page,
         string prompt,
+        bool requestAdditionalRows,
         bool clearPromptInput)
     {
-        if (_generationService == null)
+        if (_feedGenerationCoordinator == null || _feedDemandPlanner == null || _appStateService == null)
         {
             return;
         }
 
-        var result = await _generationService.QueuePageGenerationAsync(
-            page.Id,
-            prompt,
-            CancellationToken.None);
+        var existingImageCount = _appStateService.GetImagesForPage(page.Id).Count;
+        var demand = _feedDemandPlanner.Plan(
+            MeasureFeedViewport(),
+            existingImageCount,
+            requestAdditionalRows);
 
         var promptPreview = BuildPreviewText(prompt, StatusPromptPreviewLength);
+        FeedFillResult result;
+        try
+        {
+            result = await _feedGenerationCoordinator.FillPageAsync(
+                page.Id,
+                prompt,
+                demand.TargetImageCount,
+                CancellationToken.None);
+        }
+        catch (OperationCanceledException)
+        {
+            _statusMessage = $"Feed generation cancelled for {promptPreview}.";
+            return;
+        }
+        catch (Exception exception)
+        {
+            _statusMessage = $"Queue failed for {promptPreview}: {exception.Message}";
+            return;
+        }
+
         _statusMessage = result.Success
-            ? $"Queued generation for {promptPreview}. {result.Message}"
+            ? $"Filled feed for {promptPreview}. {result.Message}"
             : $"Queue failed for {promptPreview}: {result.Message}";
 
-        if (result.Success && clearPromptInput)
+        if (result.Success && result.SubmittedRuns > 0 && clearPromptInput)
         {
             _promptInput?.Clear();
         }
+    }
+
+    private async Task EnsureSelectedPageFeedAsync(bool requestAdditionalRows, bool clearPromptInput)
+    {
+        if (_appStateService == null)
+        {
+            return;
+        }
+
+        var currentPage = _appStateService.GetCurrentPage();
+        if (currentPage == null)
+        {
+            return;
+        }
+
+        await FillFeedForPageAsync(
+            currentPage,
+            currentPage.Prompt,
+            requestAdditionalRows,
+            clearPromptInput);
+        HandleSnapshotChanged(_appStateService.CurrentSnapshot);
+    }
+
+    private FeedViewportMeasurement MeasureFeedViewport()
+    {
+        var width = _imageFeedScroll?.Size.X ?? FeedLayout.TileWidth;
+        var height = _imageFeedScroll?.Size.Y ?? FeedLayout.TileHeight;
+        return new FeedViewportMeasurement(width, height);
+    }
+
+    private bool IsFeedNearBottom()
+    {
+        if (_imageFeedScroll?.GetVScrollBar() is not VScrollBar verticalScrollBar)
+        {
+            return false;
+        }
+
+        var distanceFromBottom = verticalScrollBar.MaxValue
+            - verticalScrollBar.Page
+            - verticalScrollBar.Value;
+        return distanceFromBottom <= FeedLayout.ScrollThreshold;
     }
 }

@@ -7,6 +7,8 @@ var tests = new (string Name, Func<Task> Run)[]
     ("GeneratedImageStore resolves only allowed import sources", GeneratedImageStoreResolvesOnlyAllowedImportSources),
     ("GeneratedImageStore decodes base64 PNG outputs", GeneratedImageStoreDecodesBase64PngOutputs),
     ("ImageDisplayPathResolver falls back to local image", ImageDisplayPathResolverFallsBackToLocalImage),
+    ("FeedDemandPlanner calculates visible fill demand", FeedDemandPlannerCalculatesVisibleFillDemand),
+    ("FeedDemandPlanner appends rows near scroll bottom", FeedDemandPlannerAppendsRowsNearScrollBottom),
     ("GenerationServiceOptions defaults output root to app cache runtime", GenerationOptionsDefaultsOutputRootToAppCacheRuntime),
 };
 
@@ -108,6 +110,48 @@ static Task ImageDisplayPathResolverFallsBackToLocalImage()
     AssertTrue(
         !ImageDisplayPathResolver.HasUsableThumbnail(image),
         "missing thumbnail should not be reported usable");
+    return Task.CompletedTask;
+}
+
+static Task FeedDemandPlannerCalculatesVisibleFillDemand()
+{
+    var planner = new FeedDemandPlanner(new FeedLayoutOptions(
+        TileWidth: 100.0f,
+        TileHeight: 120.0f,
+        ThumbnailHeight: 80.0f,
+        GridGap: 10.0f,
+        BufferRows: 1,
+        ScrollAppendRows: 2,
+        ScrollThreshold: 200.0f));
+
+    var plan = planner.Plan(
+        new FeedViewportMeasurement(320.0f, 250.0f),
+        existingImageCount: 0,
+        requestAdditionalRows: false);
+
+    AssertEqual(3, plan.Columns, "planner should fit three columns");
+    AssertEqual(2, plan.VisibleRows, "planner should count rows fitting with configured gaps");
+    AssertEqual(9, plan.TargetImageCount, "planner should include one buffer row");
+    return Task.CompletedTask;
+}
+
+static Task FeedDemandPlannerAppendsRowsNearScrollBottom()
+{
+    var planner = new FeedDemandPlanner(new FeedLayoutOptions(
+        TileWidth: 100.0f,
+        TileHeight: 120.0f,
+        ThumbnailHeight: 80.0f,
+        GridGap: 10.0f,
+        BufferRows: 1,
+        ScrollAppendRows: 2,
+        ScrollThreshold: 200.0f));
+
+    var plan = planner.Plan(
+        new FeedViewportMeasurement(320.0f, 250.0f),
+        existingImageCount: 12,
+        requestAdditionalRows: true);
+
+    AssertEqual(18, plan.TargetImageCount, "scroll demand should append two rows beyond existing images");
     return Task.CompletedTask;
 }
 

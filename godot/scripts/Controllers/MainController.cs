@@ -10,9 +10,9 @@ public partial class MainController : Control
 {
     private const int StatusPromptPreviewLength = 64;
     private const int StatusNamePreviewLength = 28;
-    private const int ThumbnailIconSize = 96;
     private const int TileFontSize = 12;
     private const int ImageTileNamePreviewLength = 24;
+    private static readonly FeedLayoutOptions FeedLayout = FeedLayoutOptions.Default;
     private const float LayoutMarginWidth = 48.0f;
     private const float ColumnGapWidth = 16.0f;
     private const float LeftColumnWidthRatio = 0.20f;
@@ -20,15 +20,13 @@ public partial class MainController : Control
     private const float LeftColumnMinWidth = 208.0f;
     private const float RightColumnMinWidth = 224.0f;
     private const float CenterColumnMinWidth = 360.0f;
-    private const float ImageTileTargetWidth = 168.0f;
-    private const float ImageTileTargetHeight = 188.0f;
-    private const float ImageTileThumbnailHeight = 128.0f;
     private const int ImageTileContentGap = 8;
-    private const float ImageGridGapWidth = 12.0f;
 
     private AppStateService? _appStateService;
     private AppBootstrapService? _appBootstrapService;
     private GenerationService? _generationService;
+    private FeedDemandPlanner? _feedDemandPlanner;
+    private FeedGenerationCoordinator? _feedGenerationCoordinator;
     private IPantographBridge? _pantographBridge;
     private PanelContainer? _leftPanel;
     private PanelContainer? _centerPanel;
@@ -36,6 +34,7 @@ public partial class MainController : Control
     private ItemList? _pageList;
     private ItemList? _jobList;
     private ItemList? _groupList;
+    private ScrollContainer? _imageFeedScroll;
     private GridContainer? _imageGrid;
     private RichTextLabel? _emptyImageLabel;
     private RichTextLabel? _currentPageLabel;
@@ -68,6 +67,7 @@ public partial class MainController : Control
         _jobList = GetNodeOrNull<ItemList>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/JobList");
         _groupList = GetNodeOrNull<ItemList>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupList");
         _emptyImageLabel = GetNodeOrNull<RichTextLabel>("MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox/EmptyImageLabel");
+        _imageFeedScroll = GetNodeOrNull<ScrollContainer>("MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll");
         _imageGrid = GetNodeOrNull<GridContainer>("MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox/ImageGrid");
         _currentPageLabel = GetNodeOrNull<RichTextLabel>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/CurrentPageLabel");
         _promptInput = GetNodeOrNull<LineEdit>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PromptInput");
@@ -91,6 +91,8 @@ public partial class MainController : Control
             _pantographBridge,
             new GeneratedImageStore(appPaths),
             GenerationService.GenerationServiceOptions.CreateDefault(appPaths));
+        _feedDemandPlanner = new FeedDemandPlanner(FeedLayout);
+        _feedGenerationCoordinator = new FeedGenerationCoordinator(_appStateService, _generationService);
         var stateStore = new JsonFileAppStateStore(appPaths.StateFilePath);
         _appBootstrapService = new AppBootstrapService(_appStateService, stateStore);
         _appStateService.SnapshotChanged += HandleSnapshotChanged;
@@ -129,6 +131,10 @@ public partial class MainController : Control
         if (_groupList != null)
         {
             _groupList.ItemSelected += HandleGroupSelected;
+        }
+        if (_imageFeedScroll?.GetVScrollBar() is VScrollBar verticalScrollBar)
+        {
+            verticalScrollBar.ValueChanged += HandleFeedScrollValueChanged;
         }
 
         await _appBootstrapService.RestoreAsync(CancellationToken.None);
@@ -194,7 +200,13 @@ public partial class MainController : Control
         {
             _groupList.ItemSelected -= HandleGroupSelected;
         }
+        if (_imageFeedScroll?.GetVScrollBar() is VScrollBar verticalScrollBar)
+        {
+            verticalScrollBar.ValueChanged -= HandleFeedScrollValueChanged;
+        }
 
+        _feedGenerationCoordinator?.CancelActiveDemand();
+        _feedGenerationCoordinator?.Dispose();
         if (_appBootstrapService != null)
         {
             await _appBootstrapService.PersistAsync(CancellationToken.None);

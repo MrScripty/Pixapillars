@@ -9,6 +9,8 @@ state, orchestration, and lifecycle decisions.
 |-------------|-------------|
 | `AppStateService.cs` | In-memory owner of pages, groups, image grouping/filter state, and immutable snapshots. |
 | `GenerationService.cs` | Page-scoped generation orchestration and output ingestion over the Pantograph bridge. |
+| `FeedDemandPlanner.cs` | Pure viewport-to-image-demand calculations for the infinite feed. |
+| `FeedGenerationCoordinator.cs` | Single owner for bounded page feed-fill generation loops. |
 | `AppBootstrapService.cs` | Startup and shutdown coordination for persisted app state. |
 
 ## Problem
@@ -23,6 +25,8 @@ to mutate the same data.
 ## Decision
 Start with a root app-state service that owns page and group state and can grow
 into the central orchestration surface for feed and Pantograph integration.
+`FeedDemandPlanner` stays pure so viewport math can be tested without Godot,
+while `FeedGenerationCoordinator` owns page fill loops and cancellation.
 
 ## Alternatives Rejected
 - Multiple feature-local mutable stores: rejected because they would create
@@ -31,6 +35,7 @@ into the central orchestration surface for feed and Pantograph integration.
 ## Invariants
 - Services are the single source of truth for business data.
 - UI and controllers react to snapshots instead of mutating service internals.
+- Feed generation loops are bounded and owned by `FeedGenerationCoordinator`.
 
 ## Revisit Triggers
 - Persistence and queue orchestration justify splitting this directory into more
@@ -47,7 +52,9 @@ into the central orchestration surface for feed and Pantograph integration.
 
 ## Usage Examples
 Instantiate `AppStateService`, subscribe to `SnapshotChanged`, persist through
-`AppBootstrapService`, and route generation commands through `GenerationService`.
+`AppBootstrapService`, route generation commands through `GenerationService`,
+and use `FeedGenerationCoordinator` when the UI needs enough generated images
+to fill a measured feed viewport.
 
 ## API Consumer Contract
 - Controllers call service methods to perform business actions.
