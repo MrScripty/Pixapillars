@@ -18,7 +18,7 @@ public partial class MainController
         _seedModeOption.AddItem("Auto Advance", (int)SeedMode.Auto);
         _seedModeOption.AddItem("Fixed", (int)SeedMode.Fixed);
         _seedModeOption.AddItem("Randomize", (int)SeedMode.Randomize);
-        _seedModeOption.Select(0);
+        _seedModeOption.Select(GetSeedModeIndex(SeedMode.Randomize));
         _isUpdatingSeedControls = false;
     }
 

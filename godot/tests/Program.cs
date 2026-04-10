@@ -15,6 +15,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("FeedGenerationCoordinator skips filled pages", FeedGenerationCoordinatorSkipsFilledPages),
     ("FeedGenerationCoordinator cancels active demand", FeedGenerationCoordinatorCancelsActiveDemand),
     ("FeedGenerationCoordinator ignores inactive cancel", FeedGenerationCoordinatorCancelWithoutActiveDemandReturnsFalse),
+    ("AppStateService defaults page seeds to randomize", AppStateServiceDefaultsPageSeedsToRandomize),
     ("GenerationSeedService auto mode advances seeds", GenerationSeedServiceAutoModeAdvancesSeeds),
     ("GenerationSeedService fixed mode repeats seed", GenerationSeedServiceFixedModeRepeatsSeed),
     ("GenerationSeedService random mode stays in range", GenerationSeedServiceRandomModeStaysInRange),
@@ -242,6 +243,18 @@ static Task FeedGenerationCoordinatorCancelWithoutActiveDemandReturnsFalse()
     var coordinator = new FeedGenerationCoordinator(appStateService, generationRunner);
 
     AssertTrue(!coordinator.CancelActiveDemand(), "inactive coordinator should not report cancellation");
+    return Task.CompletedTask;
+}
+
+static Task AppStateServiceDefaultsPageSeedsToRandomize()
+{
+    var appStateService = new AppStateService();
+    var page = appStateService.CreatePage("seed test");
+    var settings = appStateService.GetGenerationSettingsForPage(page.Id);
+
+    AssertEqual(SeedMode.Randomize, settings.SeedMode, "new pages should randomize seeds by default");
+    AssertEqual(0, settings.BaseSeed, "random seed mode should not imply a fixed base seed");
+    AssertEqual(0, settings.NextSeedOffset, "new page seed offsets should start at zero");
     return Task.CompletedTask;
 }
 

@@ -418,8 +418,8 @@ public sealed class AppStateService
     {
         return new PageGenerationSettings(
             pageId,
-            SeedMode.Auto,
-            BaseSeed: 1,
+            SeedMode.Randomize,
+            BaseSeed: 0,
             NextSeedOffset: 0,
             DateTimeOffset.UtcNow);
     }
