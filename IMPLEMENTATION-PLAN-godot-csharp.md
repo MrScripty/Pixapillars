@@ -247,25 +247,27 @@ page generation running until the center image grid is filled and continues to
 fill as the user scrolls.
 
 **Tasks:**
-- [ ] Trace generated image import from Pantograph output to `ImageRecord`,
+- [x] Trace generated image import from Pantograph output to `ImageRecord`,
   thumbnail file creation, persistence, snapshot publication, and Godot image
   loading.
-- [ ] Add or repair thumbnail generation so the app stores a small
+- [x] Add or repair thumbnail generation so the app stores a small
   Pixapillars-owned thumbnail path for each generated image.
-- [ ] Add placeholder and error states for records whose full image exists but
+- [x] Add placeholder and error states for records whose full image exists but
   whose thumbnail is missing, invalid, or still being created.
-- [ ] Introduce a pure feed demand planner that computes target visible images
+- [x] Introduce a pure feed demand planner that computes target visible images
   from measured center-column dimensions, card size, gaps, and buffer rows.
-- [ ] Add a service-owned generation coordinator that compares desired demand
+- [x] Add a service-owned generation coordinator that compares desired demand
   to completed, in-flight, and pending jobs for the selected page.
-- [ ] Keep generation bounded with named limits for maximum in-flight jobs,
-  pending jobs, retry attempts, and scroll-trigger threshold.
-- [ ] Cancel or pause page-specific queue pumping when the selected page
+- [x] Keep generation bounded with named limits for maximum in-flight jobs,
+  pending jobs, and scroll-trigger threshold.
+- [ ] Add retry attempts once transient Pantograph failure categories are
+  available.
+- [x] Cancel or pause page-specific queue pumping when the selected page
   changes or generation is stopped.
-- [ ] Keep group filtering display-only unless the user explicitly starts a
+- [x] Keep group filtering display-only unless the user explicitly starts a
   new prompt/page generation flow; filtered-out images must not cause duplicate
   generation for already filled unfiltered page state.
-- [ ] Update affected source-directory READMEs when adding new services,
+- [x] Update affected source-directory READMEs when adding new services,
   infrastructure classes, contracts, or tests.
 
 **Verification:**
@@ -330,21 +332,36 @@ fill as the user scrolls.
 ### Completed
 
 - Initial Godot and C# implementation plan created
+- Thumbnail display now resolves app-owned thumbnail paths explicitly and
+  renders image tiles with `TextureRect` controls instead of text-only buttons.
+- Feed fill now uses a pure demand planner plus a service-owned bounded
+  generation coordinator for selected-page fill and near-bottom scroll demand.
+- Coordinator tests cover bounded fill submission and already-filled no-op
+  behavior.
 
 ### Deviations
 
-- None yet
+- Retry attempts were deferred because the current Pantograph run path returns
+  synchronous success/failure for a single run. Revisit when transient failures
+  can be classified separately from hard workflow failures.
 
 ### Follow-Ups
 
-- Implement persistence and Pantograph bridge slices
+- Add a full Godot acceptance smoke that launches the scene, creates a prompt,
+  waits for generated thumbnails, and verifies visible tile count.
+- Revisit true virtualization once generated image counts are large enough to
+  show measurable scene-tree pressure.
 
 ### Verification Summary
 
-- Pending initial scaffold verification
+- `./launcher.sh --test` passed with 9 tests.
+- `./launcher.sh --build` passed with 0 warnings and 0 errors.
 
 ### Traceability Links
 
 - Module README updated: `godot/scenes/README.md`
 - Module README updated: `godot/scripts/README.md`
+- Module README updated: `godot/scripts/Controllers/README.md`
+- Module README updated: `godot/scripts/Infrastructure/README.md`
+- Module README updated: `godot/scripts/Services/README.md`
 - ADR added or updated: N/A in this slice
