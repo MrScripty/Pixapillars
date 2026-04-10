@@ -42,16 +42,28 @@ theme_override_constants/margin_bottom = 12
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="TitleLabel" type="Label" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
+[node name="TitleLabel" type="RichTextLabel" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
+focus_mode = 2
 theme_override_font_sizes/font_size = 22
+fit_content = true
+selection_enabled = true
+drag_and_drop_selection_enabled = true
+context_menu_enabled = true
+shortcut_keys_enabled = true
 text = "Pixapillars"
 
-[node name="CurrentPageLabel" type="Label" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
+[node name="CurrentPageLabel" type="RichTextLabel" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
+focus_mode = 2
 size_flags_horizontal = 3
 autowrap_mode = 3
 theme_override_font_sizes/font_size = 13
+fit_content = true
+selection_enabled = true
+drag_and_drop_selection_enabled = true
+context_menu_enabled = true
+shortcut_keys_enabled = true
 text = "Current Page: none"
 
 [node name="PromptInput" type="LineEdit" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
@@ -80,9 +92,15 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 13
 text = "Refresh Generation Status"
 
-[node name="PageListLabel" type="Label" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
+[node name="PageListLabel" type="RichTextLabel" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
+focus_mode = 2
 theme_override_font_sizes/font_size = 15
+fit_content = true
+selection_enabled = true
+drag_and_drop_selection_enabled = true
+context_menu_enabled = true
+shortcut_keys_enabled = true
 text = "Pages"
 
 [node name="PageList" type="ItemList" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
@@ -91,9 +109,15 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 13
 select_mode = 0
 
-[node name="GroupListLabel" type="Label" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
+[node name="GroupListLabel" type="RichTextLabel" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
+focus_mode = 2
 theme_override_font_sizes/font_size = 15
+fit_content = true
+selection_enabled = true
+drag_and_drop_selection_enabled = true
+context_menu_enabled = true
+shortcut_keys_enabled = true
 text = "Groups"
 
 [node name="GroupList" type="ItemList" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
@@ -140,10 +164,16 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
-[node name="FeedHeader" type="Label" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn"]
+[node name="FeedHeader" type="RichTextLabel" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn"]
 layout_mode = 2
+focus_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 18
+fit_content = true
+selection_enabled = true
+drag_and_drop_selection_enabled = true
+context_menu_enabled = true
+shortcut_keys_enabled = true
 text = "Image Feed"
 
 [node name="ImageFeedScroll" type="ScrollContainer" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn"]
@@ -157,11 +187,17 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 12
 
-[node name="EmptyImageLabel" type="Label" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox"]
+[node name="EmptyImageLabel" type="RichTextLabel" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox"]
 layout_mode = 2
+focus_mode = 2
 size_flags_horizontal = 3
 autowrap_mode = 3
 theme_override_font_sizes/font_size = 13
+fit_content = true
+selection_enabled = true
+drag_and_drop_selection_enabled = true
+context_menu_enabled = true
+shortcut_keys_enabled = true
 text = "No images generated for this page yet."
 
 [node name="ImageGrid" type="GridContainer" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox"]
@@ -171,11 +207,17 @@ columns = 3
 theme_override_constants/h_separation = 12
 theme_override_constants/v_separation = 12
 
-[node name="StatusLabel" type="Label" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn"]
+[node name="StatusLabel" type="RichTextLabel" parent="MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn"]
 layout_mode = 2
+focus_mode = 2
 size_flags_horizontal = 3
 autowrap_mode = 3
 theme_override_font_sizes/font_size = 12
+fit_content = true
+selection_enabled = true
+drag_and_drop_selection_enabled = true
+context_menu_enabled = true
+shortcut_keys_enabled = true
 text = "Bootstrapping C# host..."
 
 [node name="RightPanel" type="PanelContainer" parent="MarginContainer/RootColumns"]
@@ -193,16 +235,29 @@ theme_override_constants/margin_bottom = 12
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="InspectorHeader" type="Label" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
+[node name="InspectorHeader" type="RichTextLabel" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
 layout_mode = 2
+focus_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 18
+fit_content = true
+selection_enabled = true
+drag_and_drop_selection_enabled = true
+context_menu_enabled = true
+shortcut_keys_enabled = true
 text = "Selection"
 
-[node name="SelectedImageLabel" type="Label" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
+[node name="SelectedImageLabel" type="RichTextLabel" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
 layout_mode = 2
+focus_mode = 2
+size_flags_horizontal = 3
 autowrap_mode = 3
 theme_override_font_sizes/font_size = 13
+fit_content = true
+selection_enabled = true
+drag_and_drop_selection_enabled = true
+context_menu_enabled = true
+shortcut_keys_enabled = true
 text = "Selected Image: none"
 
 [node name="InspectorButtonRow" type="HBoxContainer" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
@@ -227,9 +282,15 @@ layout_mode = 2
 expand_mode = 1
 stretch_mode = 5
 
-[node name="JobListLabel" type="Label" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
+[node name="JobListLabel" type="RichTextLabel" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]
 layout_mode = 2
+focus_mode = 2
 theme_override_font_sizes/font_size = 15
+fit_content = true
+selection_enabled = true
+drag_and_drop_selection_enabled = true
+context_menu_enabled = true
+shortcut_keys_enabled = true
 text = "Generation Jobs"
 
 [node name="JobList" type="ItemList" parent="MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn"]

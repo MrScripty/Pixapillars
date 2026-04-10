@@ -33,8 +33,8 @@ public partial class MainController : Control
     private ItemList? _jobList;
     private ItemList? _groupList;
     private GridContainer? _imageGrid;
-    private Label? _emptyImageLabel;
-    private Label? _currentPageLabel;
+    private RichTextLabel? _emptyImageLabel;
+    private RichTextLabel? _currentPageLabel;
     private LineEdit? _promptInput;
     private LineEdit? _groupNameInput;
     private Button? _createPageButton;
@@ -43,10 +43,10 @@ public partial class MainController : Control
     private Button? _heartImageButton;
     private Button? _createGroupButton;
     private Button? _assignGroupButton;
-    private Label? _selectedImageLabel;
+    private RichTextLabel? _selectedImageLabel;
     private Button? _loadPreviewButton;
     private TextureRect? _imagePreview;
-    private Label? _statusLabel;
+    private RichTextLabel? _statusLabel;
     private readonly Dictionary<string, Texture2D> _thumbnailCache = new(StringComparer.Ordinal);
     private string _statusMessage = "Bootstrapping C# host...";
     private string? _selectedImageId;
@@ -63,9 +63,9 @@ public partial class MainController : Control
         _pageList = GetNodeOrNull<ItemList>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageList");
         _jobList = GetNodeOrNull<ItemList>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/JobList");
         _groupList = GetNodeOrNull<ItemList>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupList");
-        _emptyImageLabel = GetNodeOrNull<Label>("MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox/EmptyImageLabel");
+        _emptyImageLabel = GetNodeOrNull<RichTextLabel>("MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox/EmptyImageLabel");
         _imageGrid = GetNodeOrNull<GridContainer>("MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/ImageFeedScroll/ImageFeedVBox/ImageGrid");
-        _currentPageLabel = GetNodeOrNull<Label>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/CurrentPageLabel");
+        _currentPageLabel = GetNodeOrNull<RichTextLabel>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/CurrentPageLabel");
         _promptInput = GetNodeOrNull<LineEdit>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PromptInput");
         _groupNameInput = GetNodeOrNull<LineEdit>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupNameInput");
         _createPageButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageButtonRow/CreatePageButton");
@@ -74,10 +74,10 @@ public partial class MainController : Control
         _heartImageButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/InspectorButtonRow/HeartImageButton");
         _createGroupButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupButtonRow/CreateGroupButton");
         _assignGroupButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupButtonRow/AssignGroupButton");
-        _selectedImageLabel = GetNodeOrNull<Label>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/SelectedImageLabel");
+        _selectedImageLabel = GetNodeOrNull<RichTextLabel>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/SelectedImageLabel");
         _loadPreviewButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/InspectorButtonRow/LoadPreviewButton");
         _imagePreview = GetNodeOrNull<TextureRect>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/ImagePreview");
-        _statusLabel = GetNodeOrNull<Label>("MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/StatusLabel");
+        _statusLabel = GetNodeOrNull<RichTextLabel>("MarginContainer/RootColumns/CenterPanel/CenterPadding/CenterColumn/StatusLabel");
 
         _appStateService = new AppStateService();
         var appPaths = AppPaths.BuildDefault();
