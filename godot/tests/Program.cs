@@ -6,6 +6,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("PathValidator rejects sibling prefix escapes", PathValidatorRejectsSiblingPrefixEscapes),
     ("GeneratedImageStore resolves only allowed import sources", GeneratedImageStoreResolvesOnlyAllowedImportSources),
     ("GeneratedImageStore decodes base64 PNG outputs", GeneratedImageStoreDecodesBase64PngOutputs),
+    ("ImageDisplayPathResolver falls back to local image", ImageDisplayPathResolverFallsBackToLocalImage),
     ("GenerationServiceOptions defaults output root to app cache runtime", GenerationOptionsDefaultsOutputRootToAppCacheRuntime),
 };
 
@@ -84,6 +85,31 @@ static Task GeneratedImageStoreDecodesBase64PngOutputs()
     return Task.CompletedTask;
 }
 
+static Task ImageDisplayPathResolverFallsBackToLocalImage()
+{
+    using var fixture = TempDirectory.Create();
+    var localPath = Path.Combine(fixture.Path, "image.png");
+    var missingThumbnailPath = Path.Combine(fixture.Path, "missing-thumb.png");
+    File.WriteAllText(localPath, "image");
+
+    var image = new Pixapillars.Models.ImageRecord(
+        "image-id",
+        "page-id",
+        localPath,
+        missingThumbnailPath,
+        false,
+        Array.Empty<string>(),
+        DateTimeOffset.UtcNow);
+
+    AssertEqual(
+        Path.GetFullPath(localPath),
+        ImageDisplayPathResolver.ResolveThumbnailOrFallback(image),
+        "local image should be used when thumbnail is missing");
+    AssertTrue(
+        !ImageDisplayPathResolver.HasUsableThumbnail(image),
+        "missing thumbnail should not be reported usable");
+    return Task.CompletedTask;
+}
 
 static Task GenerationOptionsDefaultsOutputRootToAppCacheRuntime()
 {

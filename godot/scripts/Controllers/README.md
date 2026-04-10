@@ -8,7 +8,14 @@ layer.
 ## Contents
 | File/Folder | Description |
 |-------------|-------------|
-| `MainController.cs` | Root scene controller for startup wiring and scaffold UI updates. |
+| `MainController.cs` | Root scene controller for startup wiring and service composition. |
+| `MainController.Events.cs` | Godot input and button handlers that forward commands to services. |
+| `MainController.CurationEvents.cs` | Group, heart, image selection, and full-preview handlers. |
+| `MainController.Layout.cs` | Responsive scene layout measurement and column sizing. |
+| `MainController.Rendering.cs` | Snapshot-to-control synchronization for page, job, group, and status views. |
+| `MainController.ImageTiles.cs` | Thumbnail tile construction and image tile input handling. |
+| `MainController.Selection.cs` | Selected-image detail state and full-preview cleanup. |
+| `MainController.Text.cs` | UI text truncation and status string formatting. |
 
 ## Problem
 Godot nodes need a place to translate engine events into application commands
@@ -55,4 +62,3 @@ Attach `MainController.cs` to the root scene and update labels from app snapshot
 - Controllers produce transient view updates only.
 - They do not define persisted artifacts or external payload contracts.
 - If controller-produced messages become machine-consumed, document them here.
-

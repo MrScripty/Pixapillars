@@ -12,6 +12,7 @@ public partial class MainController : Control
     private const int StatusNamePreviewLength = 28;
     private const int ThumbnailIconSize = 96;
     private const int TileFontSize = 12;
+    private const int ImageTileNamePreviewLength = 24;
     private const float LayoutMarginWidth = 48.0f;
     private const float ColumnGapWidth = 16.0f;
     private const float LeftColumnWidthRatio = 0.20f;
@@ -20,6 +21,9 @@ public partial class MainController : Control
     private const float RightColumnMinWidth = 224.0f;
     private const float CenterColumnMinWidth = 360.0f;
     private const float ImageTileTargetWidth = 168.0f;
+    private const float ImageTileTargetHeight = 188.0f;
+    private const float ImageTileThumbnailHeight = 128.0f;
+    private const int ImageTileContentGap = 8;
     private const float ImageGridGapWidth = 12.0f;
 
     private AppStateService? _appStateService;

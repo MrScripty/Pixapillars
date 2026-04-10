@@ -13,6 +13,7 @@ utilities that support the C# application layer without owning business rules.
 | `IAppStateStore.cs` | Interface for loading and saving application state documents. |
 | `JsonFileAppStateStore.cs` | Atomic JSON file persistence for host-owned app state. |
 | `GeneratedImageStore.cs` | Imports generated image files and creates app-managed thumbnails. |
+| `ImageDisplayPathResolver.cs` | Resolves safe thumbnail display paths with a full-image fallback. |
 
 ## Problem
 Path handling and environment-specific file layout need one implementation so
@@ -52,8 +53,9 @@ Resolve app-owned storage roots through `AppPaths.BuildDefault` and persist the
 application state through `JsonFileAppStateStore`. Import Pantograph output
 files through `GeneratedImageStore`, which stores full-resolution assets under
 the image root and smaller thumbnails under the cache thumbnail root. Feed and
-list surfaces should prefer `ThumbnailPath`, while explicit preview/detail
-flows can opt into `LocalPath`.
+list surfaces should resolve display assets through
+`ImageDisplayPathResolver`, while explicit preview/detail flows can opt into
+`LocalPath`.
 
 ## API Consumer Contract
 - Consumed by services and bridge adapters before file I/O occurs.
