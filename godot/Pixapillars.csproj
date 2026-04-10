@@ -10,6 +10,7 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
+    <CompilerVisibleProperty Include="GodotProjectDir" />
     <Compile Remove="tests/**/*.cs" />
   </ItemGroup>
 </Project>

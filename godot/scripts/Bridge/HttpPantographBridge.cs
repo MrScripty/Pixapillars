@@ -42,13 +42,15 @@ public sealed class HttpPantographBridge : IPantographBridge
             return await CreateFailedSessionResultAsync(response, cancellationToken);
         }
 
-        var document = await response.Content.ReadFromJsonAsync<CreateSessionResponse>(
-            AppJson.Default,
-            cancellationToken);
+        var document = await ReadJsonOrNullAsync<CreateSessionResponse>(response, cancellationToken);
+        if (document == null || string.IsNullOrWhiteSpace(document.SessionId))
+        {
+            return CreateInvalidSessionResult("Pantograph session creation returned an invalid response.");
+        }
 
         return new PantographSessionResult(
             Success: true,
-            SessionId: document?.SessionId,
+            SessionId: document.SessionId,
             ErrorCode: null,
             ErrorMessage: null);
     }
@@ -87,14 +89,16 @@ public sealed class HttpPantographBridge : IPantographBridge
             return await CreateFailedRunResultAsync(response, cancellationToken);
         }
 
-        var document = await response.Content.ReadFromJsonAsync<QueueRunResponse>(
-            AppJson.Default,
-            cancellationToken);
+        var document = await ReadJsonOrNullAsync<QueueRunResponse>(response, cancellationToken);
+        if (document == null || string.IsNullOrWhiteSpace(document.RunId))
+        {
+            return CreateInvalidRunResult("Pantograph generation queue returned an invalid response.");
+        }
 
         return new PantographRunResult(
             Success: true,
-            RunId: document?.RunId,
-            Outputs: document?.Outputs?
+            RunId: document.RunId,
+            Outputs: document.Outputs?
                 .Select(binding => new PantographOutputBinding(
                     binding.NodeId,
                     binding.PortId,
@@ -119,19 +123,25 @@ public sealed class HttpPantographBridge : IPantographBridge
             return new PantographSessionStatus(
                 sessionId,
                 PantographSessionState.Failed,
-                queuedRuns: 0,
-                activeRunId: null);
+                QueuedRuns: 0,
+                ActiveRunId: null);
         }
 
-        var document = await response.Content.ReadFromJsonAsync<GetSessionStatusResponse>(
-            AppJson.Default,
-            cancellationToken);
+        var document = await ReadJsonOrNullAsync<GetSessionStatusResponse>(response, cancellationToken);
+        if (document?.Session == null || string.IsNullOrWhiteSpace(document.Session.SessionId))
+        {
+            return new PantographSessionStatus(
+                sessionId,
+                PantographSessionState.Failed,
+                QueuedRuns: 0,
+                ActiveRunId: null);
+        }
 
         return new PantographSessionStatus(
-            document?.Session.SessionId ?? sessionId,
-            MapState(document?.Session.State),
-            document?.Session.QueuedRuns ?? 0,
-            document?.Session.ActiveRunId);
+            document.Session.SessionId,
+            MapState(document.Session.State),
+            document.Session.QueuedRuns,
+            document.Session.ActiveRunId);
     }
 
     public async Task CloseSessionAsync(string sessionId, CancellationToken cancellationToken)
@@ -214,16 +224,50 @@ public sealed class HttpPantographBridge : IPantographBridge
         HttpResponseMessage response,
         CancellationToken cancellationToken)
     {
+        return await ReadJsonOrNullAsync<PantographErrorEnvelope>(response, cancellationToken);
+    }
+
+    private static async Task<T?> ReadJsonOrNullAsync<T>(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
         try
         {
-            return await response.Content.ReadFromJsonAsync<PantographErrorEnvelope>(
+            return await response.Content.ReadFromJsonAsync<T>(
                 AppJson.Default,
                 cancellationToken);
         }
-        catch
+        catch (JsonException)
         {
-            return null;
+            return default;
         }
+        catch (NotSupportedException)
+        {
+            return default;
+        }
+        catch (InvalidOperationException)
+        {
+            return default;
+        }
+    }
+
+    private static PantographSessionResult CreateInvalidSessionResult(string message)
+    {
+        return new PantographSessionResult(
+            Success: false,
+            SessionId: null,
+            ErrorCode: "invalid_response",
+            ErrorMessage: message);
+    }
+
+    private static PantographRunResult CreateInvalidRunResult(string message)
+    {
+        return new PantographRunResult(
+            Success: false,
+            RunId: null,
+            Outputs: Array.Empty<PantographOutputBinding>(),
+            ErrorCode: "invalid_response",
+            ErrorMessage: message);
     }
 
     private object[]? BuildOutputTargets()
