@@ -338,6 +338,13 @@ fill as the user scrolls.
   generation coordinator for selected-page fill and near-bottom scroll demand.
 - Coordinator tests cover bounded fill submission and already-filled no-op
   behavior.
+- Generation seed policy now persists per-page settings and supports
+  auto-advance, fixed, and randomized seed modes.
+- Pantograph run input construction now includes the configured seed input
+  without changing Pantograph itself.
+- The UI now exposes seed controls and a cancel generation button.
+- Feed generation cancellation is service-owned and stops additional run
+  submissions after the current native call observes cancellation.
 
 ### Deviations
 
@@ -349,12 +356,15 @@ fill as the user scrolls.
 
 - Add a full Godot acceptance smoke that launches the scene, creates a prompt,
   waits for generated thumbnails, and verifies visible tile count.
+- Confirm whether Pantograph native sessions can safely interrupt an already
+  running `WorkflowRunSession` call; current cancellation stops future
+  submissions and may allow the in-flight native call to finish.
 - Revisit true virtualization once generated image counts are large enough to
   show measurable scene-tree pressure.
 
 ### Verification Summary
 
-- `./launcher.sh --test` passed with 9 tests.
+- `./launcher.sh --test` passed with 15 tests.
 - `./launcher.sh --build` passed with 0 warnings and 0 errors.
 
 ### Traceability Links
