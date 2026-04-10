@@ -1,4 +1,5 @@
 using Pixapillars.Infrastructure;
+using Pixapillars.Models;
 using Pixapillars.Services;
 
 var tests = new (string Name, Func<Task> Run)[]
@@ -9,6 +10,8 @@ var tests = new (string Name, Func<Task> Run)[]
     ("ImageDisplayPathResolver falls back to local image", ImageDisplayPathResolverFallsBackToLocalImage),
     ("FeedDemandPlanner calculates visible fill demand", FeedDemandPlannerCalculatesVisibleFillDemand),
     ("FeedDemandPlanner appends rows near scroll bottom", FeedDemandPlannerAppendsRowsNearScrollBottom),
+    ("FeedGenerationCoordinator respects fill bounds", FeedGenerationCoordinatorRespectsFillBounds),
+    ("FeedGenerationCoordinator skips filled pages", FeedGenerationCoordinatorSkipsFilledPages),
     ("GenerationServiceOptions defaults output root to app cache runtime", GenerationOptionsDefaultsOutputRootToAppCacheRuntime),
 };
 
@@ -155,6 +158,50 @@ static Task FeedDemandPlannerAppendsRowsNearScrollBottom()
     return Task.CompletedTask;
 }
 
+static async Task FeedGenerationCoordinatorRespectsFillBounds()
+{
+    var appStateService = new AppStateService();
+    var page = appStateService.CreatePage("test prompt");
+    var generationRunner = new RecordingGenerationRunner(appStateService);
+    var coordinator = new FeedGenerationCoordinator(
+        appStateService,
+        generationRunner,
+        new FeedGenerationCoordinatorOptions(MaxRunsPerFillRequest: 2));
+
+    var result = await coordinator.FillPageAsync(
+        page.Id,
+        page.Prompt,
+        targetImageCount: 5,
+        CancellationToken.None);
+
+    AssertTrue(result.Success, "coordinator should report successful bounded fill");
+    AssertEqual(2, result.SubmittedRuns, "coordinator should stop at the configured run bound");
+    AssertEqual(2, generationRunner.CallCount, "coordinator should call generation once per submitted run");
+    AssertEqual(2, appStateService.GetImagesForPage(page.Id).Count, "fake runner should publish generated images");
+}
+
+static async Task FeedGenerationCoordinatorSkipsFilledPages()
+{
+    var appStateService = new AppStateService();
+    var page = appStateService.CreatePage("test prompt");
+    appStateService.UpsertImage(CreateTestImage(page.Id));
+    var generationRunner = new RecordingGenerationRunner(appStateService);
+    var coordinator = new FeedGenerationCoordinator(
+        appStateService,
+        generationRunner,
+        new FeedGenerationCoordinatorOptions(MaxRunsPerFillRequest: 2));
+
+    var result = await coordinator.FillPageAsync(
+        page.Id,
+        page.Prompt,
+        targetImageCount: 1,
+        CancellationToken.None);
+
+    AssertTrue(result.Success, "filled page should be successful without more work");
+    AssertEqual(0, result.SubmittedRuns, "filled page should not submit generation");
+    AssertEqual(0, generationRunner.CallCount, "filled page should not call generation");
+}
+
 static Task GenerationOptionsDefaultsOutputRootToAppCacheRuntime()
 {
     using var fixture = TempDirectory.Create();
@@ -180,6 +227,18 @@ static Task GenerationOptionsDefaultsOutputRootToAppCacheRuntime()
     {
         Environment.SetEnvironmentVariable("PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT", previousOutputRoot);
     }
+}
+
+static ImageRecord CreateTestImage(string pageId)
+{
+    return new ImageRecord(
+        Guid.NewGuid().ToString("N"),
+        pageId,
+        "/tmp/full.png",
+        "/tmp/thumb.png",
+        false,
+        Array.Empty<string>(),
+        DateTimeOffset.UtcNow);
 }
 
 static void AssertEqual<T>(T expected, T actual, string message)
@@ -236,5 +295,55 @@ sealed class TempDirectory : IDisposable
         {
             Directory.Delete(Path, recursive: true);
         }
+    }
+}
+
+sealed class RecordingGenerationRunner : IGenerationRunner
+{
+    private readonly AppStateService _appStateService;
+
+    public RecordingGenerationRunner(AppStateService appStateService)
+    {
+        _appStateService = appStateService;
+    }
+
+    public int CallCount { get; private set; }
+
+    public Task<GenerationSubmissionResult> QueuePageGenerationAsync(
+        string pageId,
+        string prompt,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        CallCount++;
+        var createdAt = DateTimeOffset.UtcNow;
+        var job = new GenerationJob(
+            Guid.NewGuid().ToString("N"),
+            pageId,
+            "test-session",
+            $"test-run-{CallCount}",
+            prompt,
+            GenerationJobState.Completed,
+            "test generation completed",
+            createdAt,
+            createdAt);
+        _appStateService.UpsertJob(job);
+        _appStateService.UpsertImage(CreateRecordedImage(pageId));
+        return Task.FromResult(new GenerationSubmissionResult(
+            true,
+            "test generation completed",
+            job));
+    }
+
+    private static ImageRecord CreateRecordedImage(string pageId)
+    {
+        return new ImageRecord(
+            Guid.NewGuid().ToString("N"),
+            pageId,
+            "/tmp/full.png",
+            "/tmp/thumb.png",
+            false,
+            Array.Empty<string>(),
+            DateTimeOffset.UtcNow);
     }
 }

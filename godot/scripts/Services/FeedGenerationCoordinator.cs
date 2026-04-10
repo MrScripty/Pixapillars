@@ -5,7 +5,7 @@ namespace Pixapillars.Services;
 public sealed class FeedGenerationCoordinator : IDisposable
 {
     private readonly AppStateService _appStateService;
-    private readonly GenerationService _generationService;
+    private readonly IGenerationRunner _generationRunner;
     private readonly FeedGenerationCoordinatorOptions _options;
     private readonly SemaphoreSlim _fillGate = new(1, 1);
     private readonly object _activeDemandLock = new();
@@ -13,11 +13,11 @@ public sealed class FeedGenerationCoordinator : IDisposable
 
     public FeedGenerationCoordinator(
         AppStateService appStateService,
-        GenerationService generationService,
+        IGenerationRunner generationRunner,
         FeedGenerationCoordinatorOptions? options = null)
     {
         _appStateService = appStateService ?? throw new ArgumentNullException(nameof(appStateService));
-        _generationService = generationService ?? throw new ArgumentNullException(nameof(generationService));
+        _generationRunner = generationRunner ?? throw new ArgumentNullException(nameof(generationRunner));
         _options = options ?? FeedGenerationCoordinatorOptions.Default;
     }
 
@@ -49,7 +49,7 @@ public sealed class FeedGenerationCoordinator : IDisposable
             {
                 activeCancellation.Token.ThrowIfCancellationRequested();
 
-                var result = await _generationService.QueuePageGenerationAsync(
+                var result = await _generationRunner.QueuePageGenerationAsync(
                     pageId,
                     prompt,
                     activeCancellation.Token);

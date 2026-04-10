@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace Pixapillars.Services;
 
-public sealed class GenerationService
+public sealed class GenerationService : IGenerationRunner
 {
     private const string DefaultWorkflowId = "Tiny SD Turbo Diffusion";
     private const string DefaultUsageProfile = "pixapillars-feed";

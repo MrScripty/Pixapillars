@@ -8,6 +8,7 @@ state, orchestration, and lifecycle decisions.
 | File/Folder | Description |
 |-------------|-------------|
 | `AppStateService.cs` | In-memory owner of pages, groups, image grouping/filter state, and immutable snapshots. |
+| `IGenerationRunner.cs` | Narrow contract used by feed coordination to request generation runs. |
 | `GenerationService.cs` | Page-scoped generation orchestration and output ingestion over the Pantograph bridge. |
 | `FeedDemandPlanner.cs` | Pure viewport-to-image-demand calculations for the infinite feed. |
 | `FeedGenerationCoordinator.cs` | Single owner for bounded page feed-fill generation loops. |
@@ -26,7 +27,8 @@ to mutate the same data.
 Start with a root app-state service that owns page and group state and can grow
 into the central orchestration surface for feed and Pantograph integration.
 `FeedDemandPlanner` stays pure so viewport math can be tested without Godot,
-while `FeedGenerationCoordinator` owns page fill loops and cancellation.
+while `FeedGenerationCoordinator` owns page fill loops through the
+`IGenerationRunner` contract.
 
 ## Alternatives Rejected
 - Multiple feature-local mutable stores: rejected because they would create
