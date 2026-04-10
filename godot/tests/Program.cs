@@ -13,6 +13,8 @@ var tests = new (string Name, Func<Task> Run)[]
     ("FeedDemandPlanner appends rows near scroll bottom", FeedDemandPlannerAppendsRowsNearScrollBottom),
     ("FeedGenerationCoordinator respects fill bounds", FeedGenerationCoordinatorRespectsFillBounds),
     ("FeedGenerationCoordinator skips filled pages", FeedGenerationCoordinatorSkipsFilledPages),
+    ("FeedGenerationCoordinator cancels active demand", FeedGenerationCoordinatorCancelsActiveDemand),
+    ("FeedGenerationCoordinator ignores inactive cancel", FeedGenerationCoordinatorCancelWithoutActiveDemandReturnsFalse),
     ("GenerationSeedService auto mode advances seeds", GenerationSeedServiceAutoModeAdvancesSeeds),
     ("GenerationSeedService fixed mode repeats seed", GenerationSeedServiceFixedModeRepeatsSeed),
     ("GenerationSeedService random mode stays in range", GenerationSeedServiceRandomModeStaysInRange),
@@ -206,6 +208,41 @@ static async Task FeedGenerationCoordinatorSkipsFilledPages()
     AssertTrue(result.Success, "filled page should be successful without more work");
     AssertEqual(0, result.SubmittedRuns, "filled page should not submit generation");
     AssertEqual(0, generationRunner.CallCount, "filled page should not call generation");
+}
+
+static async Task FeedGenerationCoordinatorCancelsActiveDemand()
+{
+    var appStateService = new AppStateService();
+    var page = appStateService.CreatePage("test prompt");
+    var generationRunner = new DelayedGenerationRunner(appStateService);
+    var coordinator = new FeedGenerationCoordinator(
+        appStateService,
+        generationRunner,
+        new FeedGenerationCoordinatorOptions(MaxRunsPerFillRequest: 5));
+
+    var fillTask = coordinator.FillPageAsync(
+        page.Id,
+        page.Prompt,
+        targetImageCount: 5,
+        CancellationToken.None);
+    await generationRunner.WaitForFirstCallAsync();
+
+    AssertTrue(coordinator.CancelActiveDemand(), "active fill should accept cancellation");
+    generationRunner.Release();
+    var result = await fillTask;
+
+    AssertTrue(result.Cancelled, "coordinator should return a cancelled result");
+    AssertEqual(1, generationRunner.CallCount, "coordinator should not submit another run after cancellation");
+}
+
+static Task FeedGenerationCoordinatorCancelWithoutActiveDemandReturnsFalse()
+{
+    var appStateService = new AppStateService();
+    var generationRunner = new RecordingGenerationRunner(appStateService);
+    var coordinator = new FeedGenerationCoordinator(appStateService, generationRunner);
+
+    AssertTrue(!coordinator.CancelActiveDemand(), "inactive coordinator should not report cancellation");
+    return Task.CompletedTask;
 }
 
 static Task GenerationSeedServiceAutoModeAdvancesSeeds()
@@ -430,6 +467,70 @@ sealed class RecordingGenerationRunner : IGenerationRunner
     }
 
     private static ImageRecord CreateRecordedImage(string pageId)
+    {
+        return new ImageRecord(
+            Guid.NewGuid().ToString("N"),
+            pageId,
+            "/tmp/full.png",
+            "/tmp/thumb.png",
+            Seed: null,
+            false,
+            Array.Empty<string>(),
+            DateTimeOffset.UtcNow);
+    }
+}
+
+sealed class DelayedGenerationRunner : IGenerationRunner
+{
+    private readonly AppStateService _appStateService;
+    private readonly TaskCompletionSource _firstCallStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public DelayedGenerationRunner(AppStateService appStateService)
+    {
+        _appStateService = appStateService;
+    }
+
+    public int CallCount { get; private set; }
+
+    public async Task<GenerationSubmissionResult> QueuePageGenerationAsync(
+        string pageId,
+        string prompt,
+        CancellationToken cancellationToken)
+    {
+        CallCount++;
+        _firstCallStarted.TrySetResult();
+        await _release.Task.WaitAsync(cancellationToken);
+        var createdAt = DateTimeOffset.UtcNow;
+        var job = new GenerationJob(
+            Guid.NewGuid().ToString("N"),
+            pageId,
+            "test-session",
+            $"test-run-{CallCount}",
+            prompt,
+            GenerationJobState.Completed,
+            "test generation completed",
+            createdAt,
+            createdAt);
+        _appStateService.UpsertJob(job);
+        _appStateService.UpsertImage(CreateDelayedImage(pageId));
+        return new GenerationSubmissionResult(
+            true,
+            "test generation completed",
+            job);
+    }
+
+    public Task WaitForFirstCallAsync()
+    {
+        return _firstCallStarted.Task;
+    }
+
+    public void Release()
+    {
+        _release.TrySetResult();
+    }
+
+    private static ImageRecord CreateDelayedImage(string pageId)
     {
         return new ImageRecord(
             Guid.NewGuid().ToString("N"),

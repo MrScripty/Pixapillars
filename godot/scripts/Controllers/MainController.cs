@@ -43,6 +43,7 @@ public partial class MainController : Control
     private Button? _createPageButton;
     private Button? _queueButton;
     private Button? _refreshStatusButton;
+    private Button? _cancelGenerationButton;
     private Button? _heartImageButton;
     private Button? _createGroupButton;
     private Button? _assignGroupButton;
@@ -75,6 +76,7 @@ public partial class MainController : Control
         _createPageButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageButtonRow/CreatePageButton");
         _queueButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/PageButtonRow/QueueButton");
         _refreshStatusButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/RefreshStatusButton");
+        _cancelGenerationButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/CancelGenerationButton");
         _heartImageButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/RightPanel/RightPadding/RightColumn/InspectorButtonRow/HeartImageButton");
         _createGroupButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupButtonRow/CreateGroupButton");
         _assignGroupButton = GetNodeOrNull<Button>("MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn/GroupButtonRow/AssignGroupButton");
@@ -94,6 +96,7 @@ public partial class MainController : Control
             GenerationService.GenerationServiceOptions.CreateDefault(appPaths));
         _feedDemandPlanner = new FeedDemandPlanner(FeedLayout);
         _feedGenerationCoordinator = new FeedGenerationCoordinator(_appStateService, _generationService);
+        _feedGenerationCoordinator.StatusChanged += HandleFeedGenerationStatusChanged;
         var stateStore = new JsonFileAppStateStore(appPaths.StateFilePath);
         _appBootstrapService = new AppBootstrapService(_appStateService, stateStore);
         _appStateService.SnapshotChanged += HandleSnapshotChanged;
@@ -108,6 +111,11 @@ public partial class MainController : Control
         if (_refreshStatusButton != null)
         {
             _refreshStatusButton.Pressed += HandleRefreshStatusPressed;
+        }
+        if (_cancelGenerationButton != null)
+        {
+            _cancelGenerationButton.Disabled = true;
+            _cancelGenerationButton.Pressed += HandleCancelGenerationPressed;
         }
         if (_heartImageButton != null)
         {
@@ -177,6 +185,10 @@ public partial class MainController : Control
         {
             _refreshStatusButton.Pressed -= HandleRefreshStatusPressed;
         }
+        if (_cancelGenerationButton != null)
+        {
+            _cancelGenerationButton.Pressed -= HandleCancelGenerationPressed;
+        }
         if (_heartImageButton != null)
         {
             _heartImageButton.Pressed -= HandleHeartImagePressed;
@@ -207,6 +219,10 @@ public partial class MainController : Control
         }
 
         _feedGenerationCoordinator?.CancelActiveDemand();
+        if (_feedGenerationCoordinator != null)
+        {
+            _feedGenerationCoordinator.StatusChanged -= HandleFeedGenerationStatusChanged;
+        }
         _feedGenerationCoordinator?.Dispose();
         if (_appBootstrapService != null)
         {

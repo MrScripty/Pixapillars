@@ -257,6 +257,36 @@ public sealed class AppStateService
         return job;
     }
 
+    public int CancelActiveJobsForPage(string pageId, string statusMessage)
+    {
+        var cancelledCount = 0;
+        var updatedAt = DateTimeOffset.UtcNow;
+        for (var index = 0; index < _jobs.Count; index++)
+        {
+            var job = _jobs[index];
+            if (!string.Equals(job.PageId, pageId, StringComparison.Ordinal)
+                || IsTerminalGenerationJob(job.State))
+            {
+                continue;
+            }
+
+            _jobs[index] = job with
+            {
+                State = GenerationJobState.Cancelled,
+                StatusMessage = statusMessage,
+                UpdatedAt = updatedAt,
+            };
+            cancelledCount++;
+        }
+
+        if (cancelledCount > 0)
+        {
+            PublishSnapshot();
+        }
+
+        return cancelledCount;
+    }
+
     public PageGenerationSettings UpsertGenerationSettings(PageGenerationSettings settings)
     {
         var normalizedSettings = NormalizeGenerationSettings(settings);
@@ -377,6 +407,11 @@ public sealed class AppStateService
                 .OrderBy(id => id, StringComparer.Ordinal)
                 .ToArray() ?? Array.Empty<string>(),
         };
+    }
+
+    private static bool IsTerminalGenerationJob(GenerationJobState state)
+    {
+        return state is GenerationJobState.Completed or GenerationJobState.Failed or GenerationJobState.Cancelled;
     }
 
     private static PageGenerationSettings CreateDefaultGenerationSettings(string pageId)

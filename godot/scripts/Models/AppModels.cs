@@ -81,6 +81,15 @@ public enum GenerationJobState
     Cancelled = 4,
 }
 
+public enum FeedGenerationState
+{
+    Idle = 0,
+    Filling = 1,
+    Cancelling = 2,
+    Cancelled = 3,
+    Failed = 4,
+}
+
 public enum SeedMode
 {
     Auto = 0,

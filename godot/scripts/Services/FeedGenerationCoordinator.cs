@@ -10,6 +10,9 @@ public sealed class FeedGenerationCoordinator : IDisposable
     private readonly SemaphoreSlim _fillGate = new(1, 1);
     private readonly object _activeDemandLock = new();
     private CancellationTokenSource? _activeDemandCancellation;
+    private FeedGenerationStatus _currentStatus = FeedGenerationStatus.IdleStatus;
+
+    public event Action<FeedGenerationStatus>? StatusChanged;
 
     public FeedGenerationCoordinator(
         AppStateService appStateService,
@@ -20,6 +23,8 @@ public sealed class FeedGenerationCoordinator : IDisposable
         _generationRunner = generationRunner ?? throw new ArgumentNullException(nameof(generationRunner));
         _options = options ?? FeedGenerationCoordinatorOptions.Default;
     }
+
+    public FeedGenerationStatus CurrentStatus => _currentStatus;
 
     public async Task<FeedFillResult> FillPageAsync(
         string pageId,
@@ -43,6 +48,10 @@ public sealed class FeedGenerationCoordinator : IDisposable
         using var activeCancellation = CreateActiveDemandCancellation(cancellationToken);
         try
         {
+            PublishStatus(new FeedGenerationStatus(
+                FeedGenerationState.Filling,
+                pageId,
+                $"Filling feed for page {pageId}."));
             var submitted = 0;
             while (NeedsMoreImages(pageId, targetImageCount)
                 && submitted < _options.MaxRunsPerFillRequest)
@@ -57,6 +66,10 @@ public sealed class FeedGenerationCoordinator : IDisposable
                 submitted++;
                 if (!result.Success)
                 {
+                    PublishStatus(new FeedGenerationStatus(
+                        FeedGenerationState.Failed,
+                        pageId,
+                        result.Message));
                     return new FeedFillResult(
                         false,
                         submitted,
@@ -68,7 +81,21 @@ public sealed class FeedGenerationCoordinator : IDisposable
             var message = completedImages >= targetImageCount
                 ? $"Feed filled with {completedImages} image(s)."
                 : $"Queued {submitted} generation run(s); feed has {completedImages} image(s).";
+            PublishStatus(FeedGenerationStatus.IdleStatus);
             return new FeedFillResult(true, submitted, message);
+        }
+        catch (OperationCanceledException) when (activeCancellation.IsCancellationRequested)
+        {
+            _appStateService.CancelActiveJobsForPage(pageId, "Generation cancelled by user.");
+            PublishStatus(new FeedGenerationStatus(
+                FeedGenerationState.Cancelled,
+                pageId,
+                "Generation cancelled. No additional runs will be queued."));
+            return new FeedFillResult(
+                true,
+                SubmittedRuns: 0,
+                "Generation cancelled. Current native runs may finish before stopping.",
+                Cancelled: true);
         }
         finally
         {
@@ -77,17 +104,32 @@ public sealed class FeedGenerationCoordinator : IDisposable
         }
     }
 
-    public void CancelActiveDemand()
+    public bool CancelActiveDemand()
     {
+        CancellationTokenSource? activeCancellation;
+        string? pageId;
         lock (_activeDemandLock)
         {
-            _activeDemandCancellation?.Cancel();
+            activeCancellation = _activeDemandCancellation;
+            pageId = _currentStatus.PageId;
         }
+
+        if (activeCancellation == null)
+        {
+            return false;
+        }
+
+        PublishStatus(new FeedGenerationStatus(
+            FeedGenerationState.Cancelling,
+            pageId,
+            "Cancel requested. The current native run may finish before stopping."));
+        activeCancellation.Cancel();
+        return true;
     }
 
     public void Dispose()
     {
-        CancelActiveDemand();
+        _ = CancelActiveDemand();
         lock (_activeDemandLock)
         {
             _activeDemandCancellation?.Dispose();
@@ -131,12 +173,30 @@ public sealed class FeedGenerationCoordinator : IDisposable
     {
         return state is GenerationJobState.Completed or GenerationJobState.Failed or GenerationJobState.Cancelled;
     }
+
+    private void PublishStatus(FeedGenerationStatus status)
+    {
+        _currentStatus = status;
+        StatusChanged?.Invoke(status);
+    }
 }
 
 public sealed record FeedFillResult(
     bool Success,
     int SubmittedRuns,
-    string Message);
+    string Message,
+    bool Cancelled = false);
+
+public sealed record FeedGenerationStatus(
+    FeedGenerationState State,
+    string? PageId,
+    string Message)
+{
+    public static FeedGenerationStatus IdleStatus { get; } = new(
+        FeedGenerationState.Idle,
+        PageId: null,
+        "No feed generation is running.");
+}
 
 public sealed record FeedGenerationCoordinatorOptions(
     int MaxRunsPerFillRequest)

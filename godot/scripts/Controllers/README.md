@@ -9,7 +9,8 @@ layer.
 | File/Folder | Description |
 |-------------|-------------|
 | `MainController.cs` | Root scene controller for startup wiring and service composition. |
-| `MainController.Events.cs` | Godot input and button handlers that forward commands to services. |
+| `MainController.Events.cs` | Page-selection handlers that forward commands to services. |
+| `MainController.GenerationEvents.cs` | Prompt, queue, scroll-fill, status refresh, and cancellation handlers. |
 | `MainController.CurationEvents.cs` | Group, heart, image selection, and full-preview handlers. |
 | `MainController.Layout.cs` | Responsive scene layout measurement and column sizing. |
 | `MainController.Rendering.cs` | Snapshot-to-control synchronization for page, job, group, and status views. |
@@ -37,6 +38,8 @@ plain C# services.
 ## Invariants
 - Controllers do not own persistent application data.
 - Controllers only publish derived view state to controls.
+- Generation cancellation controls delegate to service-owned feed generation
+  state instead of mutating job state directly.
 
 ## Revisit Triggers
 - Scene complexity requires controller extraction by feature area.

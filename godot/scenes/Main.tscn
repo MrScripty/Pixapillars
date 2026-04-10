@@ -92,6 +92,12 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 13
 text = "Refresh Generation Status"
 
+[node name="CancelGenerationButton" type="Button" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+disabled = true
+text = "Cancel Generation"
+
 [node name="PageListLabel" type="RichTextLabel" parent="MarginContainer/RootColumns/LeftPanel/LeftPadding/LeftColumn"]
 layout_mode = 2
 focus_mode = 2

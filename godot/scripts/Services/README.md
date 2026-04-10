@@ -39,7 +39,8 @@ repeated runs for a page can vary without controller-side seed math.
 ## Invariants
 - Services are the single source of truth for business data.
 - UI and controllers react to snapshots instead of mutating service internals.
-- Feed generation loops are bounded and owned by `FeedGenerationCoordinator`.
+- Feed generation loops and cancellation state are bounded and owned by
+  `FeedGenerationCoordinator`.
 - Seed changes flow through `GenerationSeedService` and page generation settings.
 
 ## Revisit Triggers
