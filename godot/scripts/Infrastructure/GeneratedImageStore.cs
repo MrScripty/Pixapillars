@@ -15,10 +15,12 @@ public sealed class GeneratedImageStore
     public async Task<IReadOnlyList<ImportedImageAsset>> ImportFilesAsync(
         string pageId,
         IReadOnlyList<string> sourcePaths,
+        string allowedSourceRoot,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pageId);
         ArgumentNullException.ThrowIfNull(sourcePaths);
+        ArgumentException.ThrowIfNullOrWhiteSpace(allowedSourceRoot);
 
         var imported = new List<ImportedImageAsset>();
         if (sourcePaths.Count == 0)
@@ -35,7 +37,7 @@ public sealed class GeneratedImageStore
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var resolvedSourcePath = PathValidator.ResolveExistingFile(sourcePath);
+            var resolvedSourcePath = ResolveImportSourcePath(sourcePath, allowedSourceRoot);
             if (resolvedSourcePath == null)
             {
                 continue;
@@ -63,6 +65,11 @@ public sealed class GeneratedImageStore
         }
 
         return imported;
+    }
+
+    public static string? ResolveImportSourcePath(string sourcePath, string allowedSourceRoot)
+    {
+        return PathValidator.ValidateExistingFileWithinRoot(sourcePath, allowedSourceRoot);
     }
 
     private static Task<bool> CreateThumbnailAsync(

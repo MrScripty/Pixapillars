@@ -6,6 +6,7 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GODOT_PROJECT_DIR="${PROJECT_ROOT}/godot"
 GODOT_PROJECT_FILE="${GODOT_PROJECT_DIR}/project.godot"
 CS_PROJ="${GODOT_PROJECT_DIR}/Pixapillars.csproj"
+TEST_PROJ="${GODOT_PROJECT_DIR}/tests/Pixapillars.Tests.csproj"
 REDISTRIBUTABLE_DIR="${PROJECT_ROOT}/redistributable"
 BUNDLED_GODOT_DIR="${REDISTRIBUTABLE_DIR}/Godot_v4.6.2-stable_mono_linux_x86_64"
 BUNDLED_GODOT_BINARY="${BUNDLED_GODOT_DIR}/Godot_v4.6.2-stable_mono_linux.x86_64"
@@ -147,7 +148,7 @@ release_smoke() {
 }
 
 run_tests() {
-    build_debug
+    dotnet run --project "${TEST_PROJ}"
 }
 
 if [[ $# -eq 0 ]]; then

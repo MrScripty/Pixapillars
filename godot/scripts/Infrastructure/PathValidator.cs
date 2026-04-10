@@ -11,10 +11,26 @@ public static class PathValidator
 
         var resolved = Path.GetFullPath(inputPath);
         var normalizedRoot = Path.GetFullPath(allowedRoot);
+        var comparison = GetPathComparison();
 
-        return resolved.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase)
+        if (string.Equals(resolved, normalizedRoot, comparison))
+        {
+            return resolved;
+        }
+
+        var rootPrefix = normalizedRoot.EndsWith(Path.DirectorySeparatorChar)
+            ? normalizedRoot
+            : $"{normalizedRoot}{Path.DirectorySeparatorChar}";
+
+        return resolved.StartsWith(rootPrefix, comparison)
             ? resolved
             : null;
+    }
+
+    public static string? ValidateExistingFileWithinRoot(string inputPath, string allowedRoot)
+    {
+        var resolved = ValidateAndResolve(inputPath, allowedRoot);
+        return resolved != null && File.Exists(resolved) ? resolved : null;
     }
 
     public static string? ResolveExistingFile(string inputPath)
@@ -26,5 +42,12 @@ public static class PathValidator
 
         var resolved = Path.GetFullPath(inputPath);
         return File.Exists(resolved) ? resolved : null;
+    }
+
+    private static StringComparison GetPathComparison()
+    {
+        return OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
     }
 }

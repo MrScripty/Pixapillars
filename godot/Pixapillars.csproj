@@ -5,7 +5,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Pixapillars</RootNamespace>
     <LangVersion>12.0</LangVersion>
+    <GodotProjectDir>$(MSBuildProjectDirectory)</GodotProjectDir>
     <EnableDynamicLoading>true</EnableDynamicLoading>
+    <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
+  </ItemGroup>
 </Project>
-

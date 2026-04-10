@@ -9,19 +9,23 @@ public sealed class GenerationService
 {
     private const string DefaultWorkflowId = "pixapillars-text-to-image";
     private const string DefaultUsageProfile = "pixapillars-feed";
+    private const string OutputRootEnvVar = "PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT";
 
     private readonly AppStateService _appStateService;
     private readonly IPantographBridge _bridge;
     private readonly GeneratedImageStore _generatedImageStore;
+    private readonly GenerationServiceOptions _options;
 
     public GenerationService(
         AppStateService appStateService,
         IPantographBridge bridge,
-        GeneratedImageStore generatedImageStore)
+        GeneratedImageStore generatedImageStore,
+        GenerationServiceOptions? options = null)
     {
         _appStateService = appStateService ?? throw new ArgumentNullException(nameof(appStateService));
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
         _generatedImageStore = generatedImageStore ?? throw new ArgumentNullException(nameof(generatedImageStore));
+        _options = options ?? GenerationServiceOptions.CreateDefault();
     }
 
     public async Task<GenerationSubmissionResult> QueuePageGenerationAsync(
@@ -43,7 +47,7 @@ public sealed class GenerationService
             session.SessionId,
             pageId,
             prompt,
-            priority: 0);
+            Priority: 0);
 
         var createdAt = DateTimeOffset.UtcNow;
         var job = new GenerationJob(
@@ -153,17 +157,17 @@ public sealed class GenerationService
                     true,
                     new SessionHandle(
                         existingJob.SessionId,
-                        DefaultWorkflowId,
-                        keepAlive: true,
+                        _options.WorkflowId,
+                        KeepAlive: true,
                         DateTimeOffset.UtcNow),
                     null);
             }
         }
 
         var createRequest = new PantographSessionRequest(
-            DefaultWorkflowId,
-            DefaultUsageProfile,
-            keepAlive: true);
+            _options.WorkflowId,
+            _options.UsageProfile,
+            KeepAlive: true);
 
         var createResult = await _bridge.CreateSessionAsync(createRequest, cancellationToken);
         if (!createResult.Success || string.IsNullOrWhiteSpace(createResult.SessionId))
@@ -176,8 +180,8 @@ public sealed class GenerationService
 
         var session = new SessionHandle(
             createResult.SessionId,
-            DefaultWorkflowId,
-            keepAlive: true,
+            _options.WorkflowId,
+            KeepAlive: true,
             DateTimeOffset.UtcNow);
 
         _appStateService.UpsertSession(session);
@@ -240,7 +244,7 @@ public sealed class GenerationService
         CancellationToken cancellationToken)
     {
         var sourcePaths = ExtractImagePaths(outputs);
-        if (sourcePaths.Count == 0)
+        if (sourcePaths.Count == 0 || string.IsNullOrWhiteSpace(_options.OutputRoot))
         {
             return 0;
         }
@@ -248,6 +252,7 @@ public sealed class GenerationService
         var importedAssets = await _generatedImageStore.ImportFilesAsync(
             pageId,
             sourcePaths,
+            _options.OutputRoot,
             cancellationToken);
 
         foreach (var asset in importedAssets)
@@ -257,7 +262,7 @@ public sealed class GenerationService
                 pageId,
                 asset.LocalPath,
                 asset.ThumbnailPath,
-                isHearted: false,
+                false,
                 Array.Empty<string>(),
                 asset.ImportedAt);
 
@@ -309,6 +314,27 @@ public sealed class GenerationService
                 }
                 break;
             }
+        }
+    }
+
+    public sealed record GenerationServiceOptions(
+        string WorkflowId,
+        string UsageProfile,
+        string? OutputRoot)
+    {
+        public static GenerationServiceOptions CreateDefault()
+        {
+            return new GenerationServiceOptions(
+                DefaultWorkflowId,
+                DefaultUsageProfile,
+                NormalizeOptional(Environment.GetEnvironmentVariable(OutputRootEnvVar)));
+        }
+
+        private static string? NormalizeOptional(string? value)
+        {
+            return string.IsNullOrWhiteSpace(value)
+                ? null
+                : value.Trim();
         }
     }
 }

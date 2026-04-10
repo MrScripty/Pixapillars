@@ -59,10 +59,14 @@ Current environment variables:
 - `PIXAPILLARS_PANTOGRAPH_PROMPT_PORT_ID`
 - `PIXAPILLARS_PANTOGRAPH_OUTPUT_NODE_ID`
 - `PIXAPILLARS_PANTOGRAPH_OUTPUT_PORT_ID`
+- `PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT`
 
 The prompt and output node/port values are temporary explicit configuration
 until Pixapillars uses Pantograph workflow I/O discovery to resolve bindable
 surfaces dynamically.
+
+Generated image paths returned by Pantograph are importable only when they
+resolve inside `PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT`.
 
 ## API Consumer Contract
 - Consumed by application services, not scene nodes directly.

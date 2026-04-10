@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Pixapillars.Tests</RootNamespace>
+    <LangVersion>12.0</LangVersion>
+    <GodotProjectDir>..</GodotProjectDir>
+    <NuGetAudit>false</NuGetAudit>
+    <RunAnalyzers>false</RunAnalyzers>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Pixapillars.csproj" />
+  </ItemGroup>
+</Project>
