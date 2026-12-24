@@ -41,7 +41,7 @@ public sealed partial class RenderView : Control
         _fit.Pressed += _wipe.Fit;
         _wipe.Zoomed += () =>
         {
-            _fit.Visible = _wipe.IsEnlarged;
+            _fit.Visible = !_wipe.IsFitting;
             _fit.Show($"{_wipe.PixelSize * 100:0} %", null, ButtonKind.Filled);
         };
         _name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -251,7 +251,7 @@ public sealed partial class RenderView : Control
         /// <summary>The size of the image on the screen changed.</summary>
         public event Action? Zoomed;
 
-        public bool IsEnlarged => _zoom.IsEnlarged;
+        public bool IsFitting => _zoom.IsFitting;
 
         /// <summary>How large a pixel of the image is on the screen.</summary>
         public float PixelSize => _zoom.PixelSize;
@@ -363,7 +363,7 @@ public sealed partial class RenderView : Control
                 _zoom.Set(new(picture.X, picture.Y), new(Size.X, Size.Y));
             }
 
-            MouseDefaultCursorShape = _before is not null ? CursorShape.Hsplit : IsEnlarged ? CursorShape.Drag : CursorShape.Arrow;
+            MouseDefaultCursorShape = _before is not null ? CursorShape.Hsplit : _zoom.IsEnlarged ? CursorShape.Drag : CursorShape.Arrow;
             QueueRedraw();
             Zoomed?.Invoke();
         }
