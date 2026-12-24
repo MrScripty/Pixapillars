@@ -1,271 +1,143 @@
 #!/usr/bin/env bash
-
 set -euo pipefail
 
-PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 GODOT_PROJECT_DIR="${PROJECT_ROOT}/godot"
-GODOT_PROJECT_FILE="${GODOT_PROJECT_DIR}/project.godot"
 CS_PROJ="${GODOT_PROJECT_DIR}/Pixapillars.csproj"
 TEST_PROJ="${GODOT_PROJECT_DIR}/tests/Pixapillars.Tests.csproj"
-REDISTRIBUTABLE_DIR="${PROJECT_ROOT}/redistributable"
-BUNDLED_GODOT_DIR="${REDISTRIBUTABLE_DIR}/Godot_v4.6.2-stable_mono_linux_x86_64"
-BUNDLED_GODOT_BINARY="${BUNDLED_GODOT_DIR}/Godot_v4.6.2-stable_mono_linux.x86_64"
-BUNDLED_GODOT_ARCHIVE="${REDISTRIBUTABLE_DIR}/Godot_v4.6.2-stable_mono_linux_x86_64.zip"
-PANTOGRAPH_ROOT="${PIXAPILLARS_PANTOGRAPH_PROJECT_ROOT:-${PROJECT_ROOT}/../../ai-systems/Pantograph}"
-PANTOGRAPH_HEADLESS_LIBRARY_DIR="${PIXAPILLARS_PANTOGRAPH_HEADLESS_LIBRARY_DIR:-${PANTOGRAPH_ROOT}/target/debug}"
-PUMAS_LIBRARY_ROOT="${PIXAPILLARS_PUMAS_LIBRARY_ROOT:-${PANTOGRAPH_ROOT}/../Pumas-Library}"
-LAUNCHER_STATE_ROOT="${PIXAPILLARS_LAUNCHER_STATE_ROOT:-${PROJECT_ROOT}/.launcher-state}"
-ISOLATE_STATE="${PIXAPILLARS_LAUNCHER_ISOLATE_STATE:-1}"
-
-ACTION=""
-RUN_ARGS=()
-
-log() {
-    printf '%s\n' "$*"
-}
-
-fail() {
-    log "[error] $*"
-    exit 1
-}
+APP_DLL="${GODOT_PROJECT_DIR}/.godot/mono/temp/bin/Debug/Pixapillars.dll"
+GODOT_VERSION="4.6.2"
+BUNDLED_GODOT="${PROJECT_ROOT}/redistributable/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64/Godot_v${GODOT_VERSION}-stable_mono_linux.x86_64"
+CRISPEN_NEXT_DOOR="${PROJECT_ROOT}/../../creative-media/Crispen/target/release/crispen-rpc"
+STATE_ROOT="${PIXAPILLARS_STATE_ROOT:-${PROJECT_ROOT}/.launcher-state/pixapillars}"
 
 usage() {
     cat <<'EOF'
 Pixapillars launcher
 
 Usage:
+  ./launcher.sh                 Open Pixapillars, building it first when needed
+  ./launcher.sh --run [-- ARGS] The same, passing ARGS to Godot
+  ./launcher.sh --build         Build only
+  ./launcher.sh --test          Run the automated tests
+  ./launcher.sh --smoke         Start without a window and quit, to check that it runs
+  ./launcher.sh --shortcut      Add Pixapillars to your applications menu
   ./launcher.sh --help
-  ./launcher.sh --install
-  ./launcher.sh --build
-  ./launcher.sh --build-release
-  ./launcher.sh --run [-- <args>]
-  ./launcher.sh --run-release [-- <args>]
-  ./launcher.sh --test
-  ./launcher.sh --release-smoke
 
-Examples:
-  ./launcher.sh --install
-  ./launcher.sh --build
-  ./launcher.sh --run
-  ./launcher.sh --run -- --verbose
-  ./launcher.sh --test
+Environment:
+  PIXAPILLARS_STATE_ROOT  Where images and settings are kept
+                          (default: .launcher-state/pixapillars in this folder)
+  PIXAPILLARS_PUMAS_URL   Use the Pumas backend at this address
+  PIXAPILLARS_PUMAS_RPC   Use this pumas-rpc program to find Pumas
+  PIXAPILLARS_CRISPEN     Use this crispen-rpc program for color grading
+                          (default: the one built in the Crispen folder next
+                          to this project, or else the one on the PATH)
+  GODOT                   Use this Godot .NET program instead of the bundled one
 
 Exit codes:
   0  success
-  1  workflow failure
-  2  usage error
+  1  something failed
+  2  wrong usage
 EOF
 }
 
-setup_managed_state_env() {
-    if [[ "${ISOLATE_STATE}" != "1" ]]; then
-        log "[state] using host state"
-        return
-    fi
-
-    mkdir -p "${LAUNCHER_STATE_ROOT}"
-    export XDG_STATE_HOME="${LAUNCHER_STATE_ROOT}/xdg-state"
-    export XDG_DATA_HOME="${LAUNCHER_STATE_ROOT}/xdg-data"
-    export PIXAPILLARS_STATE_ROOT="${LAUNCHER_STATE_ROOT}/pixapillars"
-    export DOTNET_CLI_HOME="${LAUNCHER_STATE_ROOT}/dotnet-home"
-    export NUGET_PACKAGES="${LAUNCHER_STATE_ROOT}/nuget-packages"
-    mkdir -p "${XDG_STATE_HOME}" "${XDG_DATA_HOME}" "${PIXAPILLARS_STATE_ROOT}"
-    mkdir -p "${DOTNET_CLI_HOME}" "${NUGET_PACKAGES}"
-    log "[state] using isolated state at ${LAUNCHER_STATE_ROOT}"
+fail() {
+    printf '[error] %s\n' "$*" >&2
+    exit 1
 }
 
-setup_pantograph_env() {
-    export PIXAPILLARS_PANTOGRAPH_PROJECT_ROOT="${PANTOGRAPH_ROOT}"
-    export PIXAPILLARS_PANTOGRAPH_APP_DATA_DIR="${PIXAPILLARS_PANTOGRAPH_APP_DATA_DIR:-${PIXAPILLARS_STATE_ROOT:-${LAUNCHER_STATE_ROOT}/pixapillars}/pantograph-runtime}"
-    export PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT="${PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT:-${PIXAPILLARS_PANTOGRAPH_APP_DATA_DIR}}"
-    export PIXAPILLARS_PUMAS_LIBRARY_ROOT="${PUMAS_LIBRARY_ROOT}"
+require_dotnet() {
+    command -v dotnet >/dev/null 2>&1 || fail "The .NET SDK 8.0 or later is needed: https://dotnet.microsoft.com/download"
+}
 
-    if [[ -f "${PANTOGRAPH_HEADLESS_LIBRARY_DIR}/libpantograph_headless.so" ]]; then
-        export LD_LIBRARY_PATH="${PANTOGRAPH_HEADLESS_LIBRARY_DIR}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
-        log "[pantograph] using native library from ${PANTOGRAPH_HEADLESS_LIBRARY_DIR}"
-    else
-        log "[pantograph] native library not found at ${PANTOGRAPH_HEADLESS_LIBRARY_DIR}/libpantograph_headless.so"
-        log "[pantograph] build Pantograph's pantograph-uniffi crate or set PIXAPILLARS_PANTOGRAPH_HEADLESS_LIBRARY_DIR"
+find_godot() {
+    local candidate
+    for candidate in "${GODOT:-}" "${BUNDLED_GODOT}" godot4 godot; do
+        if [[ -n "${candidate}" ]] && command -v "${candidate}" >/dev/null 2>&1; then
+            printf '%s\n' "${candidate}"
+            return
+        fi
+    done
+    fail "Godot ${GODOT_VERSION} with .NET support is needed. Unpack it under redistributable/ or set GODOT to its path."
+}
+
+use_crispen() {
+    if [[ -z "${PIXAPILLARS_CRISPEN:-}" && -x "${CRISPEN_NEXT_DOOR}" ]]; then
+        PIXAPILLARS_CRISPEN="$(readlink -f "${CRISPEN_NEXT_DOOR}")"
+        export PIXAPILLARS_CRISPEN
     fi
 }
 
-check_dotnet() {
-    command -v dotnet >/dev/null 2>&1
+build() {
+    require_dotnet
+    dotnet build "${CS_PROJ}" --configuration Debug --nologo --verbosity quiet
 }
 
-install_dotnet() {
-    fail "dotnet is required. Install .NET SDK 8.0+ and rerun --install."
+is_built() {
+    [[ -f "${APP_DLL}" ]] && [[ -z "$(find "${CS_PROJ}" "${GODOT_PROJECT_DIR}/scripts" -newer "${APP_DLL}" -print -quit)" ]]
 }
 
-check_godot() {
-    [[ -x "${BUNDLED_GODOT_BINARY}" ]] || command -v godot4 >/dev/null 2>&1 || command -v godot >/dev/null 2>&1
-}
-
-install_godot() {
-    if [[ -x "${BUNDLED_GODOT_BINARY}" ]]; then
-        log "[ok] bundled Godot already extracted at ${BUNDLED_GODOT_BINARY}"
-        return
+run() {
+    local godot
+    godot="$(find_godot)"
+    if ! is_built; then
+        printf 'Building Pixapillars\n'
+        build || fail "Pixapillars didn't build."
     fi
+    use_crispen
+    export PIXAPILLARS_STATE_ROOT="${STATE_ROOT}"
+    mkdir -p "${STATE_ROOT}"
+    exec "${godot}" --path "${GODOT_PROJECT_DIR}" "$@"
+}
 
-    if [[ -f "${BUNDLED_GODOT_ARCHIVE}" ]]; then
-        command -v unzip >/dev/null 2>&1 || fail "unzip is required to extract bundled Godot."
-        log "[install] extracting bundled Godot from ${BUNDLED_GODOT_ARCHIVE}"
-        unzip -o "${BUNDLED_GODOT_ARCHIVE}" -d "${REDISTRIBUTABLE_DIR}" >/dev/null
-        chmod +x "${BUNDLED_GODOT_BINARY}"
-        [[ -x "${BUNDLED_GODOT_BINARY}" ]] || fail "bundled Godot extraction completed but binary is still missing"
-        log "[done] bundled Godot ready at ${BUNDLED_GODOT_BINARY}"
-        return
+smoke() {
+    local godot output
+    godot="$(find_godot)"
+    build || fail "Pixapillars didn't build."
+    export PIXAPILLARS_STATE_ROOT
+    PIXAPILLARS_STATE_ROOT="$(mktemp -d)"
+    trap 'rm -rf "${PIXAPILLARS_STATE_ROOT}"' EXIT
+    output="$(timeout 60s "${godot}" --path "${GODOT_PROJECT_DIR}" --headless --quit-after 120 2>&1)" \
+        || fail "Pixapillars didn't start: ${output}"
+    if grep -qE 'ERROR|Exception' <<<"${output}"; then
+        fail "Pixapillars started with errors: ${output}"
     fi
-
-    fail "Godot 4 with .NET support is required. Install it or add the bundled binary under ${REDISTRIBUTABLE_DIR}."
+    printf 'Pixapillars starts.\n'
 }
 
-check_project_files() {
-    [[ -f "${GODOT_PROJECT_FILE}" ]] || fail "missing ${GODOT_PROJECT_FILE}"
-    [[ -f "${CS_PROJ}" ]] || fail "missing ${CS_PROJ}"
+shortcut() {
+    local folder="${XDG_DATA_HOME:-${HOME}/.local/share}/applications"
+    mkdir -p "${folder}"
+    cat > "${folder}/pixapillars.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Pixapillars
+Comment=Endless walls of images from one prompt
+Exec="${PROJECT_ROOT}/launcher.sh"
+Icon=${GODOT_PROJECT_DIR}/assets/icon.svg
+Terminal=false
+Categories=Graphics;
+StartupWMClass=Pixapillars
+EOF
+    printf 'Added %s\n' "${folder}/pixapillars.desktop"
 }
 
-godot_cmd() {
-    if [[ -x "${BUNDLED_GODOT_BINARY}" ]]; then
-        printf '%s\n' "${BUNDLED_GODOT_BINARY}"
-        return
+ACTION="${1:---run}"
+[[ $# -gt 0 ]] && shift
+if [[ "${ACTION}" == "--run" ]]; then
+    if [[ $# -gt 0 ]]; then
+        [[ "$1" == "--" ]] || { usage >&2; exit 2; }
+        shift
     fi
-
-    if command -v godot4 >/dev/null 2>&1; then
-        printf '%s\n' "godot4"
-    else
-        printf '%s\n' "godot"
-    fi
-}
-
-restore_dotnet() {
-    dotnet restore "${CS_PROJ}"
-}
-
-build_debug() {
-    dotnet build "${CS_PROJ}" --configuration Debug
-}
-
-build_release() {
-    dotnet build "${CS_PROJ}" --configuration Release
-}
-
-run_godot_editorless() {
-    local cmd
-    cmd="$(godot_cmd)"
-    exec "${cmd}" --path "${GODOT_PROJECT_DIR}" "${RUN_ARGS[@]}"
-}
-
-release_smoke() {
-    build_release
-    local cmd
-    cmd="$(godot_cmd)"
-    timeout 15s "${cmd}" --path "${GODOT_PROJECT_DIR}" --headless --quit-after 2 >/dev/null 2>&1 || {
-        fail "release smoke failed"
-    }
-}
-
-run_tests() {
-    dotnet run --project "${TEST_PROJ}"
-}
-
-if [[ $# -eq 0 ]]; then
-    usage
-    exit 2
+    run "$@"
 fi
 
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        --help|--install|--build|--build-release|--run|--run-release|--test|--release-smoke)
-            if [[ -n "${ACTION}" ]]; then
-                usage
-                exit 2
-            fi
-            ACTION="$1"
-            shift
-            ;;
-        --)
-            shift
-            RUN_ARGS=("$@")
-            break
-            ;;
-        *)
-            usage
-            exit 2
-            ;;
-    esac
-done
-
+[[ $# -eq 0 ]] || { usage >&2; exit 2; }
 case "${ACTION}" in
-    --help)
-        usage
-        exit 0
-        ;;
-    --install)
-        if check_dotnet; then
-            log "[ok] dotnet already satisfied"
-        else
-            log "[install] dotnet missing"
-            install_dotnet
-        fi
-        if check_godot; then
-            log "[ok] godot already satisfied"
-        else
-            log "[install] godot missing"
-            install_godot
-        fi
-        check_project_files
-        setup_managed_state_env
-        setup_pantograph_env
-        log "[install] restoring C# project dependencies"
-        restore_dotnet
-        log "[done] project dependencies restored"
-        ;;
-    --build)
-        check_dotnet || fail "dotnet is required for --build"
-        check_project_files
-        setup_managed_state_env
-        setup_pantograph_env
-        build_debug
-        ;;
-    --build-release)
-        check_dotnet || fail "dotnet is required for --build-release"
-        check_project_files
-        setup_managed_state_env
-        setup_pantograph_env
-        build_release
-        ;;
-    --run)
-        check_godot || fail "godot is required for --run"
-        check_project_files
-        setup_managed_state_env
-        setup_pantograph_env
-        run_godot_editorless
-        ;;
-    --run-release)
-        check_godot || fail "godot is required for --run-release"
-        check_project_files
-        setup_managed_state_env
-        setup_pantograph_env
-        run_godot_editorless
-        ;;
-    --test)
-        check_dotnet || fail "dotnet is required for --test"
-        check_project_files
-        setup_managed_state_env
-        setup_pantograph_env
-        run_tests
-        ;;
-    --release-smoke)
-        check_dotnet || fail "dotnet is required for --release-smoke"
-        check_godot || fail "godot is required for --release-smoke"
-        check_project_files
-        setup_managed_state_env
-        setup_pantograph_env
-        release_smoke
-        ;;
-    *)
-        usage
-        exit 2
-        ;;
+    --help) usage ;;
+    --build) build || fail "Pixapillars didn't build." ;;
+    --test) require_dotnet; use_crispen; dotnet run --project "${TEST_PROJ}" ;;
+    --smoke) smoke ;;
+    --shortcut) shortcut ;;
+    *) usage >&2; exit 2 ;;
 esac
