@@ -1,83 +1,233 @@
 # Pixapillars
 
-Pixapillars is a Godot 4 desktop application with a C# host layer that manages
-prompt pages, an infinite AI image feed, local curation, and future 3D viewport
-work. Pantograph remains the backend for workflow and image generation.
+Write one prompt and get an endless wall of images or 3D models, until you stop it. Then sort them,
+collect the good ones into groups for your projects, turn whole groups into 3D models, and arrange them in scenes where you
+set materials, light and colors.
 
-## Current State
+![Pixapillars making images with FLUX.3](docs/pixapillars.png)
 
-The repository is in initial scaffold mode. The implementation plan lives in
-`IMPLEMENTATION-PLAN-godot-csharp.md`.
+Pixapillars is a Linux desktop app made with Godot and C#. The images are made on your own computer by
+[Pumas Library](https://github.com/MrScripty/Pumas-Library), using FLUX.3 or any other text-to-image model it serves. Other
+models in Pumas turn images into 3D models, label them and make them searchable.
 
-## Canonical Workflow
-
-```bash
-./launcher.sh --help
-./launcher.sh --install
-./launcher.sh --build
-./launcher.sh --run
-./launcher.sh --test
-```
-
-`./launcher.sh --install` now prefers the bundled Linux Godot Mono archive in
-`redistributable/` and extracts it for local use before falling back to a
-system `godot4` or `godot` binary.
-
-## Runtime Requirements
-
-- .NET SDK 8.0+ for the `net8.0` C# project
-- Godot 4 Mono/.NET build
-
-The bundled redistributable in this repo is
-`redistributable/Godot_v4.6.2-stable_mono_linux_x86_64.zip`.
-
-## Pantograph Native Binding Configuration
-
-Pixapillars uses Pantograph's generated C# binding and the
-`pantograph_headless` native library. It does not use a Pantograph HTTP server.
-The launcher points .NET native-library resolution at the local Pantograph build
-output by default.
-
-- `PIXAPILLARS_PANTOGRAPH_PROJECT_ROOT`
-- `PIXAPILLARS_PANTOGRAPH_HEADLESS_LIBRARY_DIR`
-- `PIXAPILLARS_PANTOGRAPH_APP_DATA_DIR`
-- `PIXAPILLARS_PANTOGRAPH_WORKFLOW_ROOTS`
-- `PIXAPILLARS_PANTOGRAPH_WORKFLOW_ID`
-- `PIXAPILLARS_PANTOGRAPH_USAGE_PROFILE`
-- `PIXAPILLARS_PANTOGRAPH_PROMPT_NODE_ID`
-- `PIXAPILLARS_PANTOGRAPH_PROMPT_PORT_ID`
-- `PIXAPILLARS_PANTOGRAPH_OUTPUT_NODE_ID`
-- `PIXAPILLARS_PANTOGRAPH_OUTPUT_PORT_ID`
-- `PIXAPILLARS_PANTOGRAPH_WIDTH_NODE_ID`
-- `PIXAPILLARS_PANTOGRAPH_HEIGHT_NODE_ID`
-- `PIXAPILLARS_PANTOGRAPH_DIMENSION_PORT_ID`
-- `PIXAPILLARS_PANTOGRAPH_IMAGE_WIDTH`
-- `PIXAPILLARS_PANTOGRAPH_IMAGE_HEIGHT`
-- `PIXAPILLARS_PANTOGRAPH_TIMEOUT_MS`
-- `PIXAPILLARS_PANTOGRAPH_OUTPUT_ROOT`
-- `PIXAPILLARS_PUMAS_LIBRARY_ROOT`
-
-Defaults assume the sibling Pantograph repo at
-`../../ai-systems/Pantograph`, workflow `Tiny SD Turbo Diffusion`, prompt
-binding `prompt-input:text`, output binding `image-output:image`, and sibling
-Pumas-Library repo at `../../ai-systems/Pumas-Library`.
-
-The current native Pantograph session API caps individual binding payloads at
-32 KiB. Until Pantograph exposes file-backed image artifacts through the native
-session API, Pixapillars defaults generation dimensions to 96x96 so inline PNG
-outputs can be returned and imported reliably.
-
-Build the Pantograph native library before running generation if it is not
-already present:
+## Open it
 
 ```bash
-cargo build --manifest-path "../../ai-systems/Pantograph/Cargo.toml" -p pantograph-uniffi
+./launcher.sh
 ```
 
-Generated images are copied into app-managed storage and receive thumbnail
-derivatives so the Godot shell can render feed previews from thumbnails instead
-of loading full-resolution assets by default. Full-resolution image loading is
-reserved for the selected-image preview flow.
+The first start builds the app. To open it from your applications menu instead, run `./launcher.sh --shortcut` once.
 
-Imported images can also be assigned to local groups, and the current image
-feed can be filtered by the selected group without changing page ownership.
+You need:
+
+- Pumas Library 0.9.0, running. Pixapillars finds it by itself. The 0.8.2 build of 18 December 2026 works too.
+- The .NET SDK 8.0 or later.
+- Godot 4.6.2 with .NET support, unpacked under `redistributable/` or named in `GODOT`.
+- A graphics card with Vulkan.
+- For color grading, [Crispen](https://github.com/MrScripty/Crispen): `cargo build --release -p crispen-rpc` in its folder.
+  Pixapillars finds it in `../../creative-media/Crispen`, on the `PATH`, or where `PIXAPILLARS_CRISPEN` says. Everything
+  else works without it.
+
+If no image model is loaded, Pixapillars lists the ones installed in Pumas and loads the one you choose. FLUX.3 also needs
+stable-diffusion.cpp, the Qwen3-VL 4B text encoder (GGUF) and `flux2-vae.safetensors` in Pumas. When you choose
+**Load FLUX.3**, Pixapillars records in your Pumas library that these files belong together, and adds a runtime profile
+named Pixapillars if there is none for stable-diffusion.cpp.
+
+The other features each need one more model in Pumas:
+
+| Feature | Model | Runtime |
+| --- | --- | --- |
+| 3D models | TRELLIS.2 or another image-to-3D model | trellis.cpp |
+| Labels | A decision model that sees images, such as d1 2B | llama.cpp |
+| Search | An embedding model that sees images, such as EmbeddingGemma 2 | llama.cpp |
+
+**Settings** (Ctrl+comma) lists what your Pumas has for each and lets you choose. Decision and embedding models that only
+read text can't be used. The label and search models are loaded when they are first needed.
+
+Loaded models share the graphics memory. If FLUX.3 no longer fits next to the others, Pumas keeps part of it in main memory,
+which makes images much slower and can slow down the whole computer. Unload models you don't need in Pumas.
+
+## Use it
+
+1. Describe the image.
+2. Choose a shape, a size and how many images. The panel shows exactly the settings the chosen model offers.
+3. Press **Start**. Images appear at the top as they are made. **Stop** ends the run at once.
+
+Each prompt has its own wall. Running the same prompt again adds to it, and **History** opens earlier ones. Changes made
+during a run apply to the next run.
+
+### Select
+
+Point at an image and choose the circle in its corner. Shift+click selects everything up to the next one, and Ctrl+A all
+images shown. The bar at the bottom then adds the selected images to a group, makes 3D models of them, changes them, marks
+them as favorites or moves them to the trash.
+
+### Projects and groups
+
+A project collects the images you want to use, sorted into groups such as furniture or plants. Select images on any wall and
+choose **Add to group**. An image can be in several groups, and it stays on its wall too.
+
+The **Projects** panel lists them. A group, or a whole project, opens like a wall: you can filter, search and label it. The
+**…** button of each can
+
+- **Make 3D models** of all its images that have none yet, with the 3D settings of the Create panel;
+- **Change images**, see below;
+- **Copy files to a folder** as PNG and GLB, one folder per group. Files keep their names, so copying again only adds what is
+  new. Files of images you took out of the group stay in the folder;
+- rename or delete it. Deleting a project or group never deletes images.
+
+### Change images
+
+Choose **Images** from **Images shown** in the Create panel, or **Change** for selected images, and describe the change, such
+as "Make it out of rusty iron". Every image gets a new version in its own size, and the originals stay. New versions join the
+groups of the project or group you started from. This needs a model that takes images, such as FLUX.3.
+
+### 3D models
+
+Choose **3D models** in the Create panel. They are made from new images of a prompt, or from the images shown or selected
+that have none yet. **Textured** keeps the colours; **Plain** saves only the form. A 3D model takes the place
+of its image on the wall. Drag it there to spin and tilt it; let go while moving and it keeps spinning for a moment. Click
+to open it larger, look at it without its texture, or see the image it came from. In the viewer, **Make 3D model** makes
+one from a single image.
+
+One took about two minutes with detail 512 and more than five with 1024 on a laptop RTX 5090. Plain ones take as
+long as textured ones, because the model always paints.
+
+### Look dev and scenes
+
+![A scene with teapots from two groups](docs/scene.png)
+
+A scene puts 3D models and images on a stage, to arrange them and work on their materials, light and color. **Look dev**
+above the wall opens one or starts a new one. For selected images it is in the bar at the bottom, and for a single one in
+the viewer; both put the images in the scene you choose. The **Projects** panel lists all scenes, and the menu of a group
+has **Put in a new scene**. Every scene belongs to a project; without one, Pixapillars starts "My project".
+
+The images of the project's groups, or those on the wall, are at the bottom: click one or drag it into the picture.
+
+- The controls are those of Blender: **G**, **R** and **S** move, turn and size what is selected, **X**, **Y** or **Z** after
+  them hold it to an axis, and a typed number is exact. A click keeps it, a right-click takes it back. **Keys** below the
+  scene lists all of them.
+- **Move, Turn and Size** at the top say what dragging an object does, and which handles it has. A drag beside the objects
+  selects with a box. A click goes through the transparent and cut out parts of an image to what is seen behind it.
+- The middle or right mouse button turns the camera, with Shift moves it, and scrolling brings it closer. So does the
+  compass in the corner, where a click on an axis looks from there. **Camera** has the lens and blur.
+- **Floor** at the top shows or hides the floor.
+- **Object** has the exact place of what is selected. Drag sideways on a number to change it, or click to type. Shift makes
+  the drag finer, Ctrl moves in steps, and Escape or a right-click takes it back. All number boxes work like this. Images can be cut out from an even background, or shown in their exact
+  colors whatever the light.
+- **Look** has the material: paint, gloss, metal, varnish and glow, with ready-made ones such as gold and clay. Set it for
+  everything, for a group, for one object or by a rule. The closest setting wins, and what isn't set comes from the wider
+  one, so a change to a group reaches all its objects but leaves alone what you set for one of them. **Save** keeps a look for all
+  scenes of the project, **Copy** and **Paste** move it to other objects.
+- **Rule**, in the Look panel, gives a look to every object that is about certain words, such as "teapot", also to those you
+  add later. It can look at names, groups, prompts and labels. A rule wins over groups, and an object's own look over rules.
+- **Light** has ready-made setups, the main light, bounced light, and what is behind: a color, a sky, one of your images or
+  a panorama. **Light from around** takes a panorama (HDR, EXR or an image twice as wide as high) and lights the scene with
+  it. **Add lamp** puts bulbs, spots and panels in the scene; a larger panel makes softer shadows. The button **Lights
+  everything** of each light limits it to some objects, or leaves some out.
+- **Color** grades with Crispen: the finished picture, or only the surfaces of a group or an object. Detail, sharpness, mist
+  and film grain show in the rendered image only.
+
+Hold **C** or the compare button to see the scene without looks and grades. Scenes are saved by themselves, and deleting one
+never deletes images.
+
+**Import** at the bottom adds 3D models from elsewhere (GLB, glTF or FBX), and so does dropping the files on the window. Their
+lights, cameras and movements are left out. They are kept on a wall of their own.
+
+#### Shots
+
+**+** beside **Shots** saves the view under a name. While a shot is open, **Own light**, **Own looks** and **Own color** let it
+differ from the scene in just that; everything else stays shared. Click the open shot again to go back to the scene.
+
+#### Render
+
+**Render image** saves a PNG up to 3840 pixels wide in `gallery/renders/`, one folder per project. It never replaces an
+earlier one. The **Render** panel can do all shots in one go.
+
+**Finish with an image model** gives the render to a model that takes images, such as FLUX.3, and has it painted over. Say what
+it should look like, how close it has to stay to the render, and how many versions you want. The render is kept, and you can
+compare the two. Image models can't be told how much to change, so "Exact" is a request in words and not a guarantee.
+
+**Export scene as USD** writes the scene for Blender, Houdini or Katana into `gallery/exports/`: objects, materials, lights with
+what they fall on, and all cameras. A shot with its own light or looks gets a file of its own. Color grades aren't
+included. Blender 5.0 shows the main light four times too strong; divide its strength by 4 there.
+
+### Sort
+
+In the **Sort** panel you write questions and the labels that can answer them, one on each line. After a colon you can
+describe what a label means. **Label images** has the model look at every image on the wall, and choosing a label then
+shows only those images. The viewer shows how sure the model was.
+
+### Search
+
+Type what you are looking for above the wall and press Enter. The best matches come first. The first search on a wall
+takes a moment, because every image is read once. **Find similar** in the viewer orders the wall by likeness to one image.
+
+### The caterpillar
+
+While something is being made, the caterpillar leaves the logo to explore the wall. It rides images, and falls when they
+scroll away.
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+Enter | Start or stop |
+| Ctrl+F | Search the wall |
+| Ctrl+comma | Settings |
+| Arrow keys, Enter | Move over the wall, open an image |
+| Space, Shift+Space | Select an image, select up to it |
+| Ctrl+A, Escape | Select all images shown, clear the selection |
+| G | Add to a group |
+| Left, Right, Escape | Newer image, older image, close |
+| Shift+arrow keys | Turn the open 3D model |
+| F | Add to or remove from favorites |
+| Delete | Move to the trash, or take out of the open group or project |
+| Ctrl+scroll | Image size on the wall |
+| Ctrl and +, -, 0 | Interface size |
+
+In a scene:
+
+| Keys | Action |
+| --- | --- |
+| G, R, S | Move, turn, size what is selected with the pointer; R twice turns freely |
+| then X, Y, Z | Hold it to an axis, a second time to the object's own; with Shift to the two others |
+| then a number, Enter | Be exact: G X 2 Enter, R Z 90 Enter |
+| then Ctrl, Shift | Go in steps, or finely |
+| Alt+G, Alt+R, Alt+S | Reset the position, turn or stretch |
+| Shift+D | Duplicate and move; Ctrl+D puts the copy beside it |
+| X or Delete | Take out |
+| A, Alt+A, Ctrl+I, B | Select all, nothing, the others, with a box |
+| H, Shift+H, Alt+H | Hide, hide the others, show all |
+| 1, 3, 7, 9, 0 | Look from the front, the right, the top, the opposite side, and back; Ctrl with 1, 3 or 7 for the other side |
+| . or F, Home | Bring what is selected into view, or everything |
+| /, + and - | Show only what is selected, zoom |
+| Alt+drag | Turn the camera without a middle button |
+| Arrow keys | Move, turn or size what is selected, or turn the camera |
+| C | Hold to compare with no looks and grades |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
+| Escape | Take back what is under way, clear the selection, then leave the scene |
+
+## Where images are kept
+
+Every image is a full-size PNG in `.launcher-state/pixapillars/gallery/walls/`, one folder per prompt, and every
+3D model is a GLB file in its `models` folder. The folder button above the wall opens it. Set `PIXAPILLARS_STATE_ROOT`
+to keep them somewhere else. Projects with their scenes are small files in `gallery/projects/`,
+copied files and USD scenes go to `gallery/exports/`, rendered scenes to `gallery/renders/`, and panoramas to `gallery/surrounds/`. A run ends with a message when less than 512 MB of disk space is left.
+
+## If something goes wrong
+
+- **Pumas is busy:** the run waits and asks again for about ten minutes.
+- **An image or 3D model fails while it is being made:** it is skipped and never asked for twice, because it may still
+  be running. Three failures in a row end the run.
+- **Color grading isn't there:** the Color panel of a scene says why. A scene with grades isn't rendered without them.
+- **Pumas isn't found:** its port changes at every start, so Pixapillars asks Pumas's own discovery command, first about the
+  library chosen in the Pumas app. If that fails, enter the address on the start screen or set `PIXAPILLARS_PUMAS_URL`.
+- **FLUX.3 failed to load in Pumas:** Pumas needs to know its text encoder and VAE. **Load FLUX.3** in Pixapillars tells it.
+
+Pumas doesn't report progress for images, so the time left is estimated from the previous ones. For 3D models it does.
+
+## Develop
+
+`./launcher.sh --test` runs the tests and `./launcher.sh --smoke` checks that the app starts. The code is described in
+[godot/scripts/README.md](godot/scripts/README.md).
+
+The Figtree typeface is included under the [SIL Open Font License](godot/assets/fonts/OFL.txt).
