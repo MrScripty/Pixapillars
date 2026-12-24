@@ -131,7 +131,7 @@ public static class BrushTests
         var path = Path.Combine(root, "p1.json");
         project.Keep(again with { Pieces = [again.Pieces[1]] });
         await store.SaveAsync(project, default);
-        var text = (await File.ReadAllTextAsync(path)).Replace("\"schemaVersion\": 4", "\"schemaVersion\": 3").Replace("\"strokes\": [],", string.Empty);
+        var text = (await File.ReadAllTextAsync(path)).Replace("\"schemaVersion\": 5", "\"schemaVersion\": 3").Replace("\"strokes\": [],", string.Empty);
         Check.True(!text.Contains("strokes"), "none written");
         await File.WriteAllTextAsync(path, text);
         Check.Equal(0, (await store.LoadAsync(walls, default)).Projects.Single().Scenes.Single().Pieces.Single().Strokes.Count, "opened without strokes");

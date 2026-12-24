@@ -32,6 +32,8 @@ public sealed partial class SceneCanvas : Control
     private readonly SceneStage _stage;
     private readonly ShaderMaterial _print = new() { Shader = GD.Load<Shader>("res://shaders/print.gdshader") };
     private readonly TextureRect _picture = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+    private readonly MomentLayer _moment;
+    private readonly AreaLayer _area;
     private readonly SceneFinder _finder;
     private readonly SceneCompass _compass;
     private readonly Marks _marks;
@@ -54,7 +56,12 @@ public sealed partial class SceneCanvas : Control
     private Vector2? _pointer;
     private string? _faced;
     private BrushStroke? _stroke;
+    private bool _marksArea;
     private IReadOnlyList<BrushStroke> _strokesBefore = [];
+    private SketchStroke? _line;
+    private IReadOnlyList<SketchStroke> _sketchBefore = [];
+    private PlacedShot? _played;
+    private Texture2D? _lastOfBefore;
 
     public SceneCanvas(Studio studio, SceneStage stage)
     {
@@ -65,6 +72,7 @@ public sealed partial class SceneCanvas : Control
         AddChild(stage);
         _picture.Material = _print;
         _picture.Texture = stage.Picture;
+        _moment = new MomentLayer(studio.ShotFiles);
         _finder = new SceneFinder(stage, () => Frame);
         _compass = new SceneCompass(_finder);
         _compass.Turned += Orbit;
@@ -75,8 +83,10 @@ public sealed partial class SceneCanvas : Control
             (_hovered, _pointer) = (null, null);
             _marks.QueueRedraw();
         };
-        this.With(_picture, _marks.Fill(), _compass);
+        _area = new AreaLayer(this);
+        this.With(_picture, _moment, _area.Fill(), _marks.Fill(), _compass);
         _desk.Changed += Refresh;
+        _desk.Moved += Follow;
         studio.Grader.Changed += ShowGrade;
         studio.WallChanged += () =>
         {
@@ -100,6 +110,7 @@ public sealed partial class SceneCanvas : Control
         Pan,
         Zoom,
         Brush,
+        Sketch,
     }
 
     /// <summary>While a picture is rendered, the stage has another size and must be left alone.</summary>
@@ -139,11 +150,49 @@ public sealed partial class SceneCanvas : Control
             _desk,
             _desk.IsAlone ? _desk.Selected.Select(piece => piece.Id).ToArray() : null,
             _desk.IsPlain,
-            _desk.IsBrushing ? _desk.Current!.Id : null,
+            _desk.IsBrushing && !_desk.IsMarking ? _desk.Current!.Id : null,
             _desk.Brush.ShowsCut);
         ShowGrade();
+        ShowMoment();
         _marks.QueueRedraw();
     }
+
+    /// <summary>Shows the frame that is played. When a shot dissolves from the one before, its last picture is what was on screen just now.</summary>
+    private void Follow()
+    {
+        var placed = _desk.OpenShot is { Id: var id } ? _desk.Timeline.Find(id) : null;
+        if (placed?.Shot.Id != _played?.Shot.Id)
+        {
+            _lastOfBefore = placed is { Shot.Start: ShotStart.Dissolve } && _played?.Index == placed.Index - 1 && IsVisibleInTree() ? Seen() : null;
+            _played = placed;
+        }
+
+        Refresh();
+    }
+
+    private ImageTexture Seen()
+    {
+        var scale = GetWindow().ContentScaleFactor;
+        var frame = new Rect2I((Vector2I)((GlobalPosition + _picture.Position) * scale).Round(), (Vector2I)(_picture.Size * scale).Round());
+        using var screen = GetViewport().GetTexture().GetImage();
+        using var part = screen.GetRegion(frame.Intersection(new Rect2I(Vector2I.Zero, screen.GetSize())));
+        return ImageTexture.CreateFromImage(part);
+    }
+
+    private void ShowMoment()
+    {
+        if (!_desk.IsPlaying)
+        {
+            (_played, _lastOfBefore) = (null, null);
+        }
+
+        var shot = _desk.IsAlone ? null : _desk.OpenShot;
+        _moment.Show(shot, _desk.Playhead, _desk.Timeline.Rate, _desk.IsPlaying, _lastOfBefore);
+        _compass.Visible = !_desk.IsPlaying && !_desk.IsDrawing && !MomentLayer.Covers(shot);
+    }
+
+    /// <summary>Whether the open shot shows something else than the scene, so that nothing in it can be worked on here.</summary>
+    private bool IsCovered => !_desk.IsAlone && MomentLayer.Covers(_desk.OpenShot);
 
     /// <summary>Moves the camera so that the selected objects, or all of them, fill the frame.</summary>
     public void FrameSelection(bool all = false)
@@ -211,13 +260,17 @@ public sealed partial class SceneCanvas : Control
     /// <summary>Returns whether there was something to stop.</summary>
     public bool Stop()
     {
-        var wasBusy = _boxNext || _gesture is Gesture.Object or Gesture.Box or Gesture.Brush;
+        var wasBusy = _boxNext || _gesture is Gesture.Object or Gesture.Box or Gesture.Brush or Gesture.Sketch;
         _boxNext = false;
-        var isUndone = _gesture == Gesture.Brush || (_gesture == Gesture.Object && _dragging);
+        var isUndone = _gesture is Gesture.Brush or Gesture.Sketch || (_gesture == Gesture.Object && _dragging);
         if (wasBusy)
         {
             (_gesture, _dragging, _selectOnRelease) = (Gesture.None, false, false);
-            if (isUndone)
+            if (isUndone && _marksArea)
+            {
+                _desk.MarkArea(_strokesBefore);
+            }
+            else if (isUndone)
             {
                 _desk.Cancel();
             }
@@ -405,6 +458,21 @@ public sealed partial class SceneCanvas : Control
             return;
         }
 
+        if (_desk.IsDrawing)
+        {
+            _gesture = Gesture.Sketch;
+            _sketchBefore = _desk.OpenShot!.Sketch;
+            _line = null;
+            _desk.Begin();
+            Sketch(press.Position, press.CtrlPressed);
+            return;
+        }
+
+        if (IsCovered)
+        {
+            return;
+        }
+
         if (_desk.IsBrushing && !_boxNext)
         {
             BeginStroke(press.Position, press.CtrlPressed);
@@ -458,6 +526,12 @@ public sealed partial class SceneCanvas : Control
         if (_gesture == Gesture.Brush)
         {
             GoOn(motion.Position);
+            return;
+        }
+
+        if (_gesture == Gesture.Sketch)
+        {
+            Sketch(motion.Position, motion.CtrlPressed);
             return;
         }
 
@@ -524,7 +598,7 @@ public sealed partial class SceneCanvas : Control
             return;
         }
 
-        if (_gesture == Gesture.Brush)
+        if (_gesture is Gesture.Brush or Gesture.Sketch)
         {
             if (release.ButtonIndex == MouseButton.Left)
             {
@@ -560,6 +634,31 @@ public sealed partial class SceneCanvas : Control
         _dragging = false;
         _marks.QueueRedraw();
         Hover(release.Position);
+    }
+
+    /// <summary>Draws on the shot up to a place, or takes away what is there.</summary>
+    private void Sketch(Vector2 position, bool isOpposite)
+    {
+        var place = ToFrame(position);
+        var pen = _desk.Pen;
+        if (pen.Erases != isOpposite)
+        {
+            _line = null;
+            _desk.ChangeShot((shot, _) => Sketching.Erase(shot.Sketch, place.X, place.Y, Math.Max(pen.Size / 2, 0.01f), Frame.Size.X / Frame.Size.Y) is var left && ReferenceEquals(left, shot.Sketch)
+                ? shot
+                : shot with { Sketch = left });
+            _sketchBefore = _desk.OpenShot!.Sketch;
+            return;
+        }
+
+        if (_sketchBefore.Count >= Shot.MostStrokes)
+        {
+            return;
+        }
+
+        _line = _line is null ? new SketchStroke(pen.Color, pen.Size, StrokePath.From(place.X, place.Y)) : _line with { Path = _line.Path.To(place.X, place.Y) };
+        var line = _line;
+        _desk.ChangeShot((shot, _) => shot with { Sketch = [.. _sketchBefore, line] });
     }
 
     /// <summary>What an object covers of the canvas, or null when it can't be seen.</summary>
@@ -706,17 +805,23 @@ public sealed partial class SceneCanvas : Control
             return;
         }
 
-        if (piece.Strokes.Count >= Piece.MostStrokes)
+        var strokes = _desk.IsMarking ? _desk.Area : piece.Strokes;
+        if (strokes.Count >= Piece.MostStrokes)
         {
             _studio.Say($"An image can have {Piece.MostStrokes} strokes.");
             return;
         }
 
         _gesture = Gesture.Brush;
-        _strokesBefore = piece.Strokes;
-        _stroke = new BrushStroke(_desk.Brush.Keeps != isOpposite, brush.Size, _desk.Brush.MatchesColor, StrokePath.From(at.Place.X, at.Place.Y));
-        _desk.Begin();
-        _desk.Paint(piece.Id, [.. _strokesBefore, _stroke]);
+        (_strokesBefore, _marksArea) = (strokes, _desk.IsMarking);
+        _stroke = new BrushStroke(
+            _marksArea ? !isOpposite : _desk.Brush.Keeps != isOpposite, brush.Size, !_marksArea && _desk.Brush.MatchesColor, StrokePath.From(at.Place.X, at.Place.Y));
+        if (!_marksArea)
+        {
+            _desk.Begin();
+        }
+
+        PaintStroke(piece);
     }
 
     private void GoOn(Vector2 position)
@@ -731,14 +836,33 @@ public sealed partial class SceneCanvas : Control
         if (at.Place.DistanceTo(new Vector2(x, y)) >= Math.Max(LeastStrokeStep, stroke.Size * StrokeStep))
         {
             _stroke = stroke with { Path = stroke.Path.To(at.Place.X, at.Place.Y) };
-            _desk.Paint(piece.Id, [.. _strokesBefore, _stroke]);
+            PaintStroke(piece);
+        }
+    }
+
+    private void PaintStroke(Piece piece)
+    {
+        IReadOnlyList<BrushStroke> strokes = [.. _strokesBefore, _stroke!];
+        if (_marksArea)
+        {
+            _desk.MarkArea(strokes);
+        }
+        else
+        {
+            _desk.Paint(piece.Id, strokes);
         }
     }
 
     private void Hover(Vector2 position)
     {
         _pointer = position;
-        if (_desk.IsBrushing && !_boxNext)
+        if (IsCovered && !_desk.IsDrawing)
+        {
+            (_hovered, MouseDefaultCursorShape) = (null, CursorShape.Arrow);
+            return;
+        }
+
+        if ((_desk.IsBrushing || _desk.IsDrawing) && !_boxNext)
         {
             _hovered = null;
             MouseDefaultCursorShape = CursorShape.Cross;
@@ -894,12 +1018,11 @@ public sealed partial class SceneCanvas : Control
 
         if (_desk.IsPlain || _desk.IsBrushing || scene.Grade.Colors.IsNeutral)
         {
-            _print.SetShaderParameter("table_size", 0f);
+            FrameComposer.Use(_print, null);
         }
         else if (_studio.Grader.Find(scene.Grade) is { } table)
         {
-            _print.SetShaderParameter("table", table);
-            _print.SetShaderParameter("table_size", (float)table.GetWidth());
+            FrameComposer.Use(_print, table);
         }
     }
 
@@ -916,6 +1039,7 @@ public sealed partial class SceneCanvas : Control
         var size = (room.X / room.Y > aspect ? new Vector2(room.Y * aspect, room.Y) : new Vector2(room.X, room.X / aspect)).Floor();
         _picture.Position = ((Size - size) / 2).Floor();
         _picture.Size = size;
+        (_moment.Position, _moment.Size) = (_picture.Position, size);
         _compass.Position = _picture.Position + new Vector2(size.X - SceneCompass.Diameter - 8, 8);
         var pixels = (Vector2I)(size * GetWindow().ContentScaleFactor).Round();
         if (_stage.FrameSize != pixels)
@@ -924,6 +1048,49 @@ public sealed partial class SceneCanvas : Control
         }
 
         _marks.QueueRedraw();
+    }
+
+    /// <summary>Tints the area of an image that is to be changed.</summary>
+    private sealed partial class AreaLayer : Control
+    {
+        private static readonly Color Tint = new(1f, 0.69f, 0.13f, 0.5f);
+        private static readonly Vector2[] Whole = [new(0, 0), new(1, 0), new(1, 1), new(0, 1)];
+        private readonly SceneCanvas _canvas;
+        private IReadOnlyList<BrushStroke> _shown = [];
+        private ImageTexture? _texture;
+
+        public AreaLayer(SceneCanvas canvas)
+        {
+            _canvas = canvas;
+            MouseFilter = MouseFilterEnum.Ignore;
+            canvas._desk.Changed += QueueRedraw;
+            canvas._stage.Drawn += QueueRedraw;
+        }
+
+        public override void _Draw()
+        {
+            var desk = _canvas._desk;
+            if (!desk.IsBrushing || !desk.ShowsArea || desk.Area.Count == 0 || desk.Current is not { Picture: { } name } piece || desk.Find(name) is not { } image
+                || _canvas._stage.Board(piece.Id) is not { } board)
+            {
+                return;
+            }
+
+            if (!ReferenceEquals(_shown, desk.Area))
+            {
+                _shown = desk.Area;
+                var mask = Retouch.AreaOf(_shown, image.Width, image.Height);
+                using var picture = Image.CreateFromData(mask.Width, mask.Height, false, Image.Format.La8, mask.Values.SelectMany(value => new[] { byte.MaxValue, value }).ToArray());
+                _texture = ImageTexture.CreateFromImage(picture);
+            }
+
+            var corners = new[] { new Vector2(-1, 1), new Vector2(1, 1), new Vector2(1, -1), new Vector2(-1, -1) }
+                .Select(corner => _canvas._finder.OnCanvas(board.Middle + (board.Right * corner.X) + (board.Up * corner.Y))).OfType<Vector2>().ToArray();
+            if (corners.Length == 4)
+            {
+                DrawColoredPolygon(corners, Tint, Whole, _texture);
+            }
+        }
     }
 
     /// <summary>The outlines of selected objects, and words for an empty scene.</summary>
@@ -961,6 +1128,24 @@ public sealed partial class SceneCanvas : Control
             }
 
             var frame = _canvas.Frame;
+            if (_canvas._desk.IsPlaying)
+            {
+                return;
+            }
+
+            if (_canvas._desk.IsDrawing || _canvas.IsCovered)
+            {
+                if (_canvas._desk.IsDrawing && _canvas._pointer is { } at)
+                {
+                    var pen = _canvas._desk.Pen;
+                    var radius = Math.Max(1.5f, pen.Erases ? Math.Max(pen.Size / 2, 0.01f) * frame.Size.Y : pen.Size * frame.Size.Y / 2);
+                    DrawArc(at, radius + 1, 0, Mathf.Tau, 40, new Color(0, 0, 0, 0.7f), 2.5f, antialiased: true);
+                    DrawArc(at, radius, 0, Mathf.Tau, 40, Palette.Text, 1.2f, antialiased: true);
+                }
+
+                return;
+            }
+
             if (scene.Pieces.Count == 0 && _canvas._studio.Walls.Any(wall => wall.Images.Count > 0))
             {
                 var words = "Click an image below to put it in the scene, or drag it to its place.";

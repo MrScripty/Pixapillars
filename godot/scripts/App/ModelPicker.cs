@@ -75,7 +75,7 @@ public partial class ModelPicker : VBoxContainer
             loadingHere ? models.Loading! : models.Missing(_job) ?? "Choose a model");
 
         // The other two are loaded by the first job that needs them.
-        _load.Visible = waiting is not null && !loadingHere && _job is ModelJob.Pictures or ModelJob.Shapes;
+        _load.Visible = waiting is not null && !loadingHere && _job is ModelJob.Pictures or ModelJob.Shapes or ModelJob.Videos;
         _load.Disabled = isLoading;
         _load.Show($"Load {waiting?.DisplayName}", null, ButtonKind.Filled);
         _load.TooltipText = waiting?.NeedsFlux3Setup == true

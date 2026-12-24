@@ -73,10 +73,27 @@ public sealed class PumasClient : IDisposable
         var outcome = await OperateAsync(
             endpoint,
             PumasContract.EncodeRequest(request),
-            (response, token) => ReadShapeEventsAsync(response, request.RequestId, progress, token),
+            (response, token) => ReadEventsAsync(response, data => PumasContract.ParseShapeEvent(data.Span, request.RequestId), progress, token),
             cancellationToken).ConfigureAwait(false);
         return outcome is ShapeArtifact artifact
-            ? await FetchAsync(endpoint, artifact, cancellationToken).ConfigureAwait(false)
+            ? await FetchAsync(endpoint, artifact, glb => new ShapeResult(glb, artifact.Vertices, artifact.Faces, artifact.Seed), cancellationToken).ConfigureAwait(false)
+            : outcome;
+    }
+
+    /// <summary>Makes one video and fetches it, with progress in the same way.</summary>
+    public async Task<PumasOutcome> GenerateAsync(
+        PumasEndpoint endpoint,
+        VideoRequest request,
+        IProgress<JobProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        var outcome = await OperateAsync(
+            endpoint,
+            PumasContract.EncodeRequest(request),
+            (response, token) => ReadEventsAsync(response, data => PumasContract.ParseVideoEvent(data.Span, request.RequestId), progress, token),
+            cancellationToken).ConfigureAwait(false);
+        return outcome is VideoArtifact artifact
+            ? await FetchAsync(endpoint, artifact, file => new VideoResult(file, artifact.Extension, artifact.Seed), cancellationToken).ConfigureAwait(false)
             : outcome;
     }
 
@@ -207,16 +224,16 @@ public sealed class PumasClient : IDisposable
     }
 
     /// <summary>Follows a streamed job until the event that ends it.</summary>
-    private static async Task<PumasOutcome> ReadShapeEventsAsync(
+    private static async Task<PumasOutcome> ReadEventsAsync(
         HttpResponseMessage response,
-        string requestId,
+        Func<ReadOnlyMemory<byte>, (JobProgress? Progress, PumasOutcome? Outcome)> parse,
         IProgress<JobProgress> progress,
         CancellationToken cancellationToken)
     {
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await foreach (var data in ServerEvents.ReadAsync(stream, MaxEventBytes, cancellationToken).ConfigureAwait(false))
         {
-            var (step, outcome) = PumasContract.ParseShapeEvent(data.Span, requestId);
+            var (step, outcome) = parse(data);
             if (step is not null)
             {
                 progress.Report(step);
@@ -227,14 +244,15 @@ public sealed class PumasClient : IDisposable
             }
         }
 
-        return new PumasFailure(FailureKind.Unknown, "connection_lost", "Pumas stopped before the 3D model was finished.");
+        return new PumasFailure(FailureKind.Unknown, "connection_lost", "Pumas stopped before it was finished.");
     }
 
     /// <summary>
-    /// Fetches a finished 3D model, checks it, then removes Pumas's copy so a
+    /// Fetches what was finished, checks it, then removes Pumas's copy so a
     /// long run doesn't fill its store. Fetching again is safe, so it is retried.
     /// </summary>
-    private async Task<PumasOutcome> FetchAsync(PumasEndpoint endpoint, ShapeArtifact artifact, CancellationToken cancellationToken)
+    private async Task<PumasOutcome> FetchAsync(
+        PumasEndpoint endpoint, Artifact artifact, Func<byte[], PumasOutcome> done, CancellationToken cancellationToken)
     {
         var address = new Uri(endpoint.BaseUri, $"v1/artifacts/{artifact.Id}");
         for (var attempt = 1; ; attempt++)
@@ -246,18 +264,18 @@ public sealed class PumasClient : IDisposable
                     .ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.NotFound)
                 {
-                    return new PumasFailure(FailureKind.Unknown, "artifact_not_found", "Pumas no longer has the finished 3D model.");
+                    return new PumasFailure(FailureKind.Unknown, "artifact_not_found", "Pumas no longer has what it finished.");
                 }
 
                 response.EnsureSuccessStatusCode();
-                var glb = await ReadBoundedAsync(response, artifact.Bytes, cancellationToken).ConfigureAwait(false);
-                if (!Convert.ToHexString(SHA256.HashData(glb)).Equals(artifact.Sha256, StringComparison.OrdinalIgnoreCase))
+                var file = await ReadBoundedAsync(response, artifact.Bytes, cancellationToken).ConfigureAwait(false);
+                if (!Convert.ToHexString(SHA256.HashData(file)).Equals(artifact.Sha256, StringComparison.OrdinalIgnoreCase))
                 {
-                    return new PumasFailure(FailureKind.Unknown, "invalid_result", "The 3D model arrived damaged.");
+                    return new PumasFailure(FailureKind.Unknown, "invalid_result", "What Pumas made arrived damaged.");
                 }
 
                 await ForgetAsync(address).ConfigureAwait(false);
-                return new ShapeResult(glb, artifact.Vertices, artifact.Faces, artifact.Seed);
+                return done(file);
             }
             catch (Exception error) when (error is HttpRequestException or IOException && attempt < FetchAttempts)
             {
@@ -265,7 +283,7 @@ public sealed class PumasClient : IDisposable
             }
             catch (Exception error) when (error is HttpRequestException or IOException or PumasException)
             {
-                return new PumasFailure(FailureKind.Unknown, "connection_lost", "The finished 3D model couldn't be fetched from Pumas.");
+                return new PumasFailure(FailureKind.Unknown, "connection_lost", "What Pumas finished couldn't be fetched.");
             }
         }
     }

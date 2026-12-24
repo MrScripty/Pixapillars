@@ -29,7 +29,7 @@ public sealed partial class ShotList : VBoxContainer
         _light.Pressed += () => desk.ChangeShot((shot, seen) => shot.WithOwnLight(seen, _light.ButtonPressed));
         _looks.Pressed += () => desk.ChangeShot((shot, seen) => shot.WithOwnLooks(seen, _looks.ButtonPressed));
         _color.Pressed += () => desk.ChangeShot((shot, seen) => shot.WithOwnGrade(seen, _color.ButtonPressed));
-        _view.Pressed += () => desk.ChangeShot((shot, seen) => shot with { View = seen.View });
+        _view.Pressed += () => desk.UseView();
         this.Gap(6).With(
             new HBoxContainer().Gap(4).With(Layouts.Text("Shots", 15, font: Fonts.Strong).Grow(), add),
             _empty,
@@ -70,7 +70,7 @@ public sealed partial class ShotList : VBoxContainer
             _light.SetPressedNoSignal(open.Light is not null);
             _looks.SetPressedNoSignal(open.Looks is not null);
             _color.SetPressedNoSignal(open.Grade is not null);
-            _view.Visible = open.View != _desk.Whole!.View;
+            _view.Visible = !_desk.IsThroughCamera;
         }
     }
 
@@ -95,7 +95,7 @@ public sealed partial class ShotList : VBoxContainer
                 _desk.KeepShot(names[0]);
                 return Task.FromResult<string?>(null);
             },
-            ("Name", $"Shot {_desk.Scene!.Shots.Count + 1}", "From above"));
+            ("Name", _desk.NextName, "From above"));
         _popovers.Open(anchor, Layouts.Pad(form, 8, 8, 8, 8), form.First, GroupMenu.Width);
     }
 }

@@ -34,6 +34,7 @@ public partial class SettingsSheet : Control
         var models = new VBoxContainer().Gap(18).With(
             Model("Images", "Turns a prompt into an image", ModelJob.Pictures),
             Model("3D models", "Turns an image into a 3D model", ModelJob.Shapes),
+            Model("Videos", "Turns the picture of a shot into a video", ModelJob.Videos),
             Model("Labels", "Answers questions about images", ModelJob.Labels),
             Model("Search", "Compares images with words and with each other", ModelJob.Search));
         var content = new VBoxContainer().Gap(30).With(

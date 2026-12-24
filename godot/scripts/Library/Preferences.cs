@@ -39,6 +39,8 @@ public sealed record Preferences
 
     public string? SearchModelId { get; init; }
 
+    public string? VideoModelId { get; init; }
+
     public Dictionary<string, GenerationSettings> SettingsByModel { get; init; } = [];
 
     public Dictionary<string, ShapeSettings> ShapeSettingsByModel { get; init; } = [];
@@ -69,6 +71,12 @@ public sealed record Preferences
     /// <summary>How many versions it makes of each.</summary>
     public int FinishVersions { get; init; } = 1;
 
+    /// <summary>How large the pictures on a board are, from 0 to 2.</summary>
+    public int BoardSize { get; init; } = 1;
+
+    /// <summary>Whether a scene shows its timeline below instead of the images.</summary>
+    public bool ShowsTimeline { get; init; }
+
     public double TileHeight { get; init; } = 260;
 
     /// <summary>Interface zoom chosen with Ctrl and + or -; null follows the screen.</summary>
@@ -81,6 +89,7 @@ public sealed record Preferences
         ModelJob.Pictures => ModelId,
         ModelJob.Shapes => ShapeModelId,
         ModelJob.Labels => LabelModelId,
+        ModelJob.Videos => VideoModelId,
         _ => SearchModelId,
     };
 
@@ -89,6 +98,7 @@ public sealed record Preferences
         ModelJob.Pictures => this with { ModelId = modelId },
         ModelJob.Shapes => this with { ShapeModelId = modelId },
         ModelJob.Labels => this with { LabelModelId = modelId },
+        ModelJob.Videos => this with { VideoModelId = modelId },
         _ => this with { SearchModelId = modelId },
     };
 }

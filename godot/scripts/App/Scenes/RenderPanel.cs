@@ -34,6 +34,11 @@ public sealed partial class RenderPanel : VBoxContainer
     private readonly Label _doing = Layouts.Paragraph(string.Empty, 13, Palette.Text);
     private readonly Label _problem = Layouts.Paragraph(string.Empty, 13, Palette.Danger);
     private readonly UiButton _results = new("Show the last images", "image");
+    private readonly VBoxContainer _video;
+    private readonly Segmented _videoRange = new("What to make a video of", ("All shots", null), ("Open shot", null)) { Selected = 0 };
+    private readonly Segmented _videoQuality = new("How carefully", ("Quick", "To see the timing"), ("Fine", "Smooth shadows and edges. Takes several times as long."), ("Images", "A folder with a PNG image of every frame, made as carefully")) { Selected = 0 };
+    private readonly UiButton _makeVideo = new("Make video", "film");
+    private readonly UiButton _playVideo = new("Play the last video", "play");
     private readonly UiButton _usd = new("Export scene as USD", "cube");
     private readonly UiButton _folder = new("Open renders folder", "folder");
 
@@ -45,10 +50,19 @@ public sealed partial class RenderPanel : VBoxContainer
             Labelled("What it should look like", _words),
             Labelled("How close it stays", new VBoxContainer().Gap(6).With(_closeness, _about)),
             Labelled("Versions of each", _versions));
+        _video = Sections.Section(
+            "Video of the shots",
+            Layouts.Paragraph("Plays the shots with everything that moves, their fades and their sounds, in the size above. Mist, grain and sharpness are only in single images.", 13),
+            _videoRange,
+            _videoQuality,
+            Sections.Rows(2, _makeVideo, _playVideo));
+        _makeVideo.Pressed += () => _ = work.FilmAsync(_videoRange.Selected == 1, _videoQuality.Selected == 0 ? FilmQuality.Quick : FilmQuality.Fine, _videoQuality.Selected == 2);
+        _playVideo.Pressed += () => OS.ShellOpen(work.Film!);
         this.Gap(22).With(
             Sections.Section("Size", _size, _pixels, _shots),
             Sections.Section(null, _finish, _finishing),
             Sections.Section(null, _doing, _problem, _results, _folder),
+            _video,
             Sections.Section("For other programs", Layouts.Paragraph("Writes objects, looks, lights and all cameras as USD, for Blender, Houdini or Katana. Blender 5.0 shows the main light four times too strong; divide its strength by 4 there.", 13), _usd));
         _usd.Pressed += () => UsdAsked?.Invoke();
 
@@ -91,6 +105,10 @@ public sealed partial class RenderPanel : VBoxContainer
         _size.Selected = Array.IndexOf(LongEdges, preferences.RenderEdge);
         _pixels.Text = $"{width} × {height} pixels";
         _shots.Visible = scene.Shots.Count > 0;
+        _video.Visible = scene.Shots.Count > 0;
+        _videoRange.Visible = _desk.OpenShot is not null;
+        _makeVideo.Disabled = _work.Doing is not null;
+        _playVideo.Visible = _work.Film is not null;
         _shots.SetPressedNoSignal(preferences.RendersAllShots);
         _finish.SetPressedNoSignal(preferences.FinishesRenders);
         _finishing.Visible = preferences.FinishesRenders;

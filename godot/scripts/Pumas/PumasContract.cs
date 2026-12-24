@@ -15,7 +15,7 @@ public static class PumasContract
     private const int AdvertisementSchemaVersion = 1;
     private const long DefaultMaxResponseBytes = 32L * 1024 * 1024;
     private const long HardMaxResponseBytes = 256L * 1024 * 1024;
-    private const long MaxShapeBytes = 512L * 1024 * 1024;
+    private const long MaxArtifactBytes = 512L * 1024 * 1024;
     private const int MaxVectorLength = 8192;
     public const string TextOnly = "Reads text only, not images";
     private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
@@ -104,20 +104,23 @@ public static class PumasContract
         AddIfPresent(options, "sampling_method", request.Sampler);
         AddIfPresent(options, "scheduler", request.Scheduler);
 
-        var text = new JsonObject { ["kind"] = "text", ["text"] = request.Prompt };
-        var input = text;
-        if (request.Model.PromptFormat == PromptFormat.Prompt)
-        {
-            var parts = new JsonArray(text);
-            if (request.Reference is { } reference)
-            {
-                parts.Add(Picture(reference));
-            }
-
-            input = new JsonObject { ["kind"] = "prompt", ["parts"] = parts };
-        }
-
+        var input = request.Model.PromptFormat == PromptFormat.Prompt ? Prompt(request.Prompt, request.Reference) : Words(request.Prompt);
         return Encode(request.RequestId, request.Model, "image_generation", input, "png_base64", options);
+    }
+
+    public static byte[] EncodeRequest(VideoRequest request)
+    {
+        var options = new JsonObject
+        {
+            ["kind"] = "video_generation",
+            ["width"] = request.Width,
+            ["height"] = request.Height,
+            ["frames"] = request.Frames,
+            ["fps"] = request.Fps,
+            ["seed"] = request.Seed,
+        };
+        var input = request.Start is null ? Words(request.Prompt) : Prompt(request.Prompt, request.Start);
+        return Encode(request.RequestId, request.Model, "video_generation", input, "video_artifact", options, stream: true);
     }
 
     public static byte[] EncodeRequest(ShapeRequest request)
@@ -238,12 +241,19 @@ public static class PumasContract
     /// Reads one event of a streamed job: progress, or an outcome that ends it.
     /// Both are null for events that carry neither.
     /// </summary>
-    public static (JobProgress? Progress, PumasOutcome? Outcome) ParseShapeEvent(ReadOnlySpan<byte> json, string requestId)
+    public static (JobProgress? Progress, PumasOutcome? Outcome) ParseShapeEvent(ReadOnlySpan<byte> json, string requestId) =>
+        ParseEvent(json, requestId, ParseShape);
+
+    public static (JobProgress? Progress, PumasOutcome? Outcome) ParseVideoEvent(ReadOnlySpan<byte> json, string requestId) =>
+        ParseEvent(json, requestId, ParseVideo);
+
+    private static (JobProgress? Progress, PumasOutcome? Outcome) ParseEvent(
+        ReadOnlySpan<byte> json, string requestId, Func<JsonObject, string, PumasOutcome> parseResult)
     {
         JsonObject root;
         try
         {
-            root = ParseObject(json, "the 3D model's progress");
+            root = ParseObject(json, "the progress");
         }
         catch (PumasException error)
         {
@@ -259,7 +269,7 @@ public static class PumasContract
             case "failed":
                 return (null, ParseFailure(json, 200, null));
             case "completed":
-                return (null, ParseShape(root, requestId));
+                return (null, parseResult(root, requestId));
             default:
                 return (null, null);
         }
@@ -404,6 +414,24 @@ public static class PumasContract
                         Limits(capability));
                     break;
 
+                case "video_generation" when formats.Count == 0 || formats.Overlaps(["text", "prompt"]):
+                    yield return new VideoModel(
+                        alias,
+                        profile,
+                        modelId,
+                        provider,
+                        name,
+                        available,
+                        problem,
+                        Bound(capability, "width") ?? new NumericOption(256, 1280, 32, 768),
+                        Bound(capability, "height") ?? new NumericOption(256, 1280, 32, 512),
+                        Bound(capability, "frames") ?? new NumericOption(1, 121, 8, 97) { Offset = 1 },
+                        Bound(capability, "fps"),
+                        Bound(capability, "seed"),
+                        Bound(capability, "input_characters") is { } words ? (int)Math.Min(words.Maximum, int.MaxValue) : null,
+                        seesPictures && formats.Contains("prompt") ? Limits(capability) : null);
+                    break;
+
                 case "decision":
                     yield return new ReadingModel(
                         alias,
@@ -447,7 +475,7 @@ public static class PumasContract
                 && Number(bound, "maximum") is { } maximum
                 && minimum <= maximum)
             {
-                return new NumericOption(minimum, maximum, Number(bound, "multiple_of"), Number(bound, "default"));
+                return new NumericOption(minimum, maximum, Number(bound, "multiple_of"), Number(bound, "default")) { Offset = Number(bound, "offset") ?? 0 };
             }
         }
 
@@ -483,6 +511,19 @@ public static class PumasContract
 
     private static uint? Seed(JsonObject result) =>
         Number(result, "seed") is >= 0 and <= uint.MaxValue and var seed ? (uint)seed : null;
+
+    private static JsonObject Words(string text) => new() { ["kind"] = "text", ["text"] = text };
+
+    private static JsonObject Prompt(string text, ReadOnlyMemory<byte>? picture)
+    {
+        var parts = new JsonArray(Words(text));
+        if (picture is { } png)
+        {
+            parts.Add(Picture(png));
+        }
+
+        return new JsonObject { ["kind"] = "prompt", ["parts"] = parts };
+    }
 
     private static JsonObject Picture(ReadOnlyMemory<byte> png) => new()
     {
@@ -569,12 +610,31 @@ public static class PumasContract
         return Text(artifact, "id") is { Length: > 0 and <= 128 } id && id.All(char.IsAsciiLetterOrDigit)
             && Text(artifact, "media_type") == "model/gltf-binary"
             && Text(artifact, "sha256") is { Length: 64 } sha256
-            && Number(artifact, "bytes") is > 0 and <= MaxShapeBytes and var bytes
+            && Number(artifact, "bytes") is > 0 and <= MaxArtifactBytes and var bytes
             && Number(result, "vertices") is > 0 and <= int.MaxValue and var vertices
             && Number(result, "faces") is > 0 and <= int.MaxValue and var faces
             && Seed(result!) is { } seed
                 ? new ShapeArtifact(id, (long)bytes, sha256, (int)vertices, (int)faces, seed)
                 : InvalidResult("Pumas described a 3D model in a way that can't be read.");
+    }
+
+    private static PumasOutcome ParseVideo(JsonObject root, string requestId)
+    {
+        var result = root["result"] as JsonObject;
+        var artifact = result?["artifact"] as JsonObject;
+        if (Text(root, "request_id") != requestId || Text(result, "kind") != "video")
+        {
+            return InvalidResult("Pumas finished without a video.");
+        }
+
+        var extension = Text(artifact, "media_type") switch { "video/mp4" => ".mp4", "video/webm" => ".webm", _ => null };
+        return extension is not null
+            && Text(artifact, "id") is { Length: > 0 and <= 128 } id && id.All(char.IsAsciiLetterOrDigit)
+            && Text(artifact, "sha256") is { Length: 64 } sha256
+            && Number(artifact, "bytes") is > 0 and <= MaxArtifactBytes and var bytes
+            && Seed(result!) is { } seed
+                ? new VideoArtifact(id, (long)bytes, sha256, extension, seed)
+                : InvalidResult("Pumas described a video in a way that can't be read.");
     }
 
     private static PumasFailure InvalidResult(string message) =>

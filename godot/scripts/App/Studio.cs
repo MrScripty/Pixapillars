@@ -64,6 +64,7 @@ public sealed class Studio : IRunSink, IDisposable
         Grader = new Grader(CrispenClient.Find(), _closing.Token);
         (Renders, Exports) = (paths.Renders, paths.Exports);
         Surrounds = new Surrounds(paths.Surrounds);
+        ShotFiles = new ShotFiles(paths);
         Imports = new Imports(this);
         _preferencesStore = new PreferencesStore(paths.Preferences);
         (Preferences, PreferencesWereSetAside) = _preferencesStore.Load();
@@ -111,6 +112,9 @@ public sealed class Studio : IRunSink, IDisposable
 
     /// <summary>The panoramas that scenes can be lit with.</summary>
     public Surrounds Surrounds { get; }
+
+    /// <summary>The pictures, videos and sounds of shots.</summary>
+    public ShotFiles ShotFiles { get; }
 
     /// <summary>Brings in 3D models from elsewhere.</summary>
     public Imports Imports { get; }
@@ -175,7 +179,7 @@ public sealed class Studio : IRunSink, IDisposable
         {
             if (IsFinishing)
             {
-                return "Wait until the rendered images are finished";
+                return "Wait until the work on the scene is done";
             }
 
             var makesShapes = Preferences.Making == MakeMode.Shapes;
@@ -218,11 +222,14 @@ public sealed class Studio : IRunSink, IDisposable
     /// <summary>What the next run is told: the prompt, or how to change the images.</summary>
     private string RunPrompt => (Preferences.Making == MakeMode.Pictures && UsesShown ? Preferences.ChangePrompt : Preferences.Prompt).Trim();
 
-    /// <summary>Whether an image model is finishing rendered pictures of a scene.</summary>
+    /// <summary>Whether models work on something of a scene, such as finishing its rendered pictures.</summary>
     public bool IsFinishing { get; private set; }
 
+    /// <summary>Why work that isn't a run can't start now, or null when it can.</summary>
+    public string? CannotWork => IsFinishing ? "Wait until the work on the scene is done" : Run is not null ? "Wait until the current run ends, or stop it" : null;
+
     /// <summary>Why no 3D model can be made of a chosen image now, or null when one can.</summary>
-    public string? CannotMakeShape => IsFinishing ? "Wait until the rendered images are finished" : Run is not null ? "Wait until the current run ends, or stop it"
+    public string? CannotMakeShape => CannotWork is { } busy ? busy
         : Models.LoadingFor == ModelJob.Shapes ? Models.Loading
         : Models.Missing(ModelJob.Shapes);
 
@@ -484,14 +491,7 @@ public sealed class Studio : IRunSink, IDisposable
     public async Task<string?> FinishAsync(
         IReadOnlyList<string> renders, Scenes.Finish finish, int versions, Action<int, string> starting, Action<string, string> made, CancellationToken cancellationToken)
     {
-        if (Run is not null || IsFinishing)
-        {
-            return "Wait until the current run ends, then finish the images";
-        }
-
-        IsFinishing = true;
-        Announce();
-        try
+        return await WorkAsync(async () =>
         {
             var model = await Models.EnsureAsync<ImageModel>(ModelJob.Pictures, cancellationToken);
             if (model.Reference is not { } limits)
@@ -530,6 +530,27 @@ public sealed class Studio : IRunSink, IDisposable
             }
 
             return null;
+        });
+    }
+
+    /// <summary>
+    /// Does work with models that isn't a run. There is one such work or one
+    /// run at a time, since they share the graphics card.
+    /// </summary>
+    /// <param name="work">Returns what went wrong, or null.</param>
+    /// <returns>The same, also for what the work threw. A cancelled work has no problem.</returns>
+    public async Task<string?> WorkAsync(Func<Task<string?>> work)
+    {
+        if (CannotWork is { } busy)
+        {
+            return busy;
+        }
+
+        IsFinishing = true;
+        Announce();
+        try
+        {
+            return await work();
         }
         catch (PumasException error)
         {
@@ -537,7 +558,7 @@ public sealed class Studio : IRunSink, IDisposable
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return $"The finished image couldn't be saved. {error.Message.TrimEnd('.')}";
+            return $"The result couldn't be saved. {error.Message.TrimEnd('.')}";
         }
         catch (OperationCanceledException)
         {
@@ -548,6 +569,75 @@ public sealed class Studio : IRunSink, IDisposable
             IsFinishing = false;
             Announce();
         }
+    }
+
+    /// <summary>Saves a changed version of an image beside it, and in the same groups of a set.</summary>
+    public async Task<GalleryImage> AddVersionAsync(
+        GalleryImage source, PictureResult result, string model, GenerationSettings settings, string words, TimeSpan duration, IPictureSet? set)
+    {
+        var image = await AddPictureAsync(source.Wall, result, model, settings, new PictureChange(source.Id, words), duration, CancellationToken.None);
+        if (set is not null)
+        {
+            await Book.JoinAsync(set, source.Id, image);
+        }
+
+        AnnounceWall();
+        return image;
+    }
+
+    /// <summary>Saves the 3D model of an image, which replaces the one it has.</summary>
+    public async Task AddShapeAsync(
+        GalleryImage image, ShapeResult result, ShapeModel model, ShapeSettings settings, TimeSpan duration, CancellationToken cancellationToken)
+    {
+        var wall = image.Wall;
+        var glb = settings.Textured ? result.Glb : await Task.Run(() => WithoutTextures(result.Glb), cancellationToken);
+        var shape = new GalleryShape(
+            $"{image.Number:D5}-{result.Seed}-{Guid.NewGuid().ToString("N")[..6]}.glb",
+            result.Vertices,
+            result.Faces,
+            glb.Length,
+            result.Seed,
+            model.DisplayName,
+            settings,
+            Math.Round(duration.TotalSeconds, 2),
+            DateTimeOffset.Now);
+        await Store.AddShapeAsync(wall, image.Id, shape, glb, cancellationToken);
+        _estimator.Record(model.ModelId, settings, duration.TotalSeconds);
+        var replaced = wall.Find(image.Id)?.Shape;
+        wall.Change(image.Id, latest => latest with { Shape = shape });
+        if (replaced is not null)
+        {
+            await TrashLeftoverAsync(Store.ShapePath(wall, replaced));
+            Thumbnails.Forget(wall, replaced);
+        }
+
+        AnnounceWall();
+    }
+
+    private async Task<GalleryImage> AddPictureAsync(
+        Wall wall, PictureResult result, string model, GenerationSettings settings, PictureChange? change, TimeSpan duration, CancellationToken cancellationToken)
+    {
+        var number = wall.NextNumber;
+        var image = new GalleryImage(
+            Guid.NewGuid().ToString("N"),
+            number,
+            $"{number:D5}-{result.Seed}.png",
+            result.Width,
+            result.Height,
+            result.Seed,
+            model,
+            settings,
+            Math.Round(duration.TotalSeconds, 2),
+            DateTimeOffset.Now)
+        {
+            Change = change,
+        };
+        await Store.AddAsync(wall, image, result.Png, cancellationToken);
+        await Thumbnails.PrepareAsync(wall, image, result.Png);
+        wall.Add(image);
+        image = wall.Find(image.Id)!;
+        Sorting.Added(image);
+        return image;
     }
 
     private static string FreeVersion(string render)
@@ -677,33 +767,15 @@ public sealed class Studio : IRunSink, IDisposable
         // A changed version stays with the image it was made from, even if that one was removed in the meantime.
         var wall = Run!.Source?.Wall ?? (Wall)Run.Set;
         var plan = Run.Plan.Pictures!;
-        var number = wall.NextNumber;
-        var image = new GalleryImage(
-            Guid.NewGuid().ToString("N"),
-            number,
-            $"{number:D5}-{result.Seed}.png",
-            result.Width,
-            result.Height,
-            result.Seed,
-            plan.Model.DisplayName,
-            settings,
-            Math.Round(duration.TotalSeconds, 2),
-            DateTimeOffset.Now)
-        {
-            Change = source is null ? null : new PictureChange(source, plan.Prompt),
-        };
-        await Store.AddAsync(wall, image, result.Png, cancellationToken);
-        await Thumbnails.PrepareAsync(wall, image, result.Png);
+        var change = source is null ? null : new PictureChange(source, plan.Prompt);
+        var image = await AddPictureAsync(wall, result, plan.Model.DisplayName, settings, change, duration, cancellationToken);
         _estimator.Record(EstimateKey(plan, source), settings, duration.TotalSeconds);
-        wall.Add(image);
-        image = wall.Find(image.Id)!;
         if (source is not null)
         {
             await Book.JoinAsync(Run!.Set, source, image);
         }
 
         Run = Run! with { Made = Run.Made + (Run.Plan.Shapes is null ? 1 : 0), Source = null };
-        Sorting.Added(image);
         AnnounceWall();
         return image.Id;
     }
@@ -746,28 +818,7 @@ public sealed class Studio : IRunSink, IDisposable
             return;
         }
 
-        var wall = image.Wall;
-        var glb = plan.Settings.Textured ? result.Glb : await Task.Run(() => WithoutTextures(result.Glb), cancellationToken);
-        var shape = new GalleryShape(
-            $"{image.Number:D5}-{result.Seed}-{Guid.NewGuid().ToString("N")[..6]}.glb",
-            result.Vertices,
-            result.Faces,
-            glb.Length,
-            result.Seed,
-            plan.Model.DisplayName,
-            plan.Settings,
-            Math.Round(duration.TotalSeconds, 2),
-            DateTimeOffset.Now);
-        await Store.AddShapeAsync(wall, image.Id, shape, glb, cancellationToken);
-        _estimator.Record(plan.Model.ModelId, plan.Settings, duration.TotalSeconds);
-        var replaced = wall.Find(image.Id)?.Shape;
-        wall.Change(image.Id, latest => latest with { Shape = shape });
-        if (replaced is not null)
-        {
-            await TrashLeftoverAsync(Store.ShapePath(wall, replaced));
-            Thumbnails.Forget(wall, replaced);
-        }
-
+        await AddShapeAsync(image, result, plan.Model, plan.Settings, duration, cancellationToken);
         Run = Run! with { Made = Run.Made + 1, Source = null, Shape = null };
         AnnounceWall();
     }

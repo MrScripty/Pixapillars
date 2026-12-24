@@ -7,7 +7,7 @@
 | `Reading/` | Questions, vectors and the loop that shows images to models | `Pumas/` |
 | `Library/` | Walls, projects, GLB files and preferences on disk, checking 3D models from elsewhere, copies for other programs, the wall layout | `Generation/`, `Reading/`, `Scenes/` |
 | `Grading/` | Color corrections and the connection to Crispen | nothing here |
-| `Scenes/` | What a scene is, its shots, lights and rules, how looks combine, undo, presets, cutting out images, writing USD | `Grading/` |
+| `Scenes/` | What a scene is, its shots, lights and rules, time and keys, how looks combine, undo, presets, cutting out and blending images, writing USD, PDF and the arguments for videos | `Grading/` |
 | `Crawl/` | How the caterpillar walks, rides images and falls | `Library/` (the wall layout) |
 | `Ui/` | Design tokens and reusable controls | Godot |
 | `App/` | The app's state (`Studio`) and its views, those of a scene in `App/Scenes/` | everything |
@@ -89,7 +89,22 @@ engine, so a Godot type there breaks the build.
   many. Godot has no area light with shadows for what a panel needs, so it is a spot that moves over the panel while averaging.
 - A `Shot` holds its view and, only if it has its own, light, looks and grade. `Scene.In` gives the scene as a shot has it. While
   one is open, `SceneDesk` sends each change to the shot or the scene, whichever owns that part.
-- `RenderWork` owns rendering and finishing. A finished version is one request for a changed image, through `PictureMaker`
+- Time is counted in whole frames. A shot has a length and no start; `Timeline` works out where each one is, so moving one can't
+  leave a gap. Keys count from the start of their shot. `ShotKeys` and `Motion` say where everything is at a frame.
+- `SceneDesk.Changed` means that anything may be different. `Moved` only means another moment, and only what shows the moment listens
+  to it. Playing sends just that, because refreshing every panel for each frame would be too slow.
+- `ScenePlayer` owns playing. `MomentLayer` draws clips, sketches and fades over the scene, on the canvas as in a video.
+  `FrameComposer` makes whole pictures with it, for the board and for videos, and `Film` tells FFmpeg what to do with the frames
+  and sounds.
+- `ShotPictures` makes the pictures of the board one by one while nothing else is drawn. They are a cache and can be made again.
+- FFmpeg is a program of its own, started by `Ffmpeg`. A video or a folder of images gets its name only when it is complete.
+- `SceneWork` owns what a model does for a scene: 3D models, changed images and videos, one at a time and never beside a run. It
+  puts the result into the scene as one undo step, and only if the object or shot is still there.
+- No image model of Pumas takes a mask. For a painted area `Retouch` blends the result into the original with a soft edge, so
+  every pixel outside it stays exactly the same.
+- `VideoPlan` chooses the size and number of frames of an AI video. The limits a video model gives can be far more than a
+  graphics card can hold, so they alone are no guide.
+- `RenderWork` owns rendering, finishing and videos. A finished version is one request for a changed image, through `PictureMaker`
   like those of a run, and never at the same time as one. The API has no strength, so `Finish.Prompt` says in words how close
   it has to stay.
 - `UsdWriter` writes text USD in meters with Y up, and its lights by the specification. Blender 5.0 reads a distant light four

@@ -38,9 +38,9 @@ public sealed class ModelLoader(PumasClient client)
 
                     break;
                 case "diffusion":
-                    if (await PictureModelAsync(endpoint, model, cancellationToken).ConfigureAwait(false) is { } pictures)
+                    if (await DiffusionModelAsync(endpoint, model, cancellationToken).ConfigureAwait(false) is { } known)
                     {
-                        found.Add(pictures);
+                        found.Add(known);
                     }
 
                     break;
@@ -132,7 +132,7 @@ public sealed class ModelLoader(PumasClient client)
         return ToInstalled(job, model, LlamaProvider) with { Unsuitable = sees ? null : PumasContract.TextOnly };
     }
 
-    private async Task<InstalledModel?> PictureModelAsync(PumasEndpoint endpoint, CatalogModel model, CancellationToken cancellationToken)
+    private async Task<InstalledModel?> DiffusionModelAsync(PumasEndpoint endpoint, CatalogModel model, CancellationToken cancellationToken)
     {
         var setUp = await SetUpAsync(endpoint, model.Id, cancellationToken).ConfigureAwait(false);
         if (Flux3File(model) is not null)
@@ -143,7 +143,14 @@ public sealed class ModelLoader(PumasClient client)
 
         if (setUp is { } known)
         {
-            return MakesImages(known.Recipe) ? ToInstalled(ModelJob.Pictures, model, SdProvider) : null;
+            return ToInstalled(MakesImages(known.Recipe) ? ModelJob.Pictures : ModelJob.Videos, model, SdProvider);
+        }
+
+        if (model.Makes("video"))
+        {
+            return model.Takes("text") && await CanRunAsync(endpoint, model.Id, TorchProvider, cancellationToken).ConfigureAwait(false)
+                ? ToInstalled(ModelJob.Videos, model, TorchProvider)
+                : null;
         }
 
         return model.Makes("image") && model.Takes("text") && !model.Takes("image")

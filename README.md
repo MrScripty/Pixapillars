@@ -2,7 +2,7 @@
 
 Write one prompt and get an endless wall of images or 3D models, until you stop it. Then sort them,
 collect the good ones into groups for your projects, turn whole groups into 3D models, and arrange them in scenes where you
-set materials, light and colors.
+set materials, light and colors, and plan a film with a shot board and a timeline.
 
 ![Pixapillars making images with FLUX.3](docs/pixapillars.png)
 
@@ -24,6 +24,7 @@ You need:
 - The .NET SDK 8.0 or later.
 - Godot 4.6.2 with .NET support, unpacked under `redistributable/` or named in `GODOT`.
 - A graphics card with Vulkan.
+- For videos and sounds, FFmpeg.
 - For color grading, [Crispen](https://github.com/MrScripty/Crispen): `cargo build --release -p crispen-rpc` in its folder.
   Pixapillars finds it in `../../creative-media/Crispen`, on the `PATH`, or where `PIXAPILLARS_CRISPEN` says. Everything
   else works without it.
@@ -38,6 +39,7 @@ The other features each need one more model in Pumas:
 | Feature | Model | Runtime |
 | --- | --- | --- |
 | 3D models | TRELLIS.2 or another image-to-3D model | trellis.cpp |
+| AI videos of shots | A video model that starts from an image, such as LTX-2.3 | stable-diffusion.cpp or PyTorch |
 | Labels | A decision model that sees images, such as d1 2B | llama.cpp |
 | Search | An embedding model that sees images, such as EmbeddingGemma 2 | llama.cpp |
 
@@ -120,6 +122,11 @@ The images of the project's groups, or those on the wall, are at the bottom: cli
   brings it back. Ctrl does the opposite meanwhile, **X** switches, **[** and **]** change the size, and scrolling zooms to the
   pointer. **Only similar colors** paints just what looks like the place you begin on, such as background between leaves. Cut out
   can still be changed afterwards; the strokes stay on top of it. **/** again returns to the scene.
+- **Change with AI**, for an image shown alone, takes a description of the change, such as "Make the pot blue". With **Painted
+  area** only what you paint over changes. Every change is a new version; **Versions** switches between them, and the original
+  stays. The model always makes the whole image anew, and Pixapillars puts only the painted area of it into the original.
+- **Make 3D model** turns an image into a 3D model where it stands, about as large and turned the same way, with its look and
+  its keys. Only what isn't cut out is used, so a clean cutout makes a better model. Undo brings the image back.
 - **Look** has the material: paint, gloss, metal, varnish and glow, with ready-made ones such as gold and clay. Set it for
   everything, for a group, for one object or by a rule. The closest setting wins, and what isn't set comes from the wider
   one, so a change to a group reaches all its objects but leaves alone what you set for one of them. **Save** keeps a look for all
@@ -144,10 +151,30 @@ lights, cameras and movements are left out. They are kept on a wall of their own
 **+** beside **Shots** saves the view under a name. While a shot is open, **Own light**, **Own looks** and **Own color** let it
 differ from the scene in just that; everything else stays shared. Click the open shot again to go back to the scene.
 
+**Board**, at the top, shows the shots as a story in pictures. Drag them into another order, or use Alt with the arrow keys. **Add
+shot** adds a view of the scene, paper to draw on, or an image or video; files can also be dropped on the board. The **Shot** panel has
+the length, what happens, what is said, and how the shot begins and ends: a cut, a dissolve or black. **D** draws on the open
+shot. **Export board** makes a PDF or PNG pages with the pictures and texts.
+
+**Make AI video**, in the Shot panel, has a video model bring the first picture of the shot to life, by what you wrote under What
+happens. It makes up to ten seconds. The clip then takes the place of the scene in that shot, and **Shows** switches back.
+
+#### Timeline
+
+**Timeline**, below the scene, plays the shots one after another with their sounds. Drag the end of a shot to change its length,
+and split one at the playhead. Sounds can be moved, trimmed, faded and made louder or quieter.
+
+Objects, lamps and the camera move by keys, which belong to the open shot. Go to a frame, place what is selected and press **I**.
+With nothing selected, that sets a key for the camera. Or press the record button, and everything you move gets a key by itself. A
+key can go on smoothly, evenly or hold until the next one. Drag keys to retime them.
+
 #### Render
 
 **Render image** saves a PNG up to 3840 pixels wide in `gallery/renders/`, one folder per project. It never replaces an
 earlier one. The **Render** panel can do all shots in one go.
+
+**Make video** there saves all shots, or the open one, as an MP4 with their sounds, or as numbered images. **Fine** has
+softer shadows and less flicker, but can take several seconds for each frame in which something moves. Mist, grain, detail and sharpness of a grade show in single images only.
 
 **Finish with an image model** gives the render to a model that takes images, such as FLUX.3, and has it painted over. Say what
 it should look like, how close it has to stay to the render, and how many versions you want. The render is kept, and you can
@@ -208,8 +235,16 @@ In a scene:
 | /, + and - | Show only what is selected, zoom |
 | Alt+drag | Turn the camera without a middle button |
 | Arrow keys | Move, turn or size what is selected, or turn the camera |
+| Space | Play or stop |
+| Page Up, Page Down | Open the shot before or after |
+| Ctrl+B | Board or scene |
+| T | Timeline or images |
+| I | Set a key for what is selected, or for the camera |
+| D | Draw on the open shot |
+| [ and ] | Size of the brush |
 | C | Hold to compare with no looks and grades |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
+| In the timeline: arrow keys, Home, End, Delete | Frame by frame, from key to key, to the ends, delete what is picked |
 | Escape | Take back what is under way, clear the selection, then leave the scene |
 
 ## Where images are kept

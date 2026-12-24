@@ -71,12 +71,24 @@ public sealed class SceneDraft(Scene scene, Func<DateTimeOffset>? clock = null)
     /// <summary>Goes into a shot and looks from there, or leaves it. Undo doesn't take that back either.</summary>
     public bool Enter(Shot? shot)
     {
-        if (shot?.Id == Scene.OpenShot && (shot is null || shot.View == Scene.View))
+        if (shot?.Id == Scene.OpenShot && (shot is null || shot.ViewAt(Scene.Playhead) == Scene.View))
         {
             return false;
         }
 
-        Scene = Scene with { OpenShot = shot?.Id, View = shot?.View ?? Scene.View };
+        Scene = Scene with { OpenShot = shot?.Id, View = shot?.ViewAt(0) ?? Scene.View, Playhead = 0 };
+        return true;
+    }
+
+    /// <summary>Goes to a frame of the open shot. The camera moves with it, unless the user looks from elsewhere.</summary>
+    public bool Seek(int frame)
+    {
+        if (Scene is not { OpenShot: { } id } || Scene.FindShot(id) is not { } shot || (frame = Math.Clamp(frame, 0, shot.Length - 1)) == Scene.Playhead)
+        {
+            return false;
+        }
+
+        Scene = Scene with { Playhead = frame, View = shot.ViewAt(Scene.Playhead) == Scene.View ? shot.ViewAt(frame) : Scene.View };
         return true;
     }
 
@@ -94,7 +106,7 @@ public sealed class SceneDraft(Scene scene, Func<DateTimeOffset>? clock = null)
         if (_held is { } held)
         {
             _held = null;
-            if (Scene with { View = held.View, OpenShot = held.OpenShot } != held)
+            if (Scene with { View = held.View, OpenShot = held.OpenShot, Playhead = held.Playhead } != held)
             {
                 Remember(held);
                 _after.Clear();
@@ -155,6 +167,9 @@ public sealed class SceneDraft(Scene scene, Func<DateTimeOffset>? clock = null)
     private void Return(Scene scene)
     {
         _kind = null;
-        Scene = scene with { View = Scene.View, OpenShot = Scene.OpenShot is { } open && scene.FindShot(open) is not null ? open : null };
+        var open = Scene.OpenShot is { } id ? scene.FindShot(id) : null;
+        var isInShot = Scene.OpenShot is { } now && Scene.FindShot(now)?.ViewAt(Scene.Playhead) == Scene.View;
+        var playhead = open is null ? 0 : Math.Min(Scene.Playhead, open.Length - 1);
+        Scene = scene with { View = open is not null && isInShot ? open.ViewAt(playhead) : Scene.View, OpenShot = open?.Id, Playhead = playhead };
     }
 }

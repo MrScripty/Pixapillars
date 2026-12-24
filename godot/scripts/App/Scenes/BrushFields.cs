@@ -33,7 +33,7 @@ public sealed partial class BrushFields : VBoxContainer
     {
         _begin.Visible = !_desk.CanBrush;
         _controls.Visible = _desk.CanBrush;
-        _way.Selected = !_desk.IsBrushing ? -1 : _desk.Brush.Keeps ? 1 : 0;
+        _way.Selected = !_desk.IsBrushing || _desk.IsMarking ? -1 : _desk.Brush.Keeps ? 1 : 0;
         _size.Value = _desk.Brush.Size;
         _matches.SetPressedNoSignal(_desk.Brush.MatchesColor);
         _shows.SetPressedNoSignal(_desk.Brush.ShowsCut);

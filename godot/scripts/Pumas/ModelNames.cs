@@ -10,6 +10,7 @@ public static partial class ModelNames
     {
         ["flux"] = "FLUX", ["sd"] = "SD", ["sdxl"] = "SDXL", ["xl"] = "XL", ["gguf"] = "GGUF", ["hd"] = "HD",
         ["embeddinggemma"] = "EmbeddingGemma", ["trellis2"] = "TRELLIS.2", ["trellis.2"] = "TRELLIS.2", ["trellis"] = "TRELLIS", ["d1"] = "d1", ["2b"] = "2B", ["4b"] = "4B", ["vl"] = "VL",
+        ["ltx"] = "LTX", ["5b"] = "5B", ["14b"] = "14B", ["ti2v"] = "TI2V", ["i2v"] = "I2V", ["t2v"] = "T2V",
     };
 
     /// <summary>Whether the app is built around this model, so it is offered first.</summary>

@@ -17,6 +17,15 @@ public sealed record AppPaths(string Root)
     /// <summary>Panoramas that light scenes.</summary>
     public string Surrounds => Path.Combine(Gallery, "surrounds");
 
+    /// <summary>Still pictures of shots.</summary>
+    public string Boards => Path.Combine(Gallery, "boards");
+
+    /// <summary>Videos of shots, each in a folder with its pictures.</summary>
+    public string Clips => Path.Combine(Gallery, "clips");
+
+    /// <summary>Sounds that play with shots.</summary>
+    public string Sounds => Path.Combine(Gallery, "sounds");
+
     public string Preferences => Path.Combine(Root, "preferences.json");
 
     public static AppPaths Create()

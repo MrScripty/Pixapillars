@@ -27,6 +27,15 @@ public sealed record BrushSettings(float Size = 24, bool Keeps = false, bool Mat
     public BrushSettings Sized(float size) => this with { Size = Math.Clamp(size, Smallest, Largest) };
 }
 
+/// <summary>The pen that draws on the picture of a shot.</summary>
+/// <param name="Color">Six hexadecimal digits.</param>
+/// <param name="Size">Its width, as a part of the height of the frame.</param>
+/// <param name="Erases">Whether it takes strokes away instead.</param>
+public sealed record PenSettings(string Color = "e8402a", float Size = 0.008f, bool Erases = false)
+{
+    public PenSettings Sized(float size) => this with { Size = Math.Clamp(size, 0.002f, 0.1f) };
+}
+
 /// <summary>How much a look or a grade is meant for.</summary>
 public enum Reach
 {
@@ -53,10 +62,17 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     private Viewpoint? _near;
     private bool _isStale;
     private bool _brushes;
+    private bool _marks;
+    private bool _draws;
     private string? _rule;
+    private Timeline? _timeline;
+    private Scene? _timed;
 
     /// <summary>The scene, or how it is worked on, changed.</summary>
     public event Action? Changed;
+
+    /// <summary>The scene plays and is at another frame. Only what shows the moment has to follow.</summary>
+    public event Action? Moved;
 
     public Project? Project { get; private set; }
 
@@ -83,6 +99,45 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     /// <summary>The shot that is being worked on, or null.</summary>
     public Shot? OpenShot => _draft?.Scene is { OpenShot: { } id } scene ? scene.FindShot(id) : null;
 
+    /// <summary>The shots one after another.</summary>
+    public Timeline Timeline
+    {
+        get
+        {
+            var scene = _draft!.Scene;
+            if (_timeline is null || !ReferenceEquals(_timed?.Shots, scene.Shots) || !ReferenceEquals(_timed.Sounds, scene.Sounds) || _timed.FrameRate != scene.FrameRate)
+            {
+                (_timed, _timeline) = (scene, new Timeline(scene));
+            }
+
+            return _timeline;
+        }
+    }
+
+    /// <summary>The frame of the open shot that is seen.</summary>
+    public int Playhead => _draft?.Scene.Playhead ?? 0;
+
+    /// <summary>The same frame, counted from the start of the first shot.</summary>
+    public int Moment => OpenShot is { Id: var id } ? Timeline.Find(id)!.Start + Playhead : 0;
+
+    /// <summary>Whether placing objects and the camera in a shot sets keys, so that they start to move.</summary>
+    public bool Records { get; private set; }
+
+    /// <summary>The keys that are picked in the open shot.</summary>
+    public IReadOnlySet<KeyName> PickedKeys { get; private set; } = new HashSet<KeyName>();
+
+    /// <summary>Whether the shots are playing.</summary>
+    public bool IsPlaying { get; private set; }
+
+    /// <summary>The pen that draws on the picture of a shot.</summary>
+    public PenSettings Pen { get; private set; } = new();
+
+    /// <summary>Whether a drag draws on the open shot.</summary>
+    public bool IsDrawing => _draws && OpenShot is not null && OpenShot?.HidesSketch == false;
+
+    /// <summary>Whether the open shot is seen as its camera sees it.</summary>
+    public bool IsThroughCamera => OpenShot is not { } shot || shot.ViewAt(Playhead) == Whole!.View;
+
     /// <summary>The rule whose look is being worked on: the picked one, or else the first.</summary>
     public LookRule? Rule => Scene?.Rules is { Count: > 0 } rules ? rules.FirstOrDefault(rule => rule.Id == _rule) ?? rules[0] : null;
 
@@ -103,6 +158,18 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
 
     public BrushSettings Brush { get; private set; } = new();
 
+    /// <summary>Whether only a painted area of the image is to be changed.</summary>
+    public bool UsesArea { get; private set; }
+
+    /// <summary>Whether a drag paints that area instead of the mask.</summary>
+    public bool IsMarking => UsesArea && _marks && IsBrushing;
+
+    /// <summary>Whether that area is shown. After a change it isn't, so that the result can be seen, until it is painted again.</summary>
+    public bool ShowsArea { get; private set; }
+
+    /// <summary>The strokes of that area. It is only kept while the image is shown alone.</summary>
+    public IReadOnlyList<BrushStroke> Area { get; private set; } = [];
+
     /// <summary>Whether looks and color corrections are left out for the moment, to compare.</summary>
     public bool IsPlain { get; private set; }
 
@@ -122,6 +189,7 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     public void Close()
     {
         (Project, _draft, IsAlone, IsPlain, _near) = (null, null, false, false, null);
+        (IsPlaying, _draws, Records, _timeline, _timed, PickedKeys) = (false, false, false, null, null, new HashSet<KeyName>());
         _selected.Clear();
         Changed?.Invoke();
     }
@@ -140,16 +208,16 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     /// <summary>Changes the scene. Changes of the same kind in quick succession are undone together.</summary>
     public void Change(Func<Scene, Scene> change, string? kind = null)
     {
-        if (_draft?.Change(scene => scene.Edit(change), kind) == true)
+        if (_draft?.Change(scene => scene.Edit(change, Records), kind) == true)
         {
             Keep();
         }
     }
 
     /// <summary>Changes the list of shots, which isn't part of any shot.</summary>
-    private void ChangeShots(Func<Scene, Scene> change)
+    public void ChangeShots(Func<Scene, Scene> change, string? kind = null)
     {
-        if (_draft?.Change(change) == true)
+        if (_draft?.Change(change, kind) == true)
         {
             Keep();
         }
@@ -186,11 +254,151 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
                 LookFromNear(nearer);
             }
         }
-        else if (_draft is { } draft && change(draft.Scene.View) is { IsValid: true } view && draft.Look(view))
+        else if (_draft is { } draft && change(draft.Scene.View) is { IsValid: true } view)
+        {
+            var isChanged = Records && OpenShot is { Id: var id }
+                ? view != draft.Scene.View && draft.Change(scene => WithShot(scene, id, shot => shot.WithView(scene.Playhead, view)) with { View = view }, "camera")
+                : draft.Look(view);
+            if (isChanged)
+            {
+                Keep();
+            }
+        }
+    }
+
+    /// <summary>Goes to a frame of the open shot.</summary>
+    public void Seek(int frame)
+    {
+        if (_draft?.Seek(frame) == true)
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Goes to a frame of all shots together, and so into the shot that is there.</summary>
+    public void SeekAll(int frame)
+    {
+        if (GoTo(frame))
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Shows a frame while the shots play. When they stop, <see cref="Rest"/> tells everyone.</summary>
+    public void Play(int frame)
+    {
+        var isMoved = GoTo(frame);
+        if (isMoved || !IsPlaying)
+        {
+            IsPlaying = true;
+            Moved?.Invoke();
+        }
+    }
+
+    public void Rest()
+    {
+        IsPlaying = false;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Takes the pen in hand to draw on the open shot, or puts it away.</summary>
+    public void Draw(bool draws)
+    {
+        _draws = draws;
+        Changed?.Invoke();
+    }
+
+    public void UsePen(Func<PenSettings, PenSettings> change)
+    {
+        Pen = change(Pen);
+        Changed?.Invoke();
+    }
+
+    private bool GoTo(int frame)
+    {
+        if (_draft is not { } draft || Timeline.At(frame) is not { } placed)
+        {
+            return false;
+        }
+
+        if (CanBrush)
+        {
+            // The shot is what the user wants to see now.
+            (IsAlone, _near, _isStale) = (false, null, true);
+        }
+
+        var isEntered = draft.Scene.OpenShot != placed.Shot.Id && draft.Enter(placed.Shot);
+        if (isEntered)
+        {
+            PickedKeys = new HashSet<KeyName>();
+        }
+
+        return draft.Seek(frame - placed.Start) || isEntered;
+    }
+
+    /// <summary>Starts or ends setting keys for everything that is placed.</summary>
+    public void Record(bool records)
+    {
+        Records = records && OpenShot is not null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Looks through the camera of the open shot again.</summary>
+    public void LookThroughCamera()
+    {
+        if (OpenShot is { } shot && _draft!.Look(shot.ViewAt(Playhead)))
         {
             Keep();
         }
     }
+
+    /// <summary>Makes what is seen now the view of the open shot, or that of its camera at this frame when that moves.</summary>
+    public void UseView() => ChangeShot((shot, seen) => shot.Camera.Count == 0 ? shot with { View = seen.View } : shot.WithView(seen.Playhead, seen.View));
+
+    /// <summary>Sets a key for the camera at this frame.</summary>
+    public void KeyCamera() => ChangeShot((shot, seen) => shot.WithView(seen.Playhead, seen.View));
+
+    /// <summary>Sets a key for where each selected object is at this frame.</summary>
+    public void KeySelected()
+    {
+        var selected = Selected;
+        ChangeShot((shot, seen) => selected.Aggregate(shot, (all, piece) => all.WithPlace(piece.Id, seen.Playhead, piece.Placement, piece.Hidden)));
+    }
+
+    public void PickKeys(IEnumerable<KeyName> keys)
+    {
+        PickedKeys = keys.ToHashSet();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Moves the picked keys of a shot as it was before the drag began.</summary>
+    public void MoveKeys(Shot before, IReadOnlySet<KeyName> picked, int by)
+    {
+        by = Math.Max(by, -picked.Min(key => key.Frame));
+        ChangeShot((_, _) => before.Move(picked, by));
+        PickKeys(picked.Select(key => key with { Frame = key.Frame + by }));
+    }
+
+    public void DeleteKeys()
+    {
+        var picked = PickedKeys;
+        ChangeShot((shot, _) => shot.Remove(picked));
+        PickKeys([]);
+    }
+
+    public void PaceKeys(Pace pace) => ChangeShot((shot, _) => shot.WithPace(PickedKeys, pace));
+
+    /// <summary>Goes to the next key of the open shot in a direction.</summary>
+    public void SeekKey(bool forward)
+    {
+        if (OpenShot?.NextKey(Playhead, forward) is { } frame)
+        {
+            Seek(frame);
+        }
+    }
+
+    private static Scene WithShot(Scene scene, string id, Func<Shot, Shot> change) =>
+        scene with { Shots = scene.Shots.Select(shot => shot.Id == id ? change(shot) : shot).ToArray() };
 
     /// <summary>Looks at something from elsewhere for a while. The view of the scene stays, and null returns to it.</summary>
     public void LookFromNear(Viewpoint? view)
@@ -228,14 +436,38 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     {
         IsAlone = alone && _selected.Count > 0;
         _brushes = true;
+        (UsesArea, _marks, Area) = (false, false, []);
         Changed?.Invoke();
     }
 
     /// <summary>Takes the brush in hand, or changes it.</summary>
     public void UseBrush(Func<BrushSettings, BrushSettings> change)
     {
-        (Brush, _brushes) = (change(Brush), true);
+        // The size is that of both brushes; anything else is about the mask.
+        var next = change(Brush);
+        _marks &= next with { Size = Brush.Size } == Brush;
+        (Brush, _brushes) = (next, true);
         Changed?.Invoke();
+    }
+
+    /// <summary>Begins to paint the area that is to be changed, or takes all of the image again.</summary>
+    public void UseArea(bool uses)
+    {
+        (UsesArea, _marks, _brushes, ShowsArea, Area) = (uses, uses, true, uses, uses ? Area : []);
+        Changed?.Invoke();
+    }
+
+    public void MarkArea(IReadOnlyList<BrushStroke> strokes)
+    {
+        (Area, ShowsArea) = (strokes, true);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Shows another version of the image of an object.</summary>
+    public void ShowVersion(string id, GalleryImage version)
+    {
+        ShowsArea = false;
+        Change(scene => scene.With(piece => piece.Id == id, piece => piece with { Picture = new PictureName(version.Wall.Id, version.Id) }));
     }
 
     /// <summary>Replaces the strokes on an image.</summary>
@@ -512,8 +744,8 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     /// <summary>Makes a shot of the view and goes into it. It starts with the light, looks and color the open shot has for itself.</summary>
     public void KeepShot(string name)
     {
-        var shot = (OpenShot ?? new Shot(string.Empty, name, Viewpoint.Default)) with { Id = NewId(), Name = name, View = Whole!.View };
-        ChangeShots(scene => scene with { Shots = [.. scene.Shots, shot] });
+        var shot = new Shot(NewId(), name, Whole!.View) { Light = OpenShot?.Light, Looks = OpenShot?.Looks, Grade = OpenShot?.Grade };
+        ChangeShots(scene => Cutting.Insert(scene, shot, scene.OpenShot));
         Enter(shot.Id);
     }
 
@@ -528,16 +760,61 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
 
         if (_draft is { } draft && draft.Enter(id is null ? null : draft.Scene.FindShot(id)))
         {
+            PickedKeys = new HashSet<KeyName>();
+            Records &= id is not null;
             Keep();
         }
     }
 
-    public void ChangeShot(Func<Shot, Scene, Shot> change)
+    public void ChangeShot(Func<Shot, Scene, Shot> change, string? kind = null)
     {
         if (OpenShot is { Id: var id } && Whole?.Seen is { } seen)
         {
-            ChangeShots(scene => scene with { Shots = scene.Shots.Select(shot => shot.Id == id ? change(shot, seen) : shot).ToArray() });
+            ChangeShots(scene => WithShot(scene, id, shot => change(shot, seen)), kind);
         }
+    }
+
+    /// <summary>Changes any shot, also one that isn't open.</summary>
+    public void ChangeShot(string id, Func<Shot, Shot> change, string? kind = null) =>
+        ChangeShots(scene => WithShot(scene, id, change), kind is null ? null : $"{id} {kind}");
+
+    /// <summary>Divides the open shot at the playhead.</summary>
+    public void SplitShot()
+    {
+        if (OpenShot is { } shot && Playhead > 0)
+        {
+            var id = NewId();
+            ChangeShots(scene => Cutting.Split(scene, shot.Id, scene.Playhead, id, FreeName(shot.Name)));
+            Enter(id);
+        }
+    }
+
+    public void DuplicateShot(string id)
+    {
+        if (Whole?.FindShot(id) is { } shot)
+        {
+            var copy = NewId();
+            ChangeShots(scene => Cutting.Duplicate(scene, id, copy, FreeName(shot.Name)));
+            Enter(copy);
+        }
+    }
+
+    /// <summary>What the next shot is called: a number after all others.</summary>
+    public string NextName
+    {
+        get
+        {
+            var shots = Whole?.Shots ?? [];
+            var numbers = shots.Select(shot => shot.Name.StartsWith("Shot ", StringComparison.Ordinal) && int.TryParse(shot.Name.AsSpan(5), out var number) ? number : 0);
+            return $"Shot {numbers.Append(shots.Count).Max() + 1}";
+        }
+    }
+
+    private string FreeName(string name)
+    {
+        var taken = Whole!.Shots.Select(shot => shot.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        var stem = System.Text.RegularExpressions.Regex.Replace(name, " ?[b-z]$", string.Empty);
+        return Enumerable.Range('b', 25).Select(letter => $"{stem}{(char)letter}").FirstOrDefault(next => !taken.Contains(next)) ?? NextName;
     }
 
     public void ForgetShot(string id)
@@ -547,7 +824,7 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
             Enter(null);
         }
 
-        ChangeShots(scene => scene with { Shots = scene.Shots.Where(shot => shot.Id != id).ToArray() });
+        ChangeShots(scene => Cutting.Remove(scene, id));
     }
 
     /// <summary>Keeps a look in the project under a name; one with the same name is replaced.</summary>
@@ -587,6 +864,11 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
 
     private void Keep()
     {
+        if (OpenShot is { } shot && Playhead >= shot.Length)
+        {
+            _draft!.Seek(shot.Length - 1);
+        }
+
         studio.Book.ChangeScene(Project!, _draft!.Scene);
         Changed?.Invoke();
     }

@@ -34,6 +34,9 @@ public sealed partial class SceneStage : SubViewport
     /// <summary>Light that bounces follows a change more slowly.</summary>
     private const int FramesToSettleBounces = 30;
 
+    /// <summary>For the next picture of a video, which differs only a little from the last.</summary>
+    private const int FramesToSettleNext = 2;
+
     /// <summary>
     /// What stands where is measured once for bounced light. After something
     /// moved it is measured again, and the picture waits this many frames.
@@ -74,6 +77,7 @@ public sealed partial class SceneStage : SubViewport
     private readonly TextureRect _drawn = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
     private readonly SceneAssets _assets;
     private readonly Grader _grader;
+    private readonly bool _followsGrades;
     private readonly Dictionary<string, Body> _bodies = new(StringComparer.Ordinal);
     private readonly Camera3D _camera = new();
     private Transform3D _seenFrom = Transform3D.Identity;
@@ -122,9 +126,13 @@ public sealed partial class SceneStage : SubViewport
     private int _measuring;
     private int _samples = FewSamples;
 
-    public SceneStage(SceneAssets assets, Grader grader)
+    /// <param name="assets">What scenes show.</param>
+    /// <param name="grader">The color tables.</param>
+    /// <param name="followsGrades">Whether tables for grades that aren't shown any more can be dropped. Only one stage should say so.</param>
+    public SceneStage(SceneAssets assets, Grader grader, bool followsGrades = true)
     {
         _assets = assets;
+        _followsGrades = followsGrades;
         _grader = grader;
         OwnWorld3D = true;
         Msaa3D = Msaa.Msaa4X;
@@ -177,6 +185,12 @@ public sealed partial class SceneStage : SubViewport
 
     /// <summary>Whether files for the scene are still on their way.</summary>
     public bool IsLoading => _assets.Loading > 0;
+
+    /// <summary>
+    /// Whether the next picture is almost the same as the last one, as in a
+    /// video. Then a few frames are enough, and bounced light isn't measured again.
+    /// </summary>
+    public bool IsNext { get; set; }
 
     /// <summary>How many frames are added up.</summary>
     public int Samples
@@ -237,7 +251,7 @@ public sealed partial class SceneStage : SubViewport
         _bodies.Clear();
     }
 
-    private int Settling => _environment.SdfgiEnabled || _measuring > 0 ? FramesToSettleBounces : FramesToSettle;
+    private int Settling => IsNext ? FramesToSettleNext : _environment.SdfgiEnabled || _measuring > 0 ? FramesToSettleBounces : FramesToSettle;
 
     /// <summary>Everything that bounced light depends on in one number: where things stand and what their surfaces are like.</summary>
     private int Surfaces
@@ -267,7 +281,7 @@ public sealed partial class SceneStage : SubViewport
 
         RenderTargetUpdateMode = UpdateMode.Once;
         var bounces = _scene.Light.Bounce > 0;
-        if (bounces && _still == FramesToSettle && _measured != Surfaces)
+        if (bounces && !IsNext && _still == FramesToSettle && _measured != Surfaces)
         {
             (_measured, _measuring) = (Surfaces, FramesToMeasure);
         }
@@ -470,7 +484,11 @@ public sealed partial class SceneStage : SubViewport
             _bodies.Remove(gone);
         }
 
-        _grader.Want(_plain ? [] : scene.SurfaceGrades(_source!.TextOf).Prepend(scene.Grade));
+        if (_followsGrades)
+        {
+            _grader.Want(_plain ? [] : scene.SurfaceGrades(_source!.TextOf).Prepend(scene.Grade));
+        }
+
         var layers = new LightLayers(scene);
         foreach (var piece in scene.Pieces)
         {

@@ -5,14 +5,35 @@ using Pixapillars.Scenes;
 
 namespace Pixapillars.App;
 
+/// <summary>How much work goes into each picture of a video.</summary>
+public enum FilmQuality
+{
+    /// <summary>To see the timing.</summary>
+    Quick,
+
+    /// <summary>With smooth shadows and edges.</summary>
+    Fine,
+}
+
+/// <summary>What to make of the shots of a scene.</summary>
+/// <param name="Name">The name for its file.</param>
+/// <param name="From">The first frame of the whole.</param>
+/// <param name="Length">How many frames.</param>
+/// <param name="LongEdge">The larger of width and height.</param>
+/// <param name="Quality">How much work goes into each picture.</param>
+/// <param name="AsImages">Whether to make a folder of numbered PNG files instead of a video.</param>
+public sealed record FilmPlan(string Name, int From, int Length, int LongEdge, FilmQuality Quality, bool AsImages);
+
 /// <summary>Makes a finished picture of a scene and saves it as a PNG file.</summary>
 public sealed partial class SceneRenderer(Studio studio, SceneStage stage, SceneCanvas canvas) : Node
 {
-    private readonly SubViewport _print = new() { RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled, Disable3D = true };
+    private const int QuickSamples = 3;
+    private const int FineSamples = 40;
+    private readonly FrameComposer _composer = new(studio.ShotFiles, studio.Grader);
 
     public bool IsBusy { get; private set; }
 
-    public override void _Ready() => AddChild(_print);
+    public override void _Ready() => AddChild(_composer);
 
     /// <summary>Where the pictures of a project's scenes go.</summary>
     public string Folder(Project project) => Path.Combine(studio.Renders, AssetExport.SafeName(project.Name));
@@ -41,10 +62,10 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
                 var (width, height) = scene.FrameShape.Pixels(longEdge);
                 var size = new Vector2I(width, height);
                 using var picture = await DrawAsync(scene, size, cancellationToken);
-                var target = NewFile(project, name);
+                var target = NewFile(project, name, ".png");
                 if (scene.Grade.IsNeutral)
                 {
-                    using var print = await PrintAsync(picture, size);
+                    using var print = await PrintAsync(picture, scene.Grade, size);
                     await SaveAsync(print, target);
                 }
                 else
@@ -66,22 +87,222 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
         }
         finally
         {
-            IsBusy = canvas.IsRendering = false;
-            stage.HidesHelpers = false;
-            stage.Samples = SceneStage.FewSamples;
-            canvas.Refresh();
-            stage.Again();
+            Rest();
         }
 
         return made;
     }
 
+    /// <summary>Makes a video of the shots, or a picture of each frame. Returns its path, or null when it was stopped or something went wrong, which it says.</summary>
+    /// <param name="project">The project of the scene.</param>
+    /// <param name="scene">The scene with all its shots.</param>
+    /// <param name="plan">What to make.</param>
+    /// <param name="advanced">Called with the number of finished frames.</param>
+    /// <param name="cancellationToken">Ends it early.</param>
+    public async Task<string?> FilmAsync(Project project, Scene scene, FilmPlan plan, Action<int> advanced, CancellationToken cancellationToken)
+    {
+        if (IsBusy)
+        {
+            return null;
+        }
+
+        IsBusy = canvas.IsRendering = true;
+        var sync = DisplayServer.WindowGetVsyncMode();
+        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        string? part = null;
+        try
+        {
+            var timeline = new Timeline(scene);
+            var (width, height) = scene.FrameShape.Pixels(plan.LongEdge);
+            var size = new Vector2I(width, height);
+            if (plan.AsImages)
+            {
+                var folder = NewFile(project, plan.Name, string.Empty);
+                part = folder + ".part";
+                Directory.CreateDirectory(part);
+                await foreach (var (index, picture) in FramesAsync(scene, timeline, plan, size, cancellationToken))
+                {
+                    var path = Path.Combine(part, $"{index + 1:00000}.png");
+                    await Task.Run(() => File.WriteAllBytes(path, Image.CreateFromData(width, height, false, Image.Format.Rgb8, picture).SavePngToBuffer()), cancellationToken);
+                    advanced(index + 1);
+                }
+
+                Directory.Move(part, folder);
+                return folder;
+            }
+
+            var target = NewFile(project, plan.Name, ".mp4");
+            part = target + ".part";
+            var film = new Film(width, height, plan.From, plan.Length);
+            await Ffmpeg.RunAsync(
+                film.Arguments(timeline, studio.ShotFiles.PathOf, part),
+                async input =>
+                {
+                    await foreach (var (index, picture) in FramesAsync(scene, timeline, plan, size, cancellationToken))
+                    {
+                        await input.WriteAsync(picture, cancellationToken);
+                        advanced(index + 1);
+                    }
+                },
+                cancellationToken);
+            File.Move(part, target);
+            return target;
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (Exception error) when (error is CrispenException or FfmpegException or IOException or UnauthorizedAccessException)
+        {
+            studio.Say($"The video couldn't be made. {error.Message.TrimEnd('.')}.");
+            return null;
+        }
+        finally
+        {
+            DisplayServer.WindowSetVsyncMode(sync);
+            Rest();
+            Discard(part);
+        }
+    }
+
+    /// <summary>Removes what a stopped or failed video left behind. After a finished one there is nothing.</summary>
+    private void Discard(string? part)
+    {
+        try
+        {
+            if (Directory.Exists(part))
+            {
+                Directory.Delete(part, recursive: true);
+            }
+            else if (part is not null)
+            {
+                File.Delete(part);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            studio.Say($"{Path.GetFileName(part)} is unfinished and couldn't be deleted. {error.Message}");
+        }
+    }
+
+    /// <summary>Makes a picture of what is seen now, for example for a model to start from. It isn't saved.</summary>
+    public async Task<Image?> StillAsync(Scene scene, Shot? shot, int frame, int longEdge, CancellationToken cancellationToken)
+    {
+        if (IsBusy)
+        {
+            return null;
+        }
+
+        IsBusy = canvas.IsRendering = true;
+        try
+        {
+            var (width, height) = scene.FrameShape.Pixels(longEdge);
+            var size = new Vector2I(width, height);
+            var isCovered = MomentLayer.Covers(shot);
+            var seen = shot is null ? scene.Seen : scene.In(shot, frame);
+            if (!isCovered)
+            {
+                await ShowAsync(seen, size, FineSamples, cancellationToken);
+            }
+
+            return await _composer.ComposeAsync(isCovered ? null : stage.Picture, seen.Grade, size, layer => layer.Show(shot, frame, scene.FrameRate), canvas);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (CrispenException error)
+        {
+            studio.Say($"The picture couldn't be made. {error.Message.TrimEnd('.')}.");
+            return null;
+        }
+        finally
+        {
+            Rest();
+        }
+    }
+
+    private void Rest()
+    {
+        IsBusy = canvas.IsRendering = false;
+        stage.HidesHelpers = stage.IsNext = false;
+        stage.Samples = SceneStage.FewSamples;
+        _composer.Rest();
+        canvas.Refresh();
+        stage.Again();
+    }
+
+    /// <summary>The frames of a video as pixels of three bytes. What didn't change since the frame before isn't drawn again.</summary>
+    private async IAsyncEnumerable<(int Index, byte[] Picture)> FramesAsync(
+        Scene scene, Timeline timeline, FilmPlan plan, Vector2I size, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        Scene? drawn = null;
+        PlacedShot? last = null;
+        Texture2D? before = null;
+        byte[]? pixels = null;
+        for (var index = 0; index < plan.Length; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var moment = plan.From + index;
+            var placed = timeline.At(moment)!;
+            var (shot, frame) = (placed.Shot, moment - placed.Start);
+            var isNew = last != placed;
+            if (isNew)
+            {
+                before = shot.Start == ShotStart.Dissolve && pixels is not null
+                    ? ImageTexture.CreateFromImage(Image.CreateFromData(size.X, size.Y, false, Image.Format.Rgb8, pixels))
+                    : null;
+                (last, drawn) = (placed, null);
+            }
+
+            var isCovered = MomentLayer.Covers(shot);
+            var isStill = !isNew;
+            if (!isCovered)
+            {
+                var seen = scene.In(shot, frame);
+                if (drawn is null || !IsSame(drawn, seen, shot))
+                {
+                    // In a video that is made with care, bounced light settles anew whenever something moved. The camera doesn't change it.
+                    stage.IsNext = drawn is not null && (plan.Quality == FilmQuality.Quick || !HasMoved(drawn, seen, shot));
+                    await ShowAsync(seen, size, plan.Quality == FilmQuality.Quick ? QuickSamples : FineSamples, cancellationToken);
+                    (drawn, isStill) = (seen, false);
+                }
+            }
+
+            isStill &= shot.Shows != ShotContent.Clip && shot.BrightnessAt(frame) == shot.BrightnessAt(frame - 1) && shot.RemainderAt(frame) == shot.RemainderAt(frame - 1);
+            if (!isStill || pixels is null)
+            {
+                using var picture = await _composer.ComposeAsync(
+                    isCovered ? null : stage.Picture, scene.In(shot, frame).Grade, size, layer => layer.Show(shot, frame, scene.FrameRate, fades: true, before), canvas);
+                picture.Convert(Image.Format.Rgb8);
+                pixels = picture.GetData();
+            }
+
+            yield return (index, pixels);
+        }
+    }
+
+    private static bool IsSame(Scene drawn, Scene seen, Shot shot) =>
+        drawn.View == seen.View && !HasMoved(drawn, seen, shot);
+
+    private static bool HasMoved(Scene drawn, Scene seen, Shot shot) => shot.Moves.Keys.Any(id => drawn.Find(id) != seen.Find(id));
+
     /// <summary>The scene in linear light. Everything in it is loaded first.</summary>
     private async Task<Image> DrawAsync(Scene scene, Vector2I size, CancellationToken cancellationToken)
     {
+        await ShowAsync(scene, size, SceneStage.ManySamples, cancellationToken);
+        return stage.Picture.GetImage();
+    }
+
+    private async Task ShowAsync(Scene scene, Vector2I size, int samples, CancellationToken cancellationToken)
+    {
         stage.HidesHelpers = true;
-        stage.FrameSize = size;
-        stage.Samples = SceneStage.ManySamples;
+        if (stage.FrameSize != size)
+        {
+            stage.FrameSize = size;
+        }
+
+        stage.Samples = samples;
         stage.Show(scene, studio.Desk);
         stage.Again();
         while (stage.IsLoading)
@@ -105,38 +326,20 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
         while (!stage.IsFinished)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await DrawnAsync();
+            await FrameComposer.DrawnAsync(canvas);
         }
 
-        await DrawnAsync();
-        return stage.Picture.GetImage();
-    }
-
-    /// <summary>Waits until a frame was drawn. Godot draws none while nothing changes, so this asks for one.</summary>
-    private async Task DrawnAsync()
-    {
-        canvas.QueueRedraw();
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        if (!stage.IsNext)
+        {
+            await FrameComposer.DrawnAsync(canvas);
+        }
     }
 
     /// <summary>The picture as sRGB with 8 bits, by the same shader that shows it on screen.</summary>
-    private async Task<Image> PrintAsync(Image picture, Vector2I size)
+    private async Task<Image> PrintAsync(Image picture, Grade grade, Vector2I size)
     {
-        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/print.gdshader") };
         using var texture = ImageTexture.CreateFromImage(picture);
-        var paper = new TextureRect { Texture = texture, Size = size, Material = material, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
-        _print.Size = size;
-        _print.AddChild(paper);
-        _print.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-        for (var frame = 0; frame < 2; frame++)
-        {
-            await DrawnAsync();
-        }
-
-        var print = _print.GetTexture().GetImage();
-        paper.QueueFree();
-        _print.Size = new Vector2I(2, 2);
-        return print;
+        return await _composer.ComposeAsync(texture, grade, size, layer => layer.Show(null, 0, 24), canvas);
     }
 
     /// <summary>
@@ -173,15 +376,15 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
     });
 
     /// <summary>The next free number, so no earlier picture is replaced.</summary>
-    private string NewFile(Project project, string name)
+    private string NewFile(Project project, string name, string extension)
     {
         var folder = Folder(project);
         Directory.CreateDirectory(folder);
         name = AssetExport.SafeName(name);
         for (var number = 1; ; number++)
         {
-            var path = Path.Combine(folder, $"{name}-{number:000}.png");
-            if (!File.Exists(path))
+            var path = Path.Combine(folder, $"{name}-{number:000}{extension}");
+            if (!Path.Exists(path))
             {
                 return path;
             }

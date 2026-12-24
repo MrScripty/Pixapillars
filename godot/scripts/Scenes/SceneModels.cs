@@ -275,6 +275,11 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
 {
     public const int MostPieces = 500;
     public const int MostRules = 100;
+    public const int MostShots = 1000;
+
+    /// <summary>The frames per second that can be chosen.</summary>
+    public static readonly IReadOnlyList<int> Rates = [12, 24, 25, 30, 48, 50, 60];
+    private readonly IReadOnlyList<SoundClip> _sounds = [];
 
     public IReadOnlyList<Piece> Pieces { get; init; } = [];
 
@@ -296,6 +301,19 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
     /// <summary>The shot that is being worked on, or null for the scene as it is without one.</summary>
     public string? OpenShot { get; init; }
 
+    /// <summary>The frame of the open shot that is worked on. It isn't kept with the project.</summary>
+    [JsonIgnore]
+    public int Playhead { get; init; }
+
+    /// <summary>Frames per second when the shots play.</summary>
+    public int FrameRate { get; init; } = 24;
+
+    public IReadOnlyList<SoundClip> Sounds
+    {
+        get => _sounds;
+        init => _sounds = value is { Count: 0 } ? [] : value;
+    }
+
     public string Frame { get; init; } = FrameShape.All[0].Id;
 
     /// <summary>How an image model finishes its pictures, when asked to.</summary>
@@ -311,8 +329,10 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
     public bool IsValid => Id is { Length: > 0 } && Name is { Length: > 0 } && Look is { IsValid: true } && Light is { IsValid: true }
         && View is { IsValid: true } && Grade is { IsValid: true } && Frame is not null && FrameShape.Find(Frame) is not null
         && Pieces is { Count: <= MostPieces } && Pieces.All(piece => piece is { IsValid: true }) && Pieces.DistinctBy(piece => piece.Id).Count() == Pieces.Count
-        && Shots is not null && Shots.All(shot => shot is { IsValid: true }) && Shots.DistinctBy(shot => shot.Id).Count() == Shots.Count
-        && (OpenShot is null || FindShot(OpenShot) is not null)
+        && Shots is { Count: <= MostShots } && Shots.All(shot => shot is { IsValid: true }) && Shots.DistinctBy(shot => shot.Id).Count() == Shots.Count
+        && (OpenShot is null || FindShot(OpenShot) is not null) && Playhead is >= 0 and < Shot.Longest && Rates.Contains(FrameRate)
+        && Sounds is { Count: <= Timeline.MostSounds } && Sounds.All(sound => sound is { IsValid: true } && FindShot(sound.Shot) is not null)
+        && Sounds.DistinctBy(sound => sound.Id).Count() == Sounds.Count
         && Finish is { IsValid: true } && Rules is { Count: <= MostRules } && Rules.All(rule => rule is { IsValid: true }) && Rules.DistinctBy(rule => rule.Id).Count() == Rules.Count
         && GroupLooks is not null && GroupLooks.Values.All(look => look is { IsValid: true });
 
@@ -324,15 +344,23 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
 
     public Shot? FindShot(string id) => Shots.FirstOrDefault(shot => shot.Id == id);
 
-    /// <summary>The scene as one of its shots has it, seen from there.</summary>
-    public Scene In(Shot shot) => shot.Of(this) with { View = shot.View, OpenShot = shot.Id };
+    /// <summary>The scene as one of its shots has it at a frame, seen from there. Without a frame it is the one that stands for the shot.</summary>
+    public Scene In(Shot shot, int? frame = null)
+    {
+        var at = frame ?? Math.Min(shot.Poster, shot.Length - 1);
+        return shot.Of(this with { Playhead = at }) with { View = shot.ViewAt(at), OpenShot = shot.Id };
+    }
 
-    /// <summary>Changes the scene as the open shot has it. What the shot has for itself changes only there.</summary>
-    public Scene Edit(Func<Scene, Scene> change)
+    /// <summary>
+    /// Changes the scene as the open shot has it. What the shot has for itself
+    /// changes only there, and what moves in it only at this frame. Recording
+    /// lets objects start to move that were still.
+    /// </summary>
+    public Scene Edit(Func<Scene, Scene> change, bool records = false)
     {
         var seen = Seen;
         var changed = change(seen);
-        return changed == seen ? this : OpenShot is { } id && FindShot(id) is { } shot ? shot.Divide(this, changed) : changed;
+        return changed == seen ? this : OpenShot is { } id && FindShot(id) is { } shot ? shot.Divide(this, changed, records) : changed;
     }
 
     /// <summary>The color corrections that show on its surfaces, without the one of the whole picture.</summary>

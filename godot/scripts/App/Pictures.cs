@@ -11,16 +11,11 @@ public static class Pictures
 
     /// <summary>Returns the PNG, shrunk only when it is too large, or null when it can't be read.</summary>
     public static Task<byte[]?> ReadAsync(string path, int longestEdge, PictureLimits limits, CancellationToken cancellationToken) =>
-        Task.Run(() => Read(path, longestEdge, limits), cancellationToken);
+        Task.Run(() => File.Exists(path) ? Fit(File.ReadAllBytes(path), longestEdge, limits) : null, cancellationToken);
 
-    private static byte[]? Read(string path, int longestEdge, PictureLimits limits)
+    /// <summary>The same for a PNG that isn't in a file.</summary>
+    public static byte[]? Fit(byte[] png, int longestEdge, PictureLimits limits)
     {
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
-        var png = File.ReadAllBytes(path);
         if (!PumasContract.TryReadPngSize(png, out var width, out var height))
         {
             return null;

@@ -25,6 +25,7 @@ public sealed partial class ObjectPanel : VBoxContainer
     private readonly SwitchRow _unlit = new("Exact image colors", "The light of the scene doesn't fall on it.");
     private readonly ValueSlider _cutout = new("Cut out", "Takes away the plain background of the image. Higher takes more.", 0, 1, 0.01, 2);
     private readonly BrushFields _brush;
+    private readonly ImageFields _models;
     private readonly ColorField _lampColor;
     private readonly SliderSet<Lamp> _lampSet;
     private readonly Segmented _lampKind = new("Kind of lamp", ("Bulb", "Shines in all directions"), ("Spot", "A cone of light"), ("Panel", "A lit rectangle with soft shadows. Its size and stretch are those of the panel."));
@@ -32,9 +33,9 @@ public sealed partial class ObjectPanel : VBoxContainer
     private readonly UiButton _aim = new("Aim at the middle of the view", "target") { TooltipText = "Turns it to what the camera looks at" };
     private readonly LinkField _link;
 
-    public ObjectPanel(SceneDesk desk, SceneCanvas canvas, PopoverLayer popovers)
+    public ObjectPanel(SceneDesk desk, SceneCanvas canvas, PopoverLayer popovers, ImageFields models)
     {
-        _desk = desk;
+        (_desk, _models) = (desk, models);
         _sizes = new SliderSet<Placement>((change, kind) => desk.ChangeSelected(piece => piece with { Placement = change(piece.Placement) }, kind), desk.Settle);
         _lampSet = new SliderSet<Lamp>((change, kind) => desk.ChangeSelected(piece => piece.Lamp is { } lamp ? piece with { Lamp = change(lamp) } : piece, kind), desk.Settle);
         _lampColor = new ColorField(popovers, "Color");
@@ -49,7 +50,7 @@ public sealed partial class ObjectPanel : VBoxContainer
         delete.Pressed += desk.Delete;
 
         _brush = new BrushFields(desk);
-        _image = new VBoxContainer().Gap(8).With(_asImage, _unlit, _cutout, _brush);
+        _image = new VBoxContainer().Gap(8).With(_asImage, _unlit, _cutout, _brush, _models);
         _link = new LinkField(desk, popovers, isMain: false);
         _aim.Pressed += desk.AimLamps;
         _lampKind.Chosen += index => desk.ChangeSelected(piece => piece.Lamp is { } lamp && (int)lamp.Kind != index ? OfKind(piece, lamp, (LampKind)index) : piece);
@@ -154,6 +155,7 @@ public sealed partial class ObjectPanel : VBoxContainer
         _cutout.Value = piece.Cutout;
         _brush.Visible = isPicture && selected.Count == 1 && !piece.Hidden;
         _brush.Show(piece);
+        _models.Visible = _brush.Visible;
     }
 
     /// <summary>Another kind of lamp in the same place. A panel is a real thing with a size; the others are small.</summary>

@@ -8,7 +8,10 @@ namespace Pixapillars.Library;
 public sealed class ProjectStore
 {
     public const int LongestName = 80;
-    private const int SchemaVersion = 4;
+    private const int SchemaVersion = 5;
+
+    /// <summary>Written before shots had a length and anything could move, and otherwise the same.</summary>
+    private const int VersionWithoutTime = 4;
 
     /// <summary>Written before a brush could change what is cut out of an image, and otherwise the same.</summary>
     private const int VersionWithoutStrokes = 3;
@@ -96,7 +99,7 @@ public sealed class ProjectStore
 
     private static Project? Read(string id, ProjectDocument? document, Dictionary<string, Wall> walls)
     {
-        if (document is not { SchemaVersion: SchemaVersion or VersionWithoutStrokes or VersionWithSimpleScenes or VersionWithoutScenes, Name.Length: > 0, Groups: { } groups }
+        if (document is not { SchemaVersion: SchemaVersion or VersionWithoutTime or VersionWithoutStrokes or VersionWithSimpleScenes or VersionWithoutScenes, Name.Length: > 0, Groups: { } groups }
             || groups.Any(group => group is not { Id.Length: > 0, Name.Length: > 0, Images: not null }
                 || group.Images.Any(member => member is not { Wall: not null, Image: not null }))
             || groups.DistinctBy(group => group.Id).Count() != groups.Count

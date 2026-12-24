@@ -78,6 +78,7 @@ public sealed class ModelChoices(Studio studio)
                 {
                     ModelJob.Pictures => "Pumas has no model that makes images from text",
                     ModelJob.Shapes => "Pumas has no model that turns images into 3D models",
+                    ModelJob.Videos => "Pumas has no model that makes videos",
                     ModelJob.Labels => "Pumas has no decision model that sees images",
                     _ => "Pumas has no embedding model that sees images",
                 },

@@ -6,6 +6,9 @@ public sealed record PumasEndpoint(Uri BaseUri, string Version, string LibraryRo
 /// <summary>A numeric setting as the served model's descriptor declares it.</summary>
 public sealed record NumericOption(double Minimum, double Maximum, double? MultipleOf, double? Default)
 {
+    /// <summary>What accepted values begin at, when they are this plus a multiple of the step.</summary>
+    public double Offset { get; init; }
+
     public double Clamp(double value)
     {
         var clamped = Math.Clamp(value, Minimum, Maximum);
@@ -14,13 +17,13 @@ public sealed record NumericOption(double Minimum, double Maximum, double? Multi
             return clamped;
         }
 
-        var snapped = Math.Round(clamped / step, MidpointRounding.AwayFromZero) * step;
+        var snapped = Offset + (Math.Round((clamped - Offset) / step, MidpointRounding.AwayFromZero) * step);
         if (snapped > Maximum)
         {
-            snapped = Math.Floor(Maximum / step) * step;
+            snapped = Offset + (Math.Floor((Maximum - Offset) / step) * step);
         }
 
-        return snapped < Minimum ? Math.Ceiling(Minimum / step) * step : snapped;
+        return snapped < Minimum ? Offset + (Math.Ceiling((Minimum - Offset) / step) * step) : snapped;
     }
 }
 
@@ -46,6 +49,9 @@ public enum ModelJob
 
     /// <summary>Turns pictures and words into vectors that can be compared.</summary>
     Search,
+
+    /// <summary>Turns words, and mostly a first picture, into a video.</summary>
+    Videos,
 }
 
 /// <summary>A model Pumas has loaded, as one of the jobs it can do.</summary>
@@ -133,6 +139,28 @@ public sealed record ShapeModel(
     public override ModelJob Job => ModelJob.Shapes;
 }
 
+/// <summary>A served model that makes videos, with the settings it offers.</summary>
+/// <param name="Start">The limits of the picture a video can start from, or null when the model only reads words.</param>
+public sealed record VideoModel(
+    string Alias,
+    string? Profile,
+    string ModelId,
+    string Provider,
+    string DisplayName,
+    bool Available,
+    string? UnavailableReason,
+    NumericOption Width,
+    NumericOption Height,
+    NumericOption Frames,
+    NumericOption? Fps,
+    NumericOption? Seed,
+    int? MaxPromptCharacters,
+    PictureLimits? Start)
+    : ServedModel(Alias, Profile, ModelId, Provider, DisplayName, Available, UnavailableReason)
+{
+    public override ModelJob Job => ModelJob.Videos;
+}
+
 /// <summary>A served model that looks at pictures, to label them or to make them searchable.</summary>
 public sealed record ReadingModel(
     string Alias,
@@ -188,6 +216,12 @@ public sealed record ShapeRequest(
     string? Unwrap,
     string? TextureFormat);
 
+public sealed record VideoRequest(string RequestId, VideoModel Model, string Prompt, int Width, int Height, int Frames, double Fps, uint Seed)
+{
+    /// <summary>The picture it starts from, or null to make it from the words alone.</summary>
+    public ReadOnlyMemory<byte>? Start { get; init; }
+}
+
 /// <summary>One question with the labels it can be answered with. A label's description is optional.</summary>
 public sealed record ChoiceQuestion(string Text, IReadOnlyList<(string Label, string? Description)> Labels);
 
@@ -195,8 +229,15 @@ public abstract record PumasOutcome;
 
 public sealed record PictureResult(byte[] Png, int Width, int Height, uint Seed) : PumasOutcome;
 
-/// <summary>A finished 3D model in Pumas's own store, waiting to be fetched.</summary>
-public sealed record ShapeArtifact(string Id, long Bytes, string Sha256, int Vertices, int Faces, uint Seed) : PumasOutcome;
+/// <summary>Something finished in Pumas's own store, waiting to be fetched.</summary>
+public abstract record Artifact(string Id, long Bytes, string Sha256) : PumasOutcome;
+
+public sealed record ShapeArtifact(string Id, long Bytes, string Sha256, int Vertices, int Faces, uint Seed) : Artifact(Id, Bytes, Sha256);
+
+/// <param name="Extension">What the name of its file ends with.</param>
+public sealed record VideoArtifact(string Id, long Bytes, string Sha256, string Extension, uint Seed) : Artifact(Id, Bytes, Sha256);
+
+public sealed record VideoResult(byte[] File, string Extension, uint Seed) : PumasOutcome;
 
 public sealed record ShapeResult(byte[] Glb, int Vertices, int Faces, uint Seed) : PumasOutcome;
 

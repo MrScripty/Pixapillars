@@ -31,6 +31,9 @@ public sealed class RenderWork(Studio studio, SceneRenderer renderer)
     /// <summary>What went wrong the last time, or null.</summary>
     public string? Problem { get; private set; }
 
+    /// <summary>The video or folder of images made last, or null.</summary>
+    public string? Film { get; private set; }
+
     /// <summary>The pictures made since the last start.</summary>
     public IReadOnlyList<RenderedPicture> Pictures => _pictures;
 
@@ -52,6 +55,53 @@ public sealed class RenderWork(Studio studio, SceneRenderer renderer)
         {
             _pictures.Clear();
             Problem = null;
+        }
+    }
+
+    /// <summary>Makes a video of all shots, or of the open one.</summary>
+    public async Task FilmAsync(bool onlyOpen, FilmQuality quality, bool asImages)
+    {
+        if (Doing is not null || studio.Desk is not { Project: { } project, Whole: { Shots.Count: > 0 } scene } desk)
+        {
+            return;
+        }
+
+        if (!asImages && !Ffmpeg.IsAvailable)
+        {
+            Problem = Ffmpeg.Missing;
+            Tell(null);
+            return;
+        }
+
+        var placed = onlyOpen && desk.OpenShot is { Id: var id } ? desk.Timeline.Find(id) : null;
+        var (from, length) = placed is null ? (0, desk.Timeline.Length) : (placed.Start, placed.Shot.Length);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(studio.Closing);
+        _stop = stop;
+        Problem = Film = null;
+        try
+        {
+            Tell("Making the video");
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var film = await renderer.FilmAsync(
+                project,
+                scene,
+                new FilmPlan(placed is null ? scene.Name : $"{scene.Name} {placed.Shot.Name}", from, length, studio.Preferences.RenderEdge, quality, asImages),
+                count =>
+                {
+                    var left = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds / count * (length - count);
+                    Tell($"Making frame {count:N0} of {length:N0}{(count >= 12 && left > 5 ? $", {Ui.Words.Duration(left)} left" : string.Empty)}");
+                },
+                stop.Token);
+            Film = film;
+            if (film is not null)
+            {
+                studio.Say($"The {(asImages ? "images were" : "video was")} saved as {Path.GetFileName(film)}.");
+            }
+        }
+        finally
+        {
+            _stop = null;
+            Tell(null);
         }
     }
 

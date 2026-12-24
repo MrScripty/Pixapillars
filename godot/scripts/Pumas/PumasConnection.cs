@@ -92,6 +92,9 @@ public sealed class PumasConnection : IGenerator, IPictureReader, IDisposable
     public Task<PumasOutcome> GenerateAsync(ShapeRequest request, IProgress<JobProgress> progress, CancellationToken cancellationToken) =>
         WithEndpoint(endpoint => _client.GenerateAsync(endpoint, request, progress, cancellationToken));
 
+    public Task<PumasOutcome> GenerateAsync(VideoRequest request, IProgress<JobProgress> progress, CancellationToken cancellationToken) =>
+        WithEndpoint(endpoint => _client.GenerateAsync(endpoint, request, progress, cancellationToken));
+
     public Task<PumasOutcome> AskAsync(
         ReadingModel model, ReadOnlyMemory<byte> png, IReadOnlyList<ChoiceQuestion> questions, CancellationToken cancellationToken) =>
         WithEndpoint(endpoint => _client.AskAsync(endpoint, model, png, questions, cancellationToken));
