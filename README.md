@@ -146,7 +146,8 @@ earlier one. The **Render** panel can do all shots in one go.
 
 **Finish with an image model** gives the render to a model that takes images, such as FLUX.3, and has it painted over. Say what
 it should look like, how close it has to stay to the render, and how many versions you want. The render is kept, and you can
-compare the two. Image models can't be told how much to change, so "Exact" is a request in words and not a guarantee.
+compare the two. The mouse wheel zooms into a rendered image, down to its pixels; drag with the middle or right button to move
+it, and press **0** to see all of it again. Image models can't be told how much to change, so "Exact" is a request in words and not a guarantee.
 
 **Export scene as USD** writes the scene for Blender, Houdini or Katana into `gallery/exports/`: objects, materials, lights with
 what they fall on, and all cameras. A shot with its own light or looks gets a file of its own. Color grades aren't

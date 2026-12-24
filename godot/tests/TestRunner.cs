@@ -13,6 +13,7 @@ public static class TestRunner
             .Concat(SceneTests.All)
             .Concat(ShotTests.All)
             .Concat(FinishTests.All)
+            .Concat(ZoomTests.All)
             .Concat(ModelFileTests.All)
             .Concat(UsdTests.All)
             .Concat(GradingTests.All)
