@@ -66,6 +66,11 @@ engine, so a Godot type there breaks the build.
   Between `Begin` and `Settle` everything is one step however long it takes, and `Cancel` takes it back.
 - Moving, turning and sizing with G, R and S or a handle is a `SceneGrip`, which works everything out from where the objects
   were at first. `SceneCanvas` gives it the pointer and the keys while it lasts.
+- What is cut out of an image is what `Cutout` finds, with the strokes of the `Piece` drawn over it by `MaskBrush`. Only the strokes
+  are stored, never the mask, so undo and the slider work with them. `PictureAsset.CutOut` keeps the last masks and is the one
+  source for the shader, for picking and for the export.
+- While an image is painted, `SceneDesk.Scene` is seen from near and `SceneDesk.Whole` keeps the real view. Rendering, exporting and
+  saving shots use the latter.
 - Scenes are stored as Godot has them, with Y up. What the user sees has Z up, like Blender, and `Axes` goes between the two.
 - An object can only be stretched along its own axes, so that it is never skewed.
 - A piece names its image like a group does. One whose image is gone stays in the scene and isn't drawn.

@@ -14,6 +14,19 @@ public enum SceneTool
     Size,
 }
 
+/// <summary>The brush that cuts parts of an image away or brings them back.</summary>
+/// <param name="Size">Its radius in pixels of the interface.</param>
+/// <param name="Keeps">Whether it brings back.</param>
+/// <param name="MatchesColor">Whether it takes only what has about the color a stroke begins on.</param>
+/// <param name="ShowsCut">Whether what is cut away can be seen meanwhile.</param>
+public sealed record BrushSettings(float Size = 24, bool Keeps = false, bool MatchesColor = false, bool ShowsCut = true)
+{
+    public const float Smallest = 1;
+    public const float Largest = 200;
+
+    public BrushSettings Sized(float size) => this with { Size = Math.Clamp(size, Smallest, Largest) };
+}
+
 /// <summary>How much a look or a grade is meant for.</summary>
 public enum Reach
 {
@@ -37,6 +50,9 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     private SceneDraft? _draft;
     private Scene? _kept;
     private Scene? _seen;
+    private Viewpoint? _near;
+    private bool _isStale;
+    private bool _brushes;
     private string? _rule;
 
     /// <summary>The scene, or how it is worked on, changed.</summary>
@@ -44,23 +60,24 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
 
     public Project? Project { get; private set; }
 
-    /// <summary>The scene as the open shot has it.</summary>
+    /// <summary>The scene as the open shot has it and as the camera sees it now.</summary>
     public Scene? Scene
     {
         get
         {
             // The same scene until something changes, so that views can tell.
-            if (!ReferenceEquals(_kept, _draft?.Scene))
+            if (_isStale || !ReferenceEquals(_kept, _draft?.Scene))
             {
                 _kept = _draft?.Scene;
-                _seen = _kept?.Seen;
+                _seen = _kept?.Seen is { } seen && _near is { } near ? seen with { View = near } : _kept?.Seen;
+                _isStale = false;
             }
 
             return _seen;
         }
     }
 
-    /// <summary>The scene with all its shots, not as the open one has it.</summary>
+    /// <summary>The scene with all its shots, not as the open one has it. Its view is the one to render, also while an image is looked at from near.</summary>
     public Scene? Whole => _draft?.Scene;
 
     /// <summary>The shot that is being worked on, or null.</summary>
@@ -77,6 +94,14 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
 
     /// <summary>Whether only the selected objects are shown.</summary>
     public bool IsAlone { get; private set; }
+
+    /// <summary>Whether a single image is shown alone, whose mask can be painted.</summary>
+    public bool CanBrush => IsAlone && _selected.Count == 1 && _draft?.Scene.Find(_selected[0]) is { Kind: PieceKind.Picture, Hidden: false };
+
+    /// <summary>Whether a drag paints instead of moving the image.</summary>
+    public bool IsBrushing => _brushes && CanBrush;
+
+    public BrushSettings Brush { get; private set; } = new();
 
     /// <summary>Whether looks and color corrections are left out for the moment, to compare.</summary>
     public bool IsPlain { get; private set; }
@@ -96,7 +121,7 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
 
     public void Close()
     {
-        (Project, _draft, IsAlone, IsPlain) = (null, null, false, false);
+        (Project, _draft, IsAlone, IsPlain, _near) = (null, null, false, false, null);
         _selected.Clear();
         Changed?.Invoke();
     }
@@ -154,9 +179,26 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
 
     public void Look(Func<Viewpoint, Viewpoint> change)
     {
-        if (_draft is { } draft && change(draft.Scene.View) is { IsValid: true } view && draft.Look(view))
+        if (_near is { } near)
+        {
+            if (change(near) is { IsValid: true } nearer)
+            {
+                LookFromNear(nearer);
+            }
+        }
+        else if (_draft is { } draft && change(draft.Scene.View) is { IsValid: true } view && draft.Look(view))
         {
             Keep();
+        }
+    }
+
+    /// <summary>Looks at something from elsewhere for a while. The view of the scene stays, and null returns to it.</summary>
+    public void LookFromNear(Viewpoint? view)
+    {
+        if (_near != view)
+        {
+            (_near, _isStale) = (view, true);
+            Changed?.Invoke();
         }
     }
 
@@ -178,15 +220,27 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
 
     public void Use(SceneTool tool)
     {
-        Tool = tool;
+        (Tool, _brushes) = (tool, false);
         Changed?.Invoke();
     }
 
     public void ShowAlone(bool alone)
     {
         IsAlone = alone && _selected.Count > 0;
+        _brushes = true;
         Changed?.Invoke();
     }
+
+    /// <summary>Takes the brush in hand, or changes it.</summary>
+    public void UseBrush(Func<BrushSettings, BrushSettings> change)
+    {
+        (Brush, _brushes) = (change(Brush), true);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Replaces the strokes on an image.</summary>
+    public void Paint(string id, IReadOnlyList<BrushStroke> strokes) =>
+        Change(scene => scene.With(piece => piece.Id == id, piece => piece with { Strokes = strokes }));
 
     public void ShowPlain(bool plain)
     {
@@ -458,7 +512,7 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     /// <summary>Makes a shot of the view and goes into it. It starts with the light, looks and color the open shot has for itself.</summary>
     public void KeepShot(string name)
     {
-        var shot = (OpenShot ?? new Shot(string.Empty, name, Viewpoint.Default)) with { Id = NewId(), Name = name, View = Scene!.View };
+        var shot = (OpenShot ?? new Shot(string.Empty, name, Viewpoint.Default)) with { Id = NewId(), Name = name, View = Whole!.View };
         ChangeShots(scene => scene with { Shots = [.. scene.Shots, shot] });
         Enter(shot.Id);
     }
@@ -466,6 +520,12 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     /// <summary>Goes into a shot and looks from there. Null leaves the open one and keeps the view.</summary>
     public void Enter(string? id)
     {
+        if (CanBrush)
+        {
+            // The view of the shot is what the user wants to see now.
+            ShowAlone(false);
+        }
+
         if (_draft is { } draft && draft.Enter(id is null ? null : draft.Scene.FindShot(id)))
         {
             Keep();
@@ -474,7 +534,7 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
 
     public void ChangeShot(Func<Shot, Scene, Shot> change)
     {
-        if (OpenShot is { Id: var id } && Scene is { } seen)
+        if (OpenShot is { Id: var id } && Whole?.Seen is { } seen)
         {
             ChangeShots(scene => scene with { Shots = scene.Shots.Select(shot => shot.Id == id ? change(shot, seen) : shot).ToArray() });
         }

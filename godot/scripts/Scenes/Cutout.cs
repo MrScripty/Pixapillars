@@ -137,7 +137,7 @@ public static class Cutout
         }
     }
 
-    private static float Distance(float red, float green, float blue) => MathF.Sqrt(((red * red) + (green * green) + (blue * blue)) / 3) * 1.7f;
+    internal static float Distance(float red, float green, float blue) => MathF.Sqrt(((red * red) + (green * green) + (blue * blue)) / 3) * 1.7f;
 
     /// <summary>The middle value of each channel along the border, which an object that touches it doesn't disturb.</summary>
     private static (float Red, float Green, float Blue) BorderColor(ReadOnlySpan<byte> rgb, int width, int height)
@@ -173,14 +173,17 @@ public sealed record Mask(byte[] Values, int Width, int Height)
     private const float Least = 0.6f;
 
     /// <summary>Whether anything of the image shows at a place, given in fractions of its size from the top left.</summary>
-    public bool Shows(float x, float y)
+    public bool Shows(float x, float y) => At(x, y) >= Least * 255;
+
+    /// <summary>The value at a place, given in the same way.</summary>
+    public float At(float x, float y)
     {
         // Between the pixels as the graphics card does it, since a small mask is drawn much enlarged.
         var (left, right, across) = Neighbors(x, Width);
         var (top, bottom, down) = Neighbors(y, Height);
-        return Mix(Mix(At(left, top), At(right, top), across), Mix(At(left, bottom), At(right, bottom), across), down) >= Least * 255;
+        return Mix(Mix(Pixel(left, top), Pixel(right, top), across), Mix(Pixel(left, bottom), Pixel(right, bottom), across), down);
 
-        float At(int column, int row) => Values[(row * Width) + column];
+        float Pixel(int column, int row) => Values[(row * Width) + column];
 
         static float Mix(float from, float to, float share) => from + ((to - from) * share);
 

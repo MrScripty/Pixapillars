@@ -113,8 +113,13 @@ The images of the project's groups, or those on the wall, are at the bottom: cli
   compass in the corner, where a click on an axis looks from there. **Camera** has the lens and blur.
 - **Floor** at the top shows or hides the floor.
 - **Object** has the exact place of what is selected. Drag sideways on a number to change it, or click to type. Shift makes
-  the drag finer, Ctrl moves in steps, and Escape or a right-click takes it back. All number boxes work like this. Images can be cut out from an even background, or shown in their exact
-  colors whatever the light.
+  the drag finer, Ctrl moves in steps, and Escape or a right-click takes it back. All number boxes work like this. Images can
+  be shown in their exact colors whatever the light.
+- **Cut out**, there too, removes an even background from an image. To refine that, or to cut out an image by hand, press **/**
+  or **Refine with a brush**: the image is shown alone and from the front, what is cut away is red, and a drag cuts more away or
+  brings it back. Ctrl does the opposite meanwhile, **X** switches, **[** and **]** change the size, and scrolling zooms to the
+  pointer. **Only similar colors** paints just what looks like the place you begin on, such as background between leaves. Cut out
+  can still be changed afterwards; the strokes stay on top of it. **/** again returns to the scene.
 - **Look** has the material: paint, gloss, metal, varnish and glow, with ready-made ones such as gold and clay. Set it for
   everything, for a group, for one object or by a rule. The closest setting wins, and what isn't set comes from the wider
   one, so a change to a group reaches all its objects but leaves alone what you set for one of them. **Save** keeps a look for all

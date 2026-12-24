@@ -42,6 +42,13 @@ public static class SceneKeys
             (". or F   Home", "Show what is selected, show all"),
             ("/", "Only what is selected"),
         ]),
+        ("Brush, for an image shown alone with /",
+        [
+            ("Drag", "Cut away or bring back"),
+            ("Ctrl+drag   X", "The opposite, switch"),
+            ("[   ]", "Smaller, larger"),
+            ("Wheel, middle drag", "Zoom to the pointer, move; with Shift turn"),
+        ]),
         ("Other",
         [
             ("C", "Hold to compare without looks"),

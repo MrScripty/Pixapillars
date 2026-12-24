@@ -10,6 +10,7 @@ namespace Pixapillars.App;
 /// Blender. An object or one of its handles is dragged with the chosen tool,
 /// a drag beside them selects, and the middle or right button moves the camera.
 /// What a key begins, such as moving with G, is a <see cref="SceneGrip"/>.
+/// On a single image that is shown alone, a drag paints its mask.
 /// </summary>
 public sealed partial class SceneCanvas : Control
 {
@@ -20,7 +21,12 @@ public sealed partial class SceneCanvas : Control
     private const float SnapDegrees = 15;
     private const float Margin = 20;
     private const float Breathing = 1.2f;
+    private const float FacedMargin = 1.06f;
     private const float SteepestTilt = 89;
+
+    /// <summary>A stroke gets a new point after this part of its size, which can't be told from drawing each pixel.</summary>
+    private const float StrokeStep = 0.1f;
+    private const float LeastStrokeStep = 0.0004f;
     private readonly Studio _studio;
     private readonly SceneDesk _desk;
     private readonly SceneStage _stage;
@@ -45,6 +51,10 @@ public sealed partial class SceneCanvas : Control
     private Vector2 _pulled;
     private Dictionary<string, Placement> _before = [];
     private bool _stood;
+    private Vector2? _pointer;
+    private string? _faced;
+    private BrushStroke? _stroke;
+    private IReadOnlyList<BrushStroke> _strokesBefore = [];
 
     public SceneCanvas(Studio studio, SceneStage stage)
     {
@@ -62,7 +72,7 @@ public sealed partial class SceneCanvas : Control
         _marks = new Marks(this);
         MouseExited += () =>
         {
-            _hovered = null;
+            (_hovered, _pointer) = (null, null);
             _marks.QueueRedraw();
         };
         this.With(_picture, _marks.Fill(), _compass);
@@ -89,6 +99,7 @@ public sealed partial class SceneCanvas : Control
         Orbit,
         Pan,
         Zoom,
+        Brush,
     }
 
     /// <summary>While a picture is rendered, the stage has another size and must be left alone.</summary>
@@ -109,8 +120,27 @@ public sealed partial class SceneCanvas : Control
             return;
         }
 
+        if (_gesture == Gesture.Brush && !_desk.IsBrushing)
+        {
+            _gesture = Gesture.None;
+            _desk.Settle();
+            return;
+        }
+
         Fit();
-        _stage.Show(scene, _desk, _desk.IsAlone ? _desk.Selected.Select(piece => piece.Id).ToArray() : null, _desk.IsPlain);
+        if (Face())
+        {
+            // The desk changed by that, and this was called again.
+            return;
+        }
+
+        _stage.Show(
+            scene,
+            _desk,
+            _desk.IsAlone ? _desk.Selected.Select(piece => piece.Id).ToArray() : null,
+            _desk.IsPlain,
+            _desk.IsBrushing ? _desk.Current!.Id : null,
+            _desk.Brush.ShowsCut);
         ShowGrade();
         _marks.QueueRedraw();
     }
@@ -181,16 +211,17 @@ public sealed partial class SceneCanvas : Control
     /// <summary>Returns whether there was something to stop.</summary>
     public bool Stop()
     {
-        var wasBusy = _boxNext || _gesture is Gesture.Object or Gesture.Box;
+        var wasBusy = _boxNext || _gesture is Gesture.Object or Gesture.Box or Gesture.Brush;
         _boxNext = false;
-        if (_gesture == Gesture.Object && _dragging)
-        {
-            _desk.Cancel();
-        }
-
+        var isUndone = _gesture == Gesture.Brush || (_gesture == Gesture.Object && _dragging);
         if (wasBusy)
         {
             (_gesture, _dragging, _selectOnRelease) = (Gesture.None, false, false);
+            if (isUndone)
+            {
+                _desk.Cancel();
+            }
+
             _marks.QueueRedraw();
         }
 
@@ -313,12 +344,12 @@ public sealed partial class SceneCanvas : Control
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right } when Stop():
                 break;
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp } wheel:
-                Zoom(MathF.Pow(1.12f, -Turns(wheel)));
+                ZoomTo(MathF.Pow(1.12f, -Turns(wheel)), wheel.Position);
                 break;
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown } wheel:
-                Zoom(MathF.Pow(1.12f, Turns(wheel)));
+                ZoomTo(MathF.Pow(1.12f, Turns(wheel)), wheel.Position);
                 break;
-            case InputEventMouseButton { Pressed: true, DoubleClick: true, ButtonIndex: MouseButton.Left }:
+            case InputEventMouseButton { Pressed: true, DoubleClick: true, ButtonIndex: MouseButton.Left } when !_desk.IsBrushing:
                 FrameSelection();
                 break;
             case InputEventMouseButton { Pressed: true } press when _gesture == Gesture.None:
@@ -364,12 +395,19 @@ public sealed partial class SceneCanvas : Control
         // Alt makes a drag of the left button one of the middle button, for those who have none.
         if (press.ButtonIndex is MouseButton.Middle or MouseButton.Right || (press.ButtonIndex == MouseButton.Left && press.AltPressed))
         {
-            _gesture = press.ShiftPressed ? Gesture.Pan : press.CtrlPressed ? Gesture.Zoom : Gesture.Orbit;
+            // An image that is painted is flat, so moving over it is wanted more than turning.
+            _gesture = press.CtrlPressed ? Gesture.Zoom : press.ShiftPressed != _desk.IsBrushing ? Gesture.Pan : Gesture.Orbit;
             return;
         }
 
         if (press.ButtonIndex != MouseButton.Left)
         {
+            return;
+        }
+
+        if (_desk.IsBrushing && !_boxNext)
+        {
+            BeginStroke(press.Position, press.CtrlPressed);
             return;
         }
 
@@ -413,6 +451,13 @@ public sealed partial class SceneCanvas : Control
         if (_gesture == Gesture.Handle)
         {
             Steer(motion);
+            return;
+        }
+
+        _pointer = motion.Position;
+        if (_gesture == Gesture.Brush)
+        {
+            GoOn(motion.Position);
             return;
         }
 
@@ -474,6 +519,17 @@ public sealed partial class SceneCanvas : Control
             if (release.ButtonIndex == MouseButton.Left)
             {
                 EndGrip(keep: true);
+            }
+
+            return;
+        }
+
+        if (_gesture == Gesture.Brush)
+        {
+            if (release.ButtonIndex == MouseButton.Left)
+            {
+                (_gesture, _stroke) = (Gesture.None, null);
+                _desk.Settle();
             }
 
             return;
@@ -561,8 +617,135 @@ public sealed partial class SceneCanvas : Control
         _marks.QueueRedraw();
     }
 
+    /// <summary>
+    /// Looks straight at an image when its mask can be painted, and from where
+    /// the scene is seen when that ends. Returns whether anything changed.
+    /// </summary>
+    private bool Face()
+    {
+        var id = _desk.CanBrush ? _desk.Current!.Id : null;
+        if (id == _faced)
+        {
+            return false;
+        }
+
+        if (id is null)
+        {
+            _faced = null;
+            _desk.LookFromNear(null);
+            return true;
+        }
+
+        if (_stage.Board(id) is not { } board || _desk.Scene is not { } scene)
+        {
+            // Not loaded yet.
+            return false;
+        }
+
+        _faced = id;
+        var facing = board.Right.Cross(board.Up).Normalized();
+        var tilt = Math.Clamp(Mathf.RadToDeg(MathF.Asin(Math.Clamp(facing.Y, -1, 1))), -SteepestTilt, SteepestTilt);
+        var view = new Viewpoint(SceneFinder.To(board.Middle), Mathf.RadToDeg(MathF.Atan2(facing.X, facing.Z)), tilt, 1, scene.View.Lens);
+        var camera = SceneStage.CameraPlace(view).Basis;
+        var tall = MathF.Tan(Mathf.DegToRad(view.FieldOfView / 2));
+        var distance = Math.Max(Half(camera.X) / (tall * scene.FrameShape.Aspect), Half(camera.Y) / tall) * FacedMargin;
+        _desk.LookFromNear(view with { Distance = Math.Clamp(distance, 0.05f, 2000) });
+        return true;
+
+        float Half(Vector3 way) => Math.Abs(board.Right.Dot(way)) + Math.Abs(board.Up.Dot(way));
+    }
+
+    /// <summary>Zooms, while painting so that what is under the pointer stays there.</summary>
+    private void ZoomTo(float factor, Vector2 position)
+    {
+        if (!_desk.IsBrushing || OnImage(position) is not { } at)
+        {
+            Zoom(factor);
+            return;
+        }
+
+        _desk.Look(view => Math.Clamp(view.Distance * factor, 0.05f, 2000) is var distance
+            ? view with { Distance = distance, Target = SceneFinder.To(at.Point + ((SceneFinder.From(view.Target) - at.Point) * (distance / view.Distance))) }
+            : view);
+        _marks.QueueRedraw();
+    }
+
+    /// <summary>The place under the pointer on the image that is painted, also beside it: in fractions of the image, and in the scene.</summary>
+    private (Vector2 Place, Vector3 Point)? OnImage(Vector2 position)
+    {
+        if (_desk.Current is not { } piece || _stage.Board(piece.Id) is not { } board
+            || _finder.OnPlane(position, board.Right.Cross(board.Up).Normalized(), board.Middle) is not { } point)
+        {
+            return null;
+        }
+
+        var away = point - board.Middle;
+        return (new Vector2(0.5f + (away.Dot(board.Right) / board.Right.LengthSquared() / 2), 0.5f - (away.Dot(board.Up) / board.Up.LengthSquared() / 2)), point);
+    }
+
+    /// <summary>The radius of the brush at a point, as a part of the longer edge of the image, and how far that reaches to its right and up in the scene.</summary>
+    private (float Size, Vector3 Right, Vector3 Up)? BrushAt(Vector3 point)
+    {
+        if (_desk.Current is not { Picture: { } name } piece || _desk.Find(name) is not { } image || _stage.Board(piece.Id) is not { } board)
+        {
+            return null;
+        }
+
+        // A stretched image also stretches the brush, since it paints on the image and not on the scene.
+        float longer = Math.Max(image.Width, image.Height);
+        var (right, up) = (board.Right * 2 * longer / image.Width, board.Up * 2 * longer / image.Height);
+        var edge = MathF.Sqrt(right.Length() * up.Length());
+        var size = Math.Clamp(_desk.Brush.Size * _finder.PerPixel(point, _desk.Scene!.View) / edge, BrushStroke.Thinnest, BrushStroke.Widest);
+        return (size, right * size, up * size);
+    }
+
+    private void BeginStroke(Vector2 position, bool isOpposite)
+    {
+        if (OnImage(position) is not { } at || _desk.Current is not { } piece || BrushAt(at.Point) is not { } brush)
+        {
+            return;
+        }
+
+        if (piece.Strokes.Count >= Piece.MostStrokes)
+        {
+            _studio.Say($"An image can have {Piece.MostStrokes} strokes.");
+            return;
+        }
+
+        _gesture = Gesture.Brush;
+        _strokesBefore = piece.Strokes;
+        _stroke = new BrushStroke(_desk.Brush.Keeps != isOpposite, brush.Size, _desk.Brush.MatchesColor, StrokePath.From(at.Place.X, at.Place.Y));
+        _desk.Begin();
+        _desk.Paint(piece.Id, [.. _strokesBefore, _stroke]);
+    }
+
+    private void GoOn(Vector2 position)
+    {
+        _marks.QueueRedraw();
+        if (_stroke is not { } stroke || OnImage(position) is not { } at || _desk.Current is not { } piece)
+        {
+            return;
+        }
+
+        var (x, y) = stroke.Path[stroke.Path.Count - 1];
+        if (at.Place.DistanceTo(new Vector2(x, y)) >= Math.Max(LeastStrokeStep, stroke.Size * StrokeStep))
+        {
+            _stroke = stroke with { Path = stroke.Path.To(at.Place.X, at.Place.Y) };
+            _desk.Paint(piece.Id, [.. _strokesBefore, _stroke]);
+        }
+    }
+
     private void Hover(Vector2 position)
     {
+        _pointer = position;
+        if (_desk.IsBrushing && !_boxNext)
+        {
+            _hovered = null;
+            MouseDefaultCursorShape = CursorShape.Cross;
+            _marks.QueueRedraw();
+            return;
+        }
+
         var hovered = _boxNext ? null : SceneHandles.At(Handles(), position);
         if (hovered != _hovered)
         {
@@ -578,7 +761,7 @@ public sealed partial class SceneCanvas : Control
     /// <summary>The handles of the chosen tool. There are none while something is under way.</summary>
     private IReadOnlyList<SceneHandles.Handle> Handles()
     {
-        if (_grip is not null || _dragging || _desk.IsPlain || IsRendering || _desk.Scene is not { } scene)
+        if (_grip is not null || _dragging || _desk.IsPlain || _desk.IsBrushing || IsRendering || _desk.Scene is not { } scene)
         {
             return [];
         }
@@ -709,7 +892,7 @@ public sealed partial class SceneCanvas : Control
             return;
         }
 
-        if (_desk.IsPlain || scene.Grade.Colors.IsNeutral)
+        if (_desk.IsPlain || _desk.IsBrushing || scene.Grade.Colors.IsNeutral)
         {
             _print.SetShaderParameter("table_size", 0f);
         }
@@ -786,24 +969,13 @@ public sealed partial class SceneCanvas : Control
                 this.DrawText(words, (Size.X - width) / 2, width + 2, Fonts.Medium, 15, Palette.Text, frame.GetCenter().Y);
             }
 
-            foreach (var piece in _canvas._desk.Selected)
+            if (_canvas._desk.IsBrushing && _canvas._grip is null)
             {
-                if (_canvas._stage.Corners(piece.Id) is not { } corners)
-                {
-                    continue;
-                }
-
-                var places = corners.Select(corner => _canvas._stage.Place(corner) * frame.Size + frame.Position).ToArray();
-                if (places.Any(place => place is null))
-                {
-                    continue;
-                }
-
-                foreach (var (from, to) in Edges)
-                {
-                    DrawLine(places[from]!.Value, places[to]!.Value, new Color(0, 0, 0, 0.35f), 3, antialiased: true);
-                    DrawLine(places[from]!.Value, places[to]!.Value, Palette.Text with { A = 0.85f }, 1.2f, antialiased: true);
-                }
+                DrawBrush();
+            }
+            else
+            {
+                DrawBoxes(frame);
             }
 
             SceneHandles.Draw(this, _canvas._desk.Tool, _canvas.Handles(), _canvas._hovered);
@@ -825,6 +997,51 @@ public sealed partial class SceneCanvas : Control
             {
                 DrawStyleBox(Boxes.Outline(Palette.Safelight, 3, 2), frame.Grow(3));
             }
+        }
+
+        /// <summary>The outlines of what is selected.</summary>
+        private void DrawBoxes(Rect2 frame)
+        {
+            foreach (var piece in _canvas._desk.Selected)
+            {
+                if (_canvas._stage.Corners(piece.Id) is not { } corners)
+                {
+                    continue;
+                }
+
+                var places = corners.Select(corner => _canvas._stage.Place(corner) * frame.Size + frame.Position).ToArray();
+                if (places.Any(place => place is null))
+                {
+                    continue;
+                }
+
+                foreach (var (from, to) in Edges)
+                {
+                    DrawLine(places[from]!.Value, places[to]!.Value, new Color(0, 0, 0, 0.35f), 3, antialiased: true);
+                    DrawLine(places[from]!.Value, places[to]!.Value, Palette.Text with { A = 0.85f }, 1.2f, antialiased: true);
+                }
+            }
+        }
+
+        /// <summary>What the brush would cover where the pointer is.</summary>
+        private void DrawBrush()
+        {
+            const int Corners = 64;
+            if (_canvas._pointer is not { } pointer || _canvas.OnImage(pointer) is not { } at || _canvas.BrushAt(at.Point) is not { } brush)
+            {
+                return;
+            }
+
+            var ring = Enumerable.Range(0, Corners + 1).Select(corner => corner * Mathf.Tau / Corners)
+                .Select(angle => _canvas._finder.OnCanvas(at.Point + (brush.Right * MathF.Cos(angle)) + (brush.Up * MathF.Sin(angle)))).ToArray();
+            if (ring.Any(point => point is null))
+            {
+                return;
+            }
+
+            var points = ring.Select(point => point!.Value).ToArray();
+            DrawPolyline(points, new Color(0, 0, 0, 0.6f), 3.5f, antialiased: true);
+            DrawPolyline(points, Palette.Text, 1.5f, antialiased: true);
         }
 
         private void DrawPointer(SceneGrip grip)

@@ -113,7 +113,7 @@ public static class ProjectTests
     private static Task DamagedProject() => InProjects(async (root, _, walls, store) =>
     {
         await store.SaveAsync(new Project("good", "Castle game", DateTimeOffset.Now), default);
-        string[] damaged = ["{\"schemaVersion\":1,\"na", "{\"schemaVersion\":4,\"name\":\"x\",\"groups\":[],\"scenes\":[],\"looks\":[]}", "{\"schemaVersion\":2,\"name\":\"x\",\"groups\":[]}", "{\"schemaVersion\":1,\"name\":\"x\",\"groups\":[{\"id\":\"g\",\"name\":\"y\",\"images\":[null]}]}",
+        string[] damaged = ["{\"schemaVersion\":1,\"na", "{\"schemaVersion\":5,\"name\":\"x\",\"groups\":[],\"scenes\":[],\"looks\":[]}", "{\"schemaVersion\":2,\"name\":\"x\",\"groups\":[]}", "{\"schemaVersion\":1,\"name\":\"x\",\"groups\":[{\"id\":\"g\",\"name\":\"y\",\"images\":[null]}]}",
             "{\"schemaVersion\":2,\"name\":\"x\",\"groups\":[],\"looks\":[],\"scenes\":[{\"id\":\"s\",\"name\":\"y\",\"frame\":\"7:5\"}]}"];
         for (var index = 0; index < damaged.Length; index++)
         {
@@ -185,7 +185,7 @@ public static class ProjectTests
     private static string Ids(IPictureSet set) => string.Join(' ', set.Images.Select(image => image.Id));
 
     /// <summary>Two walls with two pictures each, a1 and a2, b1 and b2, and an empty place for projects.</summary>
-    private static Task InProjects(Func<string, GalleryStore, IReadOnlyList<Wall>, ProjectStore, Task> test) => LibraryTests.InGallery(async (gallery, store) =>
+    internal static Task InProjects(Func<string, GalleryStore, IReadOnlyList<Wall>, ProjectStore, Task> test) => LibraryTests.InGallery(async (gallery, store) =>
     {
         foreach (var letter in "ab")
         {

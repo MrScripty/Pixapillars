@@ -38,7 +38,9 @@ public sealed partial class SceneRoom : Control
     private readonly Dropdown _frame;
     private readonly UiButton _render = new("Render image", null, ButtonKind.Primary);
     private readonly ScrollContainer[] _pages;
+    private readonly Segmented _tabs = new("Settings", ("Object", null), ("Look", null), ("Light", null), ("Color", "Color grading"), ("Render", "Size, shots and finishing")) { Selected = 0 };
     private bool _framesAll;
+    private bool _wasBrushing;
 
     public SceneRoom(Studio studio, PopoverLayer popovers)
     {
@@ -55,7 +57,6 @@ public sealed partial class SceneRoom : Control
         _work = new RenderWork(studio, _renderer);
 
         AddChild(new ColorRect { Color = Palette.Wall }.Fill());
-        var tabs = new Segmented("Settings", ("Object", null), ("Look", null), ("Light", null), ("Color", "Color grading"), ("Render", "Size, shots and finishing")) { Selected = 0 };
         var render = new RenderPanel(studio, popovers, _work);
         _light = new LightPanel(studio, popovers);
         _pages =
@@ -66,7 +67,7 @@ public sealed partial class SceneRoom : Control
             Page(new GradePanel(_desk, studio.Grader)),
             Page(render),
         ];
-        tabs.Chosen += ShowPage;
+        _tabs.Chosen += ShowPage;
         ShowPage(0);
 
         var lamp = new UiButton("Add lamp", "lamp");
@@ -79,7 +80,7 @@ public sealed partial class SceneRoom : Control
         var listScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }.Grow(vertical: true);
         listScroll.AddChild(Layouts.Pad(new SceneList(_desk), 0, 0, 8, 8).Grow());
         var left = Side(ListWidth, new VBoxContainer().Gap(10).With(new ShotList(_desk, popovers), Layouts.Text("In the scene", 15, font: Fonts.Strong), listScroll, lamp), 16, 8);
-        var right = Side(PanelWidth, new VBoxContainer().Gap(14).With(Layouts.Pad(tabs, 0, 0, 12, 0)).With(_pages), 20, 8);
+        var right = Side(PanelWidth, new VBoxContainer().Gap(14).With(Layouts.Pad(_tabs, 0, 0, 12, 0)).With(_pages), 20, 8);
 
         var tray = new PanelContainer();
         tray.AddThemeStyleboxOverride("panel", Boxes.Round(Palette.Panel, 0, 16, 10));
@@ -99,7 +100,7 @@ public sealed partial class SceneRoom : Control
         render.UsdAsked += () =>
         {
             studio.Say("Exporting the scene…");
-            _ = _usd.ExportAsync(_desk.Project!, _desk.Whole!, _desk.Scene!.View);
+            _ = _usd.ExportAsync(_desk.Project!, _desk.Whole!, _desk.Whole!.View);
         };
         _work.Arrived += () =>
         {
@@ -214,6 +215,7 @@ public sealed partial class SceneRoom : Control
             : _assets.Loading > 0 ? $"Loading {Words.Count(_assets.Loading, "file", "files")}…"
             : _canvas.AwaitsBox ? "Drag a box around what to select. Shift adds to the selection, Ctrl takes out."
             : _canvas.IsGripping ? "Click to keep it, Esc to take it back. X, Y or Z hold it to an axis, and a typed number is exact."
+            : _desk.IsBrushing ? $"Drag to {(_desk.Brush.Keeps ? "bring back" : "cut away")}, with Ctrl the opposite. [ and ] change the size, the wheel zooms, the middle button moves. / when done."
             : isSelected ? "G move, R turn, S size, Shift+D duplicate, X take out. The middle mouse button turns the camera."
             : "Click an object, or drag a box around several. The middle mouse button turns the camera.";
     }
@@ -227,6 +229,12 @@ public sealed partial class SceneRoom : Control
 
         switch (key.Keycode)
         {
+            case Key.X when _desk.IsBrushing && key is { CtrlPressed: false, AltPressed: false, Echo: false }:
+                _desk.UseBrush(brush => brush with { Keeps = !brush.Keeps });
+                break;
+            case Key.Bracketleft or Key.Bracketright when _desk.IsBrushing:
+                _desk.UseBrush(brush => brush.Sized(key.Keycode == Key.Bracketleft ? Math.Min(brush.Size - 1, brush.Size / 1.15f) : Math.Max(brush.Size + 1, brush.Size * 1.15f)));
+                break;
             case Key.Z when key is { CtrlPressed: true, ShiftPressed: true }:
             case Key.Y when key.CtrlPressed:
                 _desk.Redo();
@@ -406,7 +414,15 @@ public sealed partial class SceneRoom : Control
         _project.Text = _desk.Project!.Name;
         _undo.Disabled = !_desk.CanUndo;
         _redo.Disabled = !_desk.CanRedo;
-        _tool.Selected = (int)_desk.Tool;
+        _tool.Selected = _desk.IsBrushing ? -1 : (int)_desk.Tool;
+        if (_desk.IsBrushing && !_wasBrushing)
+        {
+            // The brush has its controls there.
+            _tabs.Selected = 0;
+            ShowPage(0);
+        }
+
+        _wasBrushing = _desk.IsBrushing;
         _alone.Disabled = _desk.Selected.Count == 0;
         _alone.IconColor = _desk.IsAlone ? Palette.Safelight : null;
         _alone.QueueRedraw();

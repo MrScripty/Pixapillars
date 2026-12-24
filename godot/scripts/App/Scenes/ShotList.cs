@@ -70,7 +70,7 @@ public sealed partial class ShotList : VBoxContainer
             _light.SetPressedNoSignal(open.Light is not null);
             _looks.SetPressedNoSignal(open.Looks is not null);
             _color.SetPressedNoSignal(open.Grade is not null);
-            _view.Visible = open.View != scene.View;
+            _view.Visible = open.View != _desk.Whole!.View;
         }
     }
 

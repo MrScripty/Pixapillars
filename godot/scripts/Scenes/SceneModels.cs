@@ -55,6 +55,9 @@ public sealed record PictureName(string Wall, string Image);
 /// <summary>One object of a scene.</summary>
 public sealed record Piece(string Id, string Name, PieceKind Kind, Placement Placement)
 {
+    public const int MostStrokes = 2000;
+    private readonly IReadOnlyList<BrushStroke> _strokes = [];
+
     /// <summary>What it shows. Only a lamp has none.</summary>
     public PictureName? Picture { get; init; }
 
@@ -71,12 +74,25 @@ public sealed record Piece(string Id, string Name, PieceKind Kind, Placement Pla
     /// <summary>For an image: how different from its border something must be to stay. Nothing is cut away at 0.</summary>
     public float Cutout { get; init; }
 
+    /// <summary>For an image: what a brush cut away or brought back after that, in this order.</summary>
+    public IReadOnlyList<BrushStroke> Strokes
+    {
+        get => _strokes;
+
+        // No strokes are always the same none, so that pieces compare as equal.
+        init => _strokes = value is { Count: 0 } ? [] : value;
+    }
+
+    /// <summary>For an image: whether anything of it is left out.</summary>
+    [JsonIgnore]
+    public bool IsCut => Cutout > 0 || Strokes.Count > 0;
+
     /// <summary>What is set for this object alone.</summary>
     public Look Look { get; init; } = Look.Unset;
 
     [JsonIgnore]
     public bool IsValid => Id is { Length: > 0 } && Name is not null && Placement is { IsValid: true } && Look is { IsValid: true }
-        && Sound.Within(Cutout, 0, 1)
+        && Sound.Within(Cutout, 0, 1) && Strokes is { Count: <= MostStrokes } && Strokes.All(stroke => stroke is { IsValid: true })
         && (Kind == PieceKind.Lamp
             ? Lamp is { IsValid: true } && Picture is null
             : Enum.IsDefined(Kind) && Lamp is null && Picture is { Wall.Length: > 0, Image.Length: > 0 });

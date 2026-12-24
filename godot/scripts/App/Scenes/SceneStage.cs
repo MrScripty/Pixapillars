@@ -115,6 +115,8 @@ public sealed partial class SceneStage : SubViewport
     private ISceneSource? _source;
     private IReadOnlyCollection<string>? _alone;
     private bool _plain;
+    private string? _brushed;
+    private bool _showsCut;
     private int _still;
     private int? _measured;
     private int _measuring;
@@ -209,12 +211,14 @@ public sealed partial class SceneStage : SubViewport
     /// <summary>
     /// Shows a scene. With names of objects to show alone, everything else is
     /// left out. Plain leaves out every look and color correction, to compare.
+    /// An image that is brushed is shown as it is, without light on it and
+    /// without the floor, and what is cut out of it can be shown in red.
     /// </summary>
-    public void Show(Scene scene, ISceneSource source, IReadOnlyCollection<string>? alone = null, bool plain = false)
+    public void Show(Scene scene, ISceneSource source, IReadOnlyCollection<string>? alone = null, bool plain = false, string? brushed = null, bool showsCut = false)
     {
         // Selecting something changes nothing here, and drawing it again would only cost.
-        var isSame = ReferenceEquals(scene, _scene) && plain == _plain && (alone ?? []).SequenceEqual(_alone ?? []);
-        (_scene, _source, _alone, _plain) = (scene, source, alone, plain);
+        var isSame = ReferenceEquals(scene, _scene) && plain == _plain && brushed == _brushed && showsCut == _showsCut && (alone ?? []).SequenceEqual(_alone ?? []);
+        (_scene, _source, _alone, _plain, _brushed, _showsCut) = (scene, source, alone, plain, brushed, showsCut);
         if (!isSame)
         {
             Apply();
@@ -243,7 +247,7 @@ public sealed partial class SceneStage : SubViewport
             var hash = default(HashCode);
             foreach (var piece in _scene!.Pieces.Where(piece => piece.Kind != PieceKind.Lamp && _bodies[piece.Id].Root.Visible))
             {
-                hash.Add((piece.Id, piece.Placement, piece.Cutout, _bodies[piece.Id].Key, _plain ? Look.Unset : _scene.LookOf(piece, _source!.TextOf)));
+                hash.Add((piece.Id, piece.Placement, piece.Cutout, piece.Strokes, _bodies[piece.Id].Key, _plain ? Look.Unset : _scene.LookOf(piece, _source!.TextOf)));
             }
 
             hash.Add((_scene.Light.Floor, _scene.Light.FloorColor, _environment.SdfgiMinCellSize));
@@ -405,7 +409,19 @@ public sealed partial class SceneStage : SubViewport
         var away = -from.Z / direction.Z;
         var point = from + (direction * away);
         var place = new Vector2(0.5f + (point.X / body.Box.Size.X), 0.5f - (point.Y / body.Box.Size.Y));
-        return float.IsFinite(away) && away > 0 && new Rect2(0, 0, 1, 1).HasPoint(place) && picture.Shows(place, body.Cutout) ? point : null;
+        return float.IsFinite(away) && away > 0 && new Rect2(0, 0, 1, 1).HasPoint(place) && picture.Shows(place, body.Outline) ? point : null;
+    }
+
+    /// <summary>Where an image stands: its middle, and the way from there to its right and its upper edge. Null when it isn't shown.</summary>
+    public (Vector3 Middle, Vector3 Right, Vector3 Up)? Board(string id)
+    {
+        if (!_bodies.TryGetValue(id, out var body) || body.Picture is null || !body.Root.Visible)
+        {
+            return null;
+        }
+
+        var place = body.Root.GlobalTransform;
+        return (place * body.Box.GetCenter(), place.Basis.X * body.Box.Size.X / 2, place.Basis.Y * body.Box.Size.Y / 2);
     }
 
     /// <summary>The corners of the box around an object as it stands, or null when it isn't shown.</summary>
@@ -514,10 +530,16 @@ public sealed partial class SceneStage : SubViewport
 
         if (body.Picture is { } picture)
         {
-            body.Cutout = piece.Cutout;
+            if (body.Outline is null || (body.Cutout, body.Strokes) != (piece.Cutout, piece.Strokes))
+            {
+                (body.Cutout, body.Strokes, body.Outline) = (piece.Cutout, piece.Strokes, picture.CutOut(piece));
+            }
+
             var material = body.Materials[0];
+            material.SetShaderParameter("brushed", piece.Id == _brushed);
+            material.SetShaderParameter("shows_cut", _showsCut);
             material.SetShaderParameter("unlit", piece.Unlit);
-            material.SetShaderParameter("outline", piece.Cutout > 0 ? picture.Outline(piece.Cutout) : default(Variant));
+            material.SetShaderParameter("outline", body.Outline?.Texture ?? default(Variant));
         }
     }
 
@@ -737,9 +759,9 @@ public sealed partial class SceneStage : SubViewport
         _studioSky.SetShaderParameter("tone", new Color(tone.R, tone.G, tone.B));
         _environment.AmbientLightEnergy = light.Fill;
         _environment.BackgroundEnergyMultiplier = 1;
-        _environment.TonemapMode = light.ExactColors ? Godot.Environment.ToneMapper.Linear : Godot.Environment.ToneMapper.Agx;
-        _environment.TonemapExposure = MathF.Pow(2, light.Exposure);
-        _environment.GlowEnabled = light.Bloom > 0;
+        _environment.TonemapMode = light.ExactColors || _brushed is not null ? Godot.Environment.ToneMapper.Linear : Godot.Environment.ToneMapper.Agx;
+        _environment.TonemapExposure = _brushed is null ? MathF.Pow(2, light.Exposure) : 1;
+        _environment.GlowEnabled = light.Bloom > 0 && _brushed is null;
         _environment.GlowIntensity = 0.4f + light.Bloom;
         _environment.GlowBloom = light.Bloom * 0.25f;
         _environment.GlowHdrThreshold = 1.1f - (light.Bloom * 0.5f);
@@ -748,7 +770,7 @@ public sealed partial class SceneStage : SubViewport
         _environment.SdfgiMinCellSize = CellSize(scene);
 
         var reach = Math.Max(14, scene.View.Distance * 5);
-        _floor.Visible = light.Floor;
+        _floor.Visible = light.Floor && _brushed is null;
         _floor.MaterialOverride = backdrop is null && !isAround ? _floorMaterial : _catcherMaterial;
         _floor.Layers = layers.OfFloor();
         _floor.Scale = new Vector3(Reach(scene.View) * 2, 1, Reach(scene.View) * 2);
@@ -840,6 +862,11 @@ public sealed partial class SceneStage : SubViewport
         public PictureAsset? Picture { get; set; }
 
         public float Cutout { get; set; }
+
+        public IReadOnlyList<BrushStroke> Strokes { get; set; } = [];
+
+        /// <summary>What stays of an image, or null when all of it does.</summary>
+        public Outline? Outline { get; set; }
 
         public Light3D? Light { get; set; }
 

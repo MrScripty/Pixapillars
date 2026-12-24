@@ -8,6 +8,8 @@ render_mode cull_disabled, alpha_to_coverage;
 uniform sampler2D colors : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D outline : filter_linear, repeat_disable, hint_default_white;
 uniform bool unlit = false;
+uniform bool brushed = false; // its mask is being painted, so it is shown as it is
+uniform bool shows_cut = false;
 
 void fragment() {
 	vec4 pixel = texture(colors, UV);
@@ -19,7 +21,16 @@ void fragment() {
 	CLEARCOAT = unlit ? 0.0 : varnish;
 	CLEARCOAT_ROUGHNESS = SMOOTHEST;
 	EMISSION = color * (glow + (unlit ? 1.0 : 0.0));
-	ALPHA = min(pixel.a, texture(outline, UV).r);
+	float stays = texture(outline, UV).r;
+	if (brushed) {
+		// The step is where the image ends otherwise.
+		vec3 cut = pixel.rgb * 0.16 + vec3(0.2, 0.006, 0.012);
+		ALBEDO = vec3(0.0);
+		SPECULAR = METALLIC = CLEARCOAT = 0.0;
+		EMISSION = shows_cut ? mix(cut, pixel.rgb, smoothstep(0.55, 0.65, stays)) : pixel.rgb;
+		stays = shows_cut ? 1.0 : stays;
+	}
+	ALPHA = min(pixel.a, stays);
 	ALPHA_SCISSOR_THRESHOLD = 0.6;
 	ALPHA_ANTIALIASING_EDGE = 0.3;
 	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(colors, 0));

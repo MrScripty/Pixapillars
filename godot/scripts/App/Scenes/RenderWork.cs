@@ -57,11 +57,12 @@ public sealed class RenderWork(Studio studio, SceneRenderer renderer)
 
     public async Task StartAsync()
     {
-        if (Doing is not null || studio.Desk is not { Project: { } project, Scene: { Pieces.Count: > 0 } scene, Whole: { } whole } desk)
+        if (Doing is not null || studio.Desk is not { Project: { } project, Whole: { Pieces.Count: > 0 } whole } desk)
         {
             return;
         }
 
+        var scene = whole.Seen;
         var choices = studio.Preferences;
         var shots = choices.RendersAllShots && scene.Shots.Count > 0
             ? whole.Shots.Select(shot => (shot.Name, Scene: whole.In(shot))).ToArray()

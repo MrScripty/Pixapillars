@@ -125,7 +125,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
     private async Task<Model?> ModelAsync(Work work, Piece piece, GalleryImage image)
     {
         var isShape = piece.Kind == PieceKind.Shape;
-        var key = isShape ? image.Shape?.File ?? string.Empty : $"{image.Id} {piece.Cutout} {piece.Unlit}";
+        var key = isShape ? image.Shape?.File ?? string.Empty : $"{image.Id} {piece.Cutout} {piece.Unlit} {string.Concat(piece.Strokes)}";
         if (work.Models.TryGetValue(key, out var known))
         {
             return known;
@@ -146,7 +146,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
             meshes = [new UsdMesh("Board", [new(-x, y, 0), new(x, y, 0), new(x, -y, 0), new(-x, -y, 0)], [forward, forward, forward, forward], [new(0, 0), new(1, 0), new(1, 1), new(0, 1)], [0, 1, 2, 0, 2, 3])];
             model = new Model(file, new Aabb(new Vector3(-x, -y, -0.005f), new Vector3(2 * x, 2 * y, 0.01f)),
             [
-                ("Board", new UsdSurface { Colors = work.Texture(piece.Name, CutOut(picture, piece.Cutout)), Roughness = 0.85f, IsCutOut = piece.Cutout > 0 || picture.Opaque is not null, IsUnlit = piece.Unlit }),
+                ("Board", new UsdSurface { Colors = work.Texture(piece.Name, CutOut(picture, piece)), Roughness = 0.85f, IsCutOut = piece.IsCut || picture.Opaque is not null, IsUnlit = piece.Unlit }),
             ]);
         }
         else
@@ -202,16 +202,16 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
         return (meshes, surfaces);
     }
 
-    /// <summary>The image with its background made transparent.</summary>
-    private static Texture2D CutOut(PictureAsset picture, float tolerance)
+    /// <summary>The image with what is cut out of it made transparent.</summary>
+    private static Texture2D CutOut(PictureAsset picture, Piece piece)
     {
-        if (tolerance <= 0)
+        if (picture.CutOut(piece) is not { } cutout)
         {
             return picture.Texture;
         }
 
         using var image = picture.Texture.GetImage();
-        using var outline = picture.Outline(tolerance).GetImage();
+        using var outline = cutout.Texture.GetImage();
         image.ClearMipmaps();
         image.Convert(Image.Format.Rgba8);
         outline.Resize(image.GetWidth(), image.GetHeight(), Image.Interpolation.Bilinear);
