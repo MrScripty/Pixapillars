@@ -60,6 +60,9 @@ public sealed partial class SceneStage : SubViewport
     private const int Bleed = 8;
     internal const float LampSize = 0.16f;
 
+    /// <summary>Stands for the image of an asset that has none yet.</summary>
+    private const string Painted = "painted";
+
     /// <summary>How far to each side a panel shines. The engine's shadows get coarse beyond.</summary>
     private const float PanelAngle = 75;
     private static readonly Lazy<Shader> ShapeShader = new(() => GD.Load<Shader>("res://shaders/shape.gdshader"));
@@ -261,7 +264,7 @@ public sealed partial class SceneStage : SubViewport
             var hash = default(HashCode);
             foreach (var piece in _scene!.Pieces.Where(piece => piece.Kind != PieceKind.Lamp && _bodies[piece.Id].Root.Visible))
             {
-                hash.Add((piece.Id, piece.Placement, piece.Cutout, piece.Strokes, _bodies[piece.Id].Key, _plain ? Look.Unset : _scene.LookOf(piece, _source!.TextOf)));
+                hash.Add((piece.Id, piece.Placement, piece.Cutout, piece.Strokes, piece.Block?.Strokes, _bodies[piece.Id].Key, _plain ? Look.Unset : _scene.LookOf(piece, _source!.TextOf)));
             }
 
             hash.Add((_scene.Light.Floor, _scene.Light.FloorColor, _environment.SdfgiMinCellSize));
@@ -385,14 +388,16 @@ public sealed partial class SceneStage : SubViewport
     public Basis CameraBasis => _camera.GlobalBasis;
 
     /// <summary>The nearest object seen at a place in the picture and the point on it. What is transparent or cut out of an image isn't in the way.</summary>
-    public (string Id, Vector3 Point)? Pick(Vector2 place)
+    /// <param name="place">In fractions of the picture.</param>
+    /// <param name="which">Leaves out some objects, by their names.</param>
+    public (string Id, Vector3 Point)? Pick(Vector2 place, Func<string, bool>? which = null)
     {
         var (from, direction) = Ray(place);
         (string, Vector3)? nearest = null;
         var distance = float.MaxValue;
         foreach (var (id, body) in _bodies)
         {
-            if (body.Solid is null || !body.Root.Visible)
+            if (body.Solid is null || !body.Root.Visible || which?.Invoke(id) == false)
             {
                 continue;
             }
@@ -503,13 +508,28 @@ public sealed partial class SceneStage : SubViewport
     private void ShowPiece(Scene scene, Piece piece, LightLayers layers)
     {
         var image = piece.Picture is { } name ? _source!.Find(name) : null;
-        var key = piece.Kind switch { PieceKind.Shape => image?.Shape?.File, PieceKind.Lamp => piece.Lamp!.Kind.ToString(), _ => image?.Id };
+        var key = piece.Kind switch { PieceKind.Shape => image?.Shape?.File, PieceKind.Lamp => piece.Lamp!.Kind.ToString(), _ => piece.Picture is null ? Painted : image?.Id };
         if (!_bodies.TryGetValue(piece.Id, out var body) || body.Key != key || body.Kind != piece.Kind)
         {
+            if (body is { Kind: PieceKind.Picture, Solid: not null } && piece.Kind == PieceKind.Picture && image is not null && _assets.IsComing(image))
+            {
+                // The one before stays until the next is there, so that looking through versions doesn't flicker.
+                return;
+            }
+
             // Another 3D model of the same image takes the place of the old one.
             body?.Root.QueueFree();
             body = _bodies[piece.Id] = new Body(piece.Kind, key);
             AddChild(body.Root);
+        }
+
+        if (key == Painted)
+        {
+            ShowPainted(body, piece.Block!);
+        }
+        else if (body.Kind == PieceKind.Picture && image is not null)
+        {
+            _assets.Touch(image);
         }
 
         if (body.Solid is null)
@@ -548,7 +568,7 @@ public sealed partial class SceneStage : SubViewport
 
         if (body.Picture is { } picture)
         {
-            if (body.Outline is null || (body.Cutout, body.Strokes) != (piece.Cutout, piece.Strokes))
+            if (key != Painted && (body.Outline is null || (body.Cutout, body.Strokes) != (piece.Cutout, piece.Strokes)))
             {
                 (body.Cutout, body.Strokes, body.Outline) = (piece.Cutout, piece.Strokes, picture.CutOut(piece));
             }
@@ -556,7 +576,7 @@ public sealed partial class SceneStage : SubViewport
             var material = body.Materials[0];
             material.SetShaderParameter("brushed", piece.Id == _brushed);
             material.SetShaderParameter("shows_cut", _showsCut);
-            material.SetShaderParameter("unlit", piece.Unlit);
+            material.SetShaderParameter("unlit", piece.Unlit || key == Painted);
             material.SetShaderParameter("outline", body.Outline?.Texture ?? default(Variant));
         }
     }
@@ -690,6 +710,34 @@ public sealed partial class SceneStage : SubViewport
                 Block(body, box);
                 break;
         }
+    }
+
+    /// <summary>Shows what is painted for an asset, as a board in its color.</summary>
+    private static void ShowPainted(Body body, Block block)
+    {
+        if (body.Painted is { } old && ReferenceEquals(old.Strokes, block.Strokes) && (old.Color, old.Shown) == (block.Color, block.Shown))
+        {
+            return;
+        }
+
+        body.Painted = block;
+        var size = new Vector2(block.ShownAspect, 1) / Math.Max(block.ShownAspect, 1);
+        var mask = Guiding.Matte(block.Strokes, block.Aspect, block.Shown, Guiding.MatteEdge);
+        using var shape = Image.CreateFromData(mask.Width, mask.Height, false, Image.Format.L8, mask.Values);
+        using var paint = Image.CreateEmpty(1, 1, false, Image.Format.Rgb8);
+        paint.Fill(new Color(block.Color));
+        if (body.Parts.Count == 0)
+        {
+            var material = new ShaderMaterial { Shader = PictureShader.Value };
+            body.Materials.Add(material);
+            body.Add(new MeshInstance3D { Mesh = new QuadMesh(), MaterialOverride = material });
+        }
+
+        body.Outline = new Outline(ImageTexture.CreateFromImage(shape), mask);
+        body.Picture = new PictureAsset(ImageTexture.CreateFromImage(paint), size, null, [], default);
+        body.Materials[0].SetShaderParameter("colors", body.Picture.Texture);
+        ((QuadMesh)body.Parts[0].Mesh).Size = size;
+        Block(body, new Vector3(size.X, size.Y, 0.01f));
     }
 
     /// <summary>A simple box to pick a body by.</summary>
@@ -878,6 +926,9 @@ public sealed partial class SceneStage : SubViewport
         public TriangleMesh? Solid { get; set; }
 
         public PictureAsset? Picture { get; set; }
+
+        /// <summary>The asset whose painted shape it shows, if that is what it shows.</summary>
+        public Block? Painted { get; set; }
 
         public float Cutout { get; set; }
 

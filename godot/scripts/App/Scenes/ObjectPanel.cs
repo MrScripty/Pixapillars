@@ -33,7 +33,7 @@ public sealed partial class ObjectPanel : VBoxContainer
     private readonly UiButton _aim = new("Aim at the middle of the view", "target") { TooltipText = "Turns it to what the camera looks at" };
     private readonly LinkField _link;
 
-    public ObjectPanel(SceneDesk desk, SceneCanvas canvas, PopoverLayer popovers, ImageFields models)
+    public ObjectPanel(SceneDesk desk, SceneCanvas canvas, PopoverLayer popovers, ImageFields models, RedrawField redraw)
     {
         (_desk, _models) = (desk, models);
         _sizes = new SliderSet<Placement>((change, kind) => desk.ChangeSelected(piece => piece with { Placement = change(piece.Placement) }, kind), desk.Settle);
@@ -44,6 +44,8 @@ public sealed partial class ObjectPanel : VBoxContainer
         stand.Pressed += canvas.StandOnFloor;
         var straighten = new UiButton("Set upright");
         straighten.Pressed += () => desk.ChangeSelected(piece => piece with { Placement = piece.Placement with { Turn = default } });
+        var face = new UiButton("Face the camera") { TooltipText = "Turns its front to where you look from" };
+        face.Pressed += canvas.FaceCamera;
         var copy = new UiButton("Duplicate");
         copy.Pressed += () => desk.Duplicate();
         var delete = new UiButton("Take out", null, ButtonKind.Danger) { TooltipText = "Takes it out of the scene. The image and its 3D model stay." };
@@ -69,6 +71,7 @@ public sealed partial class ObjectPanel : VBoxContainer
             new VBoxContainer().Gap(10).With(_several, _name),
             _image,
             _lamp,
+            redraw,
             Sections.Section(
                 "Place",
                 Header(_position),
@@ -76,7 +79,7 @@ public sealed partial class ObjectPanel : VBoxContainer
                 Row("Turn", _turn),
                 Row("Stretch", _stretch),
                 _sizes.Add("Size", "Its longest edge. The scene has no unit; think of meters.", (Placement.Smallest, 10), 0.01, 2, place => place.Size, (place, value) => place with { Size = value }),
-                Sections.Rows(2, stand, straighten)),
+                Sections.Rows(2, stand, straighten, face)),
             Sections.Rows(2, copy, delete));
         this.With(_hint, _controls);
 
@@ -150,10 +153,10 @@ public sealed partial class ObjectPanel : VBoxContainer
         var isPicture = piece.Kind == PieceKind.Picture;
         _asImage.Visible = piece.Picture is { } name && _desk.Find(name)?.Shape is not null;
         _asImage.SetPressedNoSignal(isPicture);
-        _unlit.Visible = _cutout.Visible = isPicture;
+        _unlit.Visible = _cutout.Visible = isPicture && piece.Picture is not null;
         _unlit.SetPressedNoSignal(piece.Unlit);
         _cutout.Value = piece.Cutout;
-        _brush.Visible = isPicture && selected.Count == 1 && !piece.Hidden;
+        _brush.Visible = isPicture && selected.Count == 1 && !piece.Hidden && piece.Picture is not null;
         _brush.Show(piece);
         _models.Visible = _brush.Visible;
     }

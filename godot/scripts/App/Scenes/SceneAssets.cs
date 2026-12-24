@@ -149,7 +149,12 @@ public sealed class SceneAssets(GalleryStore store, Surrounds surrounds)
 {
     /// <summary>Small enough that the grain of a background doesn't stop the search for its edge.</summary>
     private const int SmallEdge = 320;
+
+    /// <summary>One takes about 6 MB of graphics memory, and there can be any number of versions to look through.</summary>
+    private const int MostPictures = 72;
     private readonly Dictionary<string, object?> _loaded = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _coming = new(StringComparer.Ordinal);
+    private readonly LinkedList<string> _pictures = new();
     private readonly SemaphoreSlim _readers = new(3, 3);
     private int _generation;
 
@@ -164,7 +169,32 @@ public sealed class SceneAssets(GalleryStore store, Surrounds surrounds)
         ? Get(shape.File, () => ReadShapeAsync(store.ShapePath(image.Wall, shape))) as ShapeAsset
         : null;
 
-    public PictureAsset? Picture(GalleryImage image) => Get(image.Id, () => ReadPictureAsync(store.ImagePath(image.Wall, image))) as PictureAsset;
+    public PictureAsset? Picture(GalleryImage image)
+    {
+        var picture = Get(image.Id, () => ReadPictureAsync(store.ImagePath(image.Wall, image))) as PictureAsset;
+        Touch(image);
+        return picture;
+    }
+
+    /// <summary>Whether an image is on its way. If it isn't there yet, this asks for it.</summary>
+    public bool IsComing(GalleryImage image) => Picture(image) is null && _coming.Contains(image.Id);
+
+    /// <summary>Keeps an image longer than those that weren't used since. What nobody uses is let go when there are too many.</summary>
+    public void Touch(GalleryImage image)
+    {
+        if (_pictures.Last?.Value == image.Id || !_loaded.ContainsKey(image.Id))
+        {
+            return;
+        }
+
+        _pictures.Remove(image.Id);
+        _pictures.AddLast(image.Id);
+        while (_pictures.Count > MostPictures && !_coming.Contains(_pictures.First!.Value))
+        {
+            _loaded.Remove(_pictures.First.Value);
+            _pictures.RemoveFirst();
+        }
+    }
 
     public SurroundAsset? Surround(string file) => Get($"surround {file}", async () => await surrounds.ReadAsync(file)) as SurroundAsset;
 
@@ -173,6 +203,8 @@ public sealed class SceneAssets(GalleryStore store, Surrounds surrounds)
     {
         _generation++;
         _loaded.Clear();
+        _coming.Clear();
+        _pictures.Clear();
         Loading = 0;
     }
 
@@ -181,6 +213,7 @@ public sealed class SceneAssets(GalleryStore store, Surrounds surrounds)
         if (!_loaded.TryGetValue(key, out var asset))
         {
             _loaded[key] = null;
+            _coming.Add(key);
             _ = LoadAsync(key, read);
         }
 
@@ -208,6 +241,7 @@ public sealed class SceneAssets(GalleryStore store, Surrounds surrounds)
         if (generation == _generation)
         {
             Loading--;
+            _coming.Remove(key);
             _loaded[key] = asset;
             Arrived?.Invoke();
         }

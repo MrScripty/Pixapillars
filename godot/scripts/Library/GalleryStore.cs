@@ -273,7 +273,8 @@ public sealed partial class GalleryStore
         image.Id is { Length: > 0 and <= 64 } id && id.All(char.IsAsciiLetterOrDigit)
         && IsPlainName(image.File)
         && image.Width > 0 && image.Height > 0 && image.Settings is not null && image.Model is not null
-        && image.Change is null or { Of: not null, Prompt: not null };
+        && image.Change is null or { Of: not null, Prompt: not null }
+        && image.Guide is null or { IsValid: true };
 
     private static bool IsUsable(GalleryShape shape) =>
         IsPlainName(shape.File) && shape.Vertices > 0 && shape.Faces > 0 && shape.Settings is not null && shape.Model is not null;

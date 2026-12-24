@@ -17,6 +17,9 @@ public enum WorkKind
 
     /// <summary>A video of a shot.</summary>
     Video,
+
+    /// <summary>Versions of the assets that were painted.</summary>
+    Versions,
 }
 
 /// <summary>
@@ -177,8 +180,11 @@ public sealed class SceneWork(Studio studio, SceneAssets assets, SceneRenderer r
         }
 
         var plan = new PicturePlan(model, words, studio.Settings ?? GenerationSettings.DefaultsFor(model), SeedMode.Random, 0);
+        var mask = area is not null && model.TakesMask && PumasContract.TryReadPngSize(reference, out var width, out var height)
+            ? await Task.Run(() => MaskOf(area, width, height), cancellationToken)
+            : null;
         var made = await new PictureMaker(studio.Pumas, Waiting()).MakeAsync(
-            plan, new SeedPlan(SeedMode.Random, 0, model.Seed).Next(), reference, _ => Tell($"{model.DisplayName} is changing the image"), cancellationToken);
+            plan, new SeedPlan(SeedMode.Random, 0, model.Seed).Next(), new PictureSource(reference, mask), _ => Tell($"{model.DisplayName} is changing the image"), cancellationToken);
         if (made?.Outcome is not PictureResult picture)
         {
             return Reason(made?.Outcome);
@@ -297,12 +303,14 @@ public sealed class SceneWork(Studio studio, SceneAssets assets, SceneRenderer r
         _ => "Making the video",
     };
 
-    private static string Reason(PumasOutcome? outcome) => (outcome as PumasFailure)?.Message.TrimEnd('.') ?? "Pumas finished without a result";
+    internal static string Reason(PumasOutcome? outcome) => (outcome as PumasFailure)?.Message.TrimEnd('.') ?? "Pumas finished without a result";
 
     /// <summary>The image with a mask as its transparency, in full size.</summary>
-    private static byte[]? Bake(string path, Mask mask)
+    private static byte[]? Bake(string path, Mask mask) => Bake(File.ReadAllBytes(path), mask);
+
+    internal static byte[]? Bake(byte[] png, Mask mask)
     {
-        using var image = Read(File.ReadAllBytes(path));
+        using var image = Read(png);
         if (image is null)
         {
             return null;
@@ -322,7 +330,7 @@ public sealed class SceneWork(Studio studio, SceneAssets assets, SceneRenderer r
     }
 
     /// <summary>The image as models read it, which is without transparency: that becomes a light grey.</summary>
-    private static byte[]? Flatten(string path, PictureLimits limits)
+    internal static byte[]? Flatten(string path, PictureLimits limits)
     {
         var png = File.ReadAllBytes(path);
         using var image = Read(png);
@@ -341,6 +349,14 @@ public sealed class SceneWork(Studio studio, SceneAssets assets, SceneRenderer r
         }
 
         return Pictures.Fit(png, limits.Edge, limits);
+    }
+
+    /// <summary>A mask as models read it: white where the image may change.</summary>
+    internal static byte[] MaskOf(Mask mask, int width, int height)
+    {
+        using var image = Image.CreateFromData(width, height, false, Image.Format.L8, MaskBrush.Enlarge(mask, width, height).Values);
+        image.Convert(Image.Format.Rgb8);
+        return image.SavePngToBuffer();
     }
 
     private static byte[]? PutBack(string path, byte[] made, Mask? area)
@@ -380,9 +396,12 @@ public sealed class SceneWork(Studio studio, SceneAssets assets, SceneRenderer r
         return image;
     }
 
-    private Patience Waiting() => new((_, _) => Tell("Waiting for Pumas"));
+    internal Patience Waiting() => new((_, _) => Tell("Waiting for Pumas"));
 
-    private async Task RunAsync(WorkKind kind, Func<string, CancellationToken, Task<string?>> work)
+    /// <summary>Does one work, and shows what is done and what went wrong.</summary>
+    /// <param name="kind">What it is for.</param>
+    /// <param name="work">Gets the name of the scene, and returns what went wrong or null.</param>
+    internal async Task RunAsync(WorkKind kind, Func<string, CancellationToken, Task<string?>> work)
     {
         if (Doing is not null || studio.Desk.Whole is not { Id: var scene })
         {
@@ -407,7 +426,7 @@ public sealed class SceneWork(Studio studio, SceneAssets assets, SceneRenderer r
         }
     }
 
-    private void Tell(string? doing)
+    internal void Tell(string? doing)
     {
         Doing = doing;
         Changed?.Invoke();

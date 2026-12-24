@@ -3,6 +3,7 @@ using Pixapillars.Grading;
 using Pixapillars.Library;
 using Pixapillars.Pumas;
 using Pixapillars.Reading;
+using Pixapillars.Scenes;
 
 namespace Pixapillars.App;
 
@@ -83,6 +84,9 @@ public sealed class Studio : IRunSink, IDisposable
 
     /// <summary>Something the user should know, in a short sentence.</summary>
     public event Action<string>? Notice;
+
+    /// <summary>Another number after each change of any wall.</summary>
+    public int WallEdition { get; private set; }
 
     public PumasConnection Pumas { get; } = new();
 
@@ -307,6 +311,7 @@ public sealed class Studio : IRunSink, IDisposable
     /// <summary>Works out which of the open images to show, then has every view show them.</summary>
     public void AnnounceWall()
     {
+        WallEdition++;
         Sorting.Rearrange();
         Changed?.Invoke();
         WallChanged?.Invoke();
@@ -517,7 +522,7 @@ public sealed class Studio : IRunSink, IDisposable
 
                 for (var version = 0; version < versions; version++, count++)
                 {
-                    var result = await maker.MakeAsync(plan, seeds.Next(), reference, _ => starting(count, model.DisplayName), cancellationToken);
+                    var result = await maker.MakeAsync(plan, seeds.Next(), new PictureSource(reference), _ => starting(count, model.DisplayName), cancellationToken);
                     if (result?.Outcome is not PictureResult picture)
                     {
                         return (result?.Outcome as PumasFailure)?.Message.TrimEnd('.') ?? "The rendered image can't be read";
@@ -575,12 +580,21 @@ public sealed class Studio : IRunSink, IDisposable
     public async Task<GalleryImage> AddVersionAsync(
         GalleryImage source, PictureResult result, string model, GenerationSettings settings, string words, TimeSpan duration, IPictureSet? set)
     {
-        var image = await AddPictureAsync(source.Wall, result, model, settings, new PictureChange(source.Id, words), duration, CancellationToken.None);
+        var image = await AddPictureAsync(source.Wall, result, model, settings, new PictureChange(source.Id, words), duration, CancellationToken.None, source.Guide);
         if (set is not null)
         {
             await Book.JoinAsync(set, source.Id, image);
         }
 
+        AnnounceWall();
+        return image;
+    }
+
+    /// <summary>Saves a picture that was made for an asset of a scene, on the wall of its words.</summary>
+    public async Task<GalleryImage> AddAssetAsync(
+        string words, PictureResult result, string model, GenerationSettings settings, PictureGuide guide, TimeSpan duration)
+    {
+        var image = await AddPictureAsync(await WallOfAsync(words), result, model, settings, null, duration, CancellationToken.None, guide);
         AnnounceWall();
         return image;
     }
@@ -615,7 +629,8 @@ public sealed class Studio : IRunSink, IDisposable
     }
 
     private async Task<GalleryImage> AddPictureAsync(
-        Wall wall, PictureResult result, string model, GenerationSettings settings, PictureChange? change, TimeSpan duration, CancellationToken cancellationToken)
+        Wall wall, PictureResult result, string model, GenerationSettings settings, PictureChange? change, TimeSpan duration, CancellationToken cancellationToken,
+        PictureGuide? guide = null)
     {
         var number = wall.NextNumber;
         var image = new GalleryImage(
@@ -631,6 +646,7 @@ public sealed class Studio : IRunSink, IDisposable
             DateTimeOffset.Now)
         {
             Change = change,
+            Guide = guide,
         };
         await Store.AddAsync(wall, image, result.Png, cancellationToken);
         await Thumbnails.PrepareAsync(wall, image, result.Png);

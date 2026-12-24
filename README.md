@@ -146,6 +146,26 @@ never deletes images.
 **Import** at the bottom adds 3D models from elsewhere (GLB, glTF or FBX), and so does dropping the files on the window. Their
 lights, cameras and movements are left out. They are kept on a wall of their own.
 
+#### Guided generation
+
+**Guide**, at the top of a scene, is for painting what should be in it and having it made in place. Drag to rough something in: every
+color is one asset, and it stands where its lowest point touches the floor or another object. **New asset** begins the next one.
+Describe each asset in its field, and give all of them one style if you like.
+
+**Make all** makes versions of every asset, a few of each or on and on until you stop it, and **Make this one** only of the picked
+one. Each version appears in the place, size and view of its asset. Turn the wheel over an asset to go through its versions, also
+while more are made. The lock keeps a version, **Shuffle** tries another combination of the others, and favorites are preferred.
+
+- **Cut out** makes the asset alone and cuts away its background, so the light of the scene falls on it.
+- **In the scene** makes it into the picture the camera sees, with the light and shadows there. It fits best from that camera.
+- **Distance from the camera** moves an asset nearer or farther while it looks the same from here.
+
+**Redraw as seen from here**, in the Object panel, turns any object into such an asset: a picture of it from the camera takes its
+place, and the versions made of that keep its perspective. The object itself is hidden, not deleted.
+
+Models that take a reference image follow the painted outline; others only follow the words. With a version of Pumas and a model
+that take masks, the painted area is sent as a mask.
+
 #### Shots
 
 **+** beside **Shots** saves the view under a name. While a shot is open, **Own light**, **Own looks** and **Own color** let it
@@ -238,6 +258,10 @@ In a scene:
 | Space | Play or stop |
 | Page Up, Page Down | Open the shot before or after |
 | Ctrl+B | Board or scene |
+| Ctrl+G | Guide or scene |
+| In Guide: P, E, V, N | Paint, erase, choose, begin a new asset |
+| In Guide: Ctrl+drag, Shift+click | Erase while painting, pick the asset under the pointer |
+| In Guide: wheel, arrow keys | Go through the versions of an asset; up and down pick another |
 | T | Timeline or images |
 | I | Set a key for what is selected, or for the camera |
 | D | Draw on the open shot |

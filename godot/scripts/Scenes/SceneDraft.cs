@@ -56,6 +56,32 @@ public sealed class SceneDraft(Scene scene, Func<DateTimeOffset>? clock = null)
         return true;
     }
 
+    /// <summary>
+    /// Changes the scene as if it had always been so, also before every step
+    /// that can be undone. For what happens by itself, such as a picture that
+    /// arrives: undo is for what the user did.
+    /// </summary>
+    public bool Amend(Func<Scene, Scene> change)
+    {
+        Scene Next(Scene scene) => change(scene) is { IsValid: true } next ? next : scene;
+        var before = Scene;
+        Scene = Next(Scene);
+        for (var step = _before.First; step is not null; step = step.Next)
+        {
+            step.Value = Next(step.Value);
+        }
+
+        var after = _after.Reverse().Select(Next).ToArray();
+        _after.Clear();
+        foreach (var scene in after)
+        {
+            _after.Push(scene);
+        }
+
+        _held = _held is null ? null : Next(_held);
+        return !ReferenceEquals(before, Scene);
+    }
+
     /// <summary>Looks from elsewhere, which undo doesn't take back.</summary>
     public bool Look(Viewpoint view)
     {

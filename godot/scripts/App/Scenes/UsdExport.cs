@@ -100,7 +100,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
         var objects = new List<UsdObject>();
         foreach (var piece in scene.Pieces.Where(piece => !piece.Hidden && piece.Kind != PieceKind.Lamp))
         {
-            if (studio.Desk.Find(piece.Picture!) is not { } image || await ModelAsync(work, piece, image) is not { } model)
+            if (piece.Picture is not { } shown || studio.Desk.Find(shown) is not { } image || await ModelAsync(work, piece, image) is not { } model)
             {
                 work.Lost.Add(piece.Id);
                 continue;

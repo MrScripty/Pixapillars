@@ -100,8 +100,15 @@ engine, so a Godot type there breaks the build.
 - FFmpeg is a program of its own, started by `Ffmpeg`. A video or a folder of images gets its name only when it is complete.
 - `SceneWork` owns what a model does for a scene: 3D models, changed images and videos, one at a time and never beside a run. It
   puts the result into the scene as one undo step, and only if the object or shot is still there.
-- No image model of Pumas takes a mask. For a painted area `Retouch` blends the result into the original with a soft edge, so
-  every pixel outside it stays exactly the same.
+- A mask is only sent to a model that says it takes one, which Pumas has from 0.10 on. With or without it, `Retouch` blends a
+  painted area into the original with a soft edge, so every pixel outside it stays exactly the same.
+- A painted asset is a `Piece` with a `Block`. Its strokes are on a sheet: the whole picture of the camera at the first stroke,
+  standing in the scene. The object shows a part of that sheet, and a version (`GalleryImage.Guide`) says which part it fills, so
+  versions of any proportions land in the same place. `Guiding` has the geometry, `GuidePlan` and `GuideWords` what a model is asked.
+- `GuideWork` makes the versions, through `SceneWork` like all other work for a scene. The first version of an asset shows itself,
+  which is no undo step: `SceneDraft.Amend` puts it into the whole history. All later ones wait until they are chosen.
+- An asset made into the scene is shown without light, since it has its light already. What the model sees is therefore rendered
+  before exposure, bloom and grade, which happen to the result again.
 - `VideoPlan` chooses the size and number of frames of an AI video. The limits a video model gives can be far more than a
   graphics card can hold, so they alone are no guide.
 - `RenderWork` owns rendering, finishing and videos. A finished version is one request for a changed image, through `PictureMaker`

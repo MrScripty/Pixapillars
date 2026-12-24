@@ -119,8 +119,10 @@ public static class MaskBrush
     /// <param name="rgb">The colors of the image in the size of the mask, for strokes that match them.</param>
     /// <param name="strokes">The strokes.</param>
     /// <param name="drawn">How many points of the first one were drawn before.</param>
-    public static void Draw(Mask mask, byte[]? rgb, IReadOnlyList<BrushStroke> strokes, int drawn = 0)
+    /// <param name="window">What of the painted image the mask is of. Without it, all.</param>
+    public static void Draw(Mask mask, byte[]? rgb, IReadOnlyList<BrushStroke> strokes, int drawn = 0, Bounds? window = null)
     {
+        var part = window ?? Bounds.All;
         if (strokes.Any(stroke => stroke.MatchesColor) && rgb?.Length != mask.Values.Length * 3)
         {
             throw new ArgumentException("The colors don't match the size.", nameof(rgb));
@@ -129,21 +131,21 @@ public static class MaskBrush
         var begun = strokes.Select(stroke => stroke.MatchesColor ? ColorAt(mask, rgb!, stroke.Path[0]) : default).ToArray();
 
         // Strokes only matter to each other where they cover the same pixel, so parts of the mask can be drawn at the same time.
-        Parallel.For(0, (mask.Height + RowsAtOnce - 1) / RowsAtOnce, part =>
+        Parallel.For(0, (mask.Height + RowsAtOnce - 1) / RowsAtOnce, band =>
         {
-            var rows = (First: part * RowsAtOnce, Last: Math.Min(mask.Height, (part + 1) * RowsAtOnce) - 1);
+            var rows = (First: band * RowsAtOnce, Last: Math.Min(mask.Height, (band + 1) * RowsAtOnce) - 1);
             for (var index = 0; index < strokes.Count; index++)
             {
                 var path = strokes[index].Path;
                 var next = index == 0 ? drawn : 0;
                 if (next == 0)
                 {
-                    Line(mask, rgb, strokes[index], begun[index], path[0], path[0], rows);
+                    Line(mask, rgb, strokes[index], begun[index], path[0], path[0], rows, part);
                 }
 
                 for (var point = Math.Max(1, next); point < path.Count; point++)
                 {
-                    Line(mask, rgb, strokes[index], begun[index], path[point - 1], path[point], rows);
+                    Line(mask, rgb, strokes[index], begun[index], path[point - 1], path[point], rows, part);
                 }
             }
         });
@@ -157,13 +159,15 @@ public static class MaskBrush
         (float Red, float Green, float Blue) begun,
         (float X, float Y) from,
         (float X, float Y) to,
-        (int First, int Last) rows)
+        (int First, int Last) rows,
+        Bounds part)
     {
         // Places are those of the middles of pixels.
-        var radius = Math.Max(0.5f, stroke.Size * Math.Max(mask.Width, mask.Height));
+        var (scaleX, scaleY) = (mask.Width / part.Width, mask.Height / part.Height);
+        var radius = Math.Max(0.5f, stroke.Size * Math.Max(scaleX, scaleY));
         var reach = radius + 1;
-        var (fromX, fromY) = ((from.X * mask.Width) - 0.5f, (from.Y * mask.Height) - 0.5f);
-        var (alongX, alongY) = ((to.X - from.X) * mask.Width, (to.Y - from.Y) * mask.Height);
+        var (fromX, fromY) = (((from.X - part.Left) * scaleX) - 0.5f, ((from.Y - part.Top) * scaleY) - 0.5f);
+        var (alongX, alongY) = ((to.X - from.X) * scaleX, (to.Y - from.Y) * scaleY);
         var length = (alongX * alongX) + (alongY * alongY);
         var top = Math.Max(rows.First, (int)MathF.Floor(Math.Min(fromY, fromY + alongY) - reach));
         var bottom = Math.Min(rows.Last, (int)MathF.Ceiling(Math.Max(fromY, fromY + alongY) + reach));

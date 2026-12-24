@@ -36,6 +36,16 @@ public sealed record PenSettings(string Color = "e8402a", float Size = 0.008f, b
     public PenSettings Sized(float size) => this with { Size = Math.Clamp(size, 0.002f, 0.1f) };
 }
 
+/// <summary>What the pointer does while assets are painted and chosen.</summary>
+public enum GuideTool
+{
+    Paint,
+    Erase,
+
+    /// <summary>The wheel goes through the versions of what is under the pointer, and the rest is as in the scene.</summary>
+    Choose,
+}
+
 /// <summary>How much a look or a grade is meant for.</summary>
 public enum Reach
 {
@@ -67,6 +77,8 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     private string? _rule;
     private Timeline? _timeline;
     private Scene? _timed;
+    private readonly Dictionary<string, IReadOnlyList<GalleryImage>> _versions = new(StringComparer.Ordinal);
+    private int _versionsOf;
 
     /// <summary>The scene, or how it is worked on, changed.</summary>
     public event Action? Changed;
@@ -151,7 +163,7 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     public bool IsAlone { get; private set; }
 
     /// <summary>Whether a single image is shown alone, whose mask can be painted.</summary>
-    public bool CanBrush => IsAlone && _selected.Count == 1 && _draft?.Scene.Find(_selected[0]) is { Kind: PieceKind.Picture, Hidden: false };
+    public bool CanBrush => IsAlone && _selected.Count == 1 && _draft?.Scene.Find(_selected[0]) is { Kind: PieceKind.Picture, Picture: not null, Hidden: false };
 
     /// <summary>Whether a drag paints instead of moving the image.</summary>
     public bool IsBrushing => _brushes && CanBrush;
@@ -169,6 +181,22 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
 
     /// <summary>The strokes of that area. It is only kept while the image is shown alone.</summary>
     public IReadOnlyList<BrushStroke> Area { get; private set; } = [];
+
+    /// <summary>Whether assets are painted and chosen.</summary>
+    public bool IsGuiding { get; private set; }
+
+    public GuideTool GuideTool { get; private set; }
+
+    /// <summary>Whether a drag paints an asset.</summary>
+    public bool IsPainting => IsGuiding && GuideTool != GuideTool.Choose && !IsAlone && !IsPlaying;
+
+    /// <summary>The radius of the brush that paints assets, in pixels of the interface.</summary>
+    public float PaintSize { get; private set; } = 28;
+
+    /// <summary>The asset that is worked on, or null.</summary>
+    public Piece? Asset => Current is { Block: not null } piece ? piece : null;
+
+    public IReadOnlyList<Piece> Assets => Scene?.Pieces.Where(piece => piece.Block is not null).ToArray() ?? [];
 
     /// <summary>Whether looks and color corrections are left out for the moment, to compare.</summary>
     public bool IsPlain { get; private set; }
@@ -189,7 +217,7 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     public void Close()
     {
         (Project, _draft, IsAlone, IsPlain, _near) = (null, null, false, false, null);
-        (IsPlaying, _draws, Records, _timeline, _timed, PickedKeys) = (false, false, false, null, null, new HashSet<KeyName>());
+        (IsGuiding, IsPlaying, _draws, Records, _timeline, _timed, PickedKeys) = (false, false, false, false, null, null, new HashSet<KeyName>());
         _selected.Clear();
         Changed?.Invoke();
     }
@@ -202,7 +230,7 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     public PieceText TextOf(Piece piece)
     {
         var image = piece.Picture is { } name ? Find(name) : null;
-        return new PieceText(piece.Name, GroupName(piece.Group), image?.Prompt, image?.Labels.Select(label => label.Label).ToArray());
+        return new PieceText(piece.Name, GroupName(piece.Group), image?.Prompt ?? piece.Block?.Prompt, image?.Labels.Select(label => label.Label).ToArray());
     }
 
     /// <summary>Changes the scene. Changes of the same kind in quick succession are undone together.</summary>
@@ -435,6 +463,7 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     public void ShowAlone(bool alone)
     {
         IsAlone = alone && _selected.Count > 0;
+        IsGuiding &= !IsAlone;
         _brushes = true;
         (UsesArea, _marks, Area) = (false, false, []);
         Changed?.Invoke();
@@ -467,7 +496,170 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     public void ShowVersion(string id, GalleryImage version)
     {
         ShowsArea = false;
-        Change(scene => scene.With(piece => piece.Id == id, piece => piece with { Picture = new PictureName(version.Wall.Id, version.Id) }));
+        var name = new PictureName(version.Wall.Id, version.Id);
+        if (version.Guide is { } guide && Whole?.Find(id)?.Block?.Key == guide.Asset)
+        {
+            ChangeShots(scene => Guiding.Show(scene, id, name, guide), $"version {id}");
+        }
+        else
+        {
+            Change(scene => scene.With(piece => piece.Id == id, piece => piece with { Picture = name }));
+        }
+    }
+
+    /// <summary>Starts or ends painting and choosing assets.</summary>
+    public void Guide(bool guides)
+    {
+        (IsGuiding, _draws) = (guides, false);
+        IsAlone &= !guides;
+        Changed?.Invoke();
+    }
+
+    public void Use(GuideTool tool)
+    {
+        (GuideTool, IsGuiding, IsAlone) = (tool, true, false);
+        Changed?.Invoke();
+    }
+
+    public void SizePaint(float size)
+    {
+        PaintSize = Math.Clamp(size, BrushSettings.Smallest, BrushSettings.Largest);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Everything that was made for an asset, from the oldest to the newest.</summary>
+    public IReadOnlyList<GalleryImage> VersionsOf(Piece piece)
+    {
+        if (piece.Block is not { Key: var key })
+        {
+            return [];
+        }
+
+        if (_versionsOf != studio.WallEdition)
+        {
+            _versionsOf = studio.WallEdition;
+            _versions.Clear();
+        }
+
+        if (!_versions.TryGetValue(key, out var versions))
+        {
+            _versions[key] = versions = studio.Walls.SelectMany(wall => wall.Images).Where(image => image.Guide?.Asset == key).OrderBy(image => image.MadeAt).ToArray();
+        }
+
+        return versions;
+    }
+
+    /// <summary>Which of its versions an object shows, counted from 0, or -1.</summary>
+    public int VersionAt(Piece piece) => VersionsOf(piece) is var versions && piece.Picture is { } name
+        ? versions.Select((image, index) => (image, index)).FirstOrDefault(pair => pair.image.Id == name.Image, (null!, -1)).index
+        : -1;
+
+    /// <summary>Shows the next version of an asset, or with a negative number one before. After the last comes the first.</summary>
+    public void StepVersion(string id, int by)
+    {
+        if (Scene?.Find(id) is { } piece && VersionsOf(piece) is { Count: > 0 } versions)
+        {
+            ShowVersion(id, versions[Mathf.PosMod(Math.Max(VersionAt(piece), by < 0 ? 0 : -1) + by, versions.Count)]);
+        }
+    }
+
+    /// <summary>Shows any version of each asset whose version isn't kept. Those with favorites show one of them.</summary>
+    public void Shuffle()
+    {
+        var picks = new List<(string Id, GalleryImage Image)>();
+        foreach (var piece in Assets.Where(piece => !piece.Hidden && piece.Block!.IsKept == false))
+        {
+            var versions = VersionsOf(piece);
+            var choices = versions.Any(image => image.Favorite) ? versions.Where(image => image.Favorite).ToArray() : versions;
+            if (choices.Count > 0)
+            {
+                picks.Add((piece.Id, choices[Random.Shared.Next(choices.Count)]));
+            }
+        }
+
+        ChangeShots(scene => picks.Aggregate(scene, (all, pick) => Guiding.Show(all, pick.Id, new PictureName(pick.Image.Wall.Id, pick.Image.Id), pick.Image.Guide)));
+    }
+
+    /// <summary>
+    /// Shows a new picture where its asset has none yet. Undo doesn't take it
+    /// away again, since it only fills what the user asked for.
+    /// </summary>
+    public void Arrive(GalleryImage image)
+    {
+        var name = new PictureName(image.Wall.Id, image.Id);
+        if (image.Guide is { } guide && _draft?.Amend(scene => scene.Pieces.Where(piece => piece.Block?.Key == guide.Asset && piece.Picture is null)
+            .Aggregate(scene, (all, piece) => Guiding.Show(all, piece.Id, name, guide))) == true)
+        {
+            Keep();
+        }
+    }
+
+    /// <summary>Moves a version to the trash, after another one took its place.</summary>
+    public async Task DropVersionAsync(GalleryImage image)
+    {
+        foreach (var piece in Assets.Where(piece => piece.Picture?.Image == image.Id))
+        {
+            if (VersionsOf(piece) is { Count: > 1 })
+            {
+                StepVersion(piece.Id, 1);
+            }
+            else
+            {
+                ChangeShots(scene => Guiding.Show(scene, piece.Id, null, null));
+            }
+        }
+
+        await studio.TrashAsync([image]);
+    }
+
+    /// <summary>Adds an asset that has just been painted, and returns its name in the scene, or null when there is no room.</summary>
+    public string? AddAsset(Block block, Placement placement, string? title = null)
+    {
+        if (Scene is not { } scene || scene.Pieces.Count >= Pixapillars.Scenes.Scene.MostPieces)
+        {
+            studio.Say($"A scene can hold {Pixapillars.Scenes.Scene.MostPieces} objects.");
+            return null;
+        }
+
+        var id = NewId();
+        AddPieces([new Piece(id, title ?? NextAssetName, PieceKind.Picture, placement) { Block = block }]);
+        return id;
+    }
+
+    /// <summary>What an asset is called before it has words.</summary>
+    private string NextAssetName => $"Asset {Assets.Select(piece => piece.Name.StartsWith("Asset ", StringComparison.Ordinal) && int.TryParse(piece.Name.AsSpan(6), out var number) ? number : 0).Append(0).Max() + 1}";
+
+    /// <summary>Replaces what is painted for an asset.</summary>
+    /// <param name="id">The asset.</param>
+    /// <param name="strokes">Everything painted for it.</param>
+    /// <param name="stand">Where it stands for the part of its sheet that it shows, or null to leave it.</param>
+    public void PaintAsset(string id, IReadOnlyList<BrushStroke> strokes, Func<Bounds, Placement>? stand) =>
+        ChangeShots(scene => Guiding.Paint(scene, id, strokes, stand));
+
+    /// <summary>Changes what is said about the selected assets.</summary>
+    public void ChangeAssets(Func<Block, Block> change, string? kind = null) =>
+        ChangeSelected(piece => piece.Block is { } block ? piece with { Block = change(block) } : piece, kind);
+
+    /// <summary>Says what an asset is to be. It is called by that until the user names it.</summary>
+    public void DescribeAsset(string id, string prompt) => Change(
+        scene => scene.With(piece => piece.Id == id && piece.Block is not null, piece => piece with
+        {
+            Block = piece.Block! with { Prompt = prompt },
+            Name = prompt.Trim().Length > 0 && (piece.Name.StartsWith("Asset ", StringComparison.Ordinal) || piece.Name == Guiding.TitleOf(piece.Block!.Prompt)) ? Guiding.TitleOf(prompt) : piece.Name,
+        }),
+        $"words {id}");
+
+    /// <summary>Puts an asset in the place of an object, which is hidden.</summary>
+    public void Redraw(Piece piece, Block block, Placement placement, GalleryImage image)
+    {
+        Begin();
+        Change(scene => scene.With(other => other.Id == piece.Id, other => other with { Hidden = true }));
+        if (AddAsset(block, placement, piece.Name) is { } id)
+        {
+            ChangeShots(scene => Guiding.Show(scene, id, new PictureName(image.Wall.Id, image.Id), image.Guide));
+        }
+
+        Settle();
     }
 
     /// <summary>Replaces the strokes on an image.</summary>

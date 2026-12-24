@@ -18,6 +18,7 @@ public static class TestRunner
             .Concat(MotionTests.All)
             .Concat(FilmTests.All)
             .Concat(SceneWorkTests.All)
+            .Concat(GuideTests.All)
             .Concat(ModelFileTests.All)
             .Concat(UsdTests.All)
             .Concat(GradingTests.All)

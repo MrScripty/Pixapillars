@@ -143,7 +143,7 @@ public sealed class GenerationRun(
         }
 
         var made = await new PictureMaker(generator, _patience).MakeAsync(
-            plan, seed, reference, settings => sink.PictureStarted(seed, settings, source), cancellationToken);
+            plan, seed, reference is null ? null : new PictureSource(reference), settings => sink.PictureStarted(seed, settings, source), cancellationToken);
 
         // A finished picture is kept even if Stop arrives while it is being saved.
         return made is null ? (null, null)

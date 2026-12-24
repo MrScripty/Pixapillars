@@ -71,6 +71,9 @@ public sealed record Preferences
     /// <summary>How many versions it makes of each.</summary>
     public int FinishVersions { get; init; } = 1;
 
+    /// <summary>How many versions are made of each asset in one go, or null to go on until stopped.</summary>
+    public int? AssetVersions { get; init; } = 4;
+
     /// <summary>How large the pictures on a board are, from 0 to 2.</summary>
     public int BoardSize { get; init; } = 1;
 

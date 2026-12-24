@@ -63,6 +63,14 @@ public sealed partial class SceneCanvas : Control
     private PlacedShot? _played;
     private Texture2D? _lastOfBefore;
 
+    /// <summary>The asset that is new from this view, and where it was put. While both stay, painting on can still move it along the view.</summary>
+    private (string Id, Viewpoint View, Placement Placement)? _sheet;
+    private string? _painted;
+    private string? _over;
+
+    /// <summary>The asset whose versions the wheel goes through. It stays the same while the pointer does, whatever shape the next version has.</summary>
+    private (string Id, Vector2 At)? _wheeled;
+
     public SceneCanvas(Studio studio, SceneStage stage)
     {
         (_studio, _desk, _stage) = (studio, studio.Desk, stage);
@@ -80,11 +88,11 @@ public sealed partial class SceneCanvas : Control
         _marks = new Marks(this);
         MouseExited += () =>
         {
-            (_hovered, _pointer) = (null, null);
+            (_hovered, _pointer, _over, _wheeled) = (null, null, null, null);
             _marks.QueueRedraw();
         };
         _area = new AreaLayer(this);
-        this.With(_picture, _moment, _area.Fill(), _marks.Fill(), _compass);
+        this.With(_picture, _moment, _area.Fill(), new PaintLayer(this).Fill(), _marks.Fill(), _compass);
         _desk.Changed += Refresh;
         _desk.Moved += Follow;
         studio.Grader.Changed += ShowGrade;
@@ -111,6 +119,7 @@ public sealed partial class SceneCanvas : Control
         Zoom,
         Brush,
         Sketch,
+        Paint,
     }
 
     /// <summary>While a picture is rendered, the stage has another size and must be left alone.</summary>
@@ -120,6 +129,9 @@ public sealed partial class SceneCanvas : Control
     public bool IsGripping => _grip is not null;
 
     public bool AwaitsBox => _boxNext;
+
+    /// <summary>Whether a drag or a key began something, which a render would interrupt.</summary>
+    public bool IsBusy => _grip is not null || _gesture != Gesture.None;
 
     private Rect2 Frame => new(_picture.Position, _picture.Size);
 
@@ -260,12 +272,13 @@ public sealed partial class SceneCanvas : Control
     /// <summary>Returns whether there was something to stop.</summary>
     public bool Stop()
     {
-        var wasBusy = _boxNext || _gesture is Gesture.Object or Gesture.Box or Gesture.Brush or Gesture.Sketch;
+        var wasBusy = _boxNext || _gesture is Gesture.Object or Gesture.Box or Gesture.Brush or Gesture.Sketch or Gesture.Paint;
         _boxNext = false;
-        var isUndone = _gesture is Gesture.Brush or Gesture.Sketch || (_gesture == Gesture.Object && _dragging);
+        var isUndone = _gesture is Gesture.Brush or Gesture.Sketch or Gesture.Paint || (_gesture == Gesture.Object && _dragging);
         if (wasBusy)
         {
             (_gesture, _dragging, _selectOnRelease) = (Gesture.None, false, false);
+            _sheet = null;
             if (isUndone && _marksArea)
             {
                 _desk.MarkArea(_strokesBefore);
@@ -396,13 +409,15 @@ public sealed partial class SceneCanvas : Control
                 break;
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right } when Stop():
                 break;
+            case InputEventMouseButton { Pressed: true, CtrlPressed: false, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel when StepUnder(wheel):
+                break;
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp } wheel:
                 ZoomTo(MathF.Pow(1.12f, -Turns(wheel)), wheel.Position);
                 break;
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown } wheel:
                 ZoomTo(MathF.Pow(1.12f, Turns(wheel)), wheel.Position);
                 break;
-            case InputEventMouseButton { Pressed: true, DoubleClick: true, ButtonIndex: MouseButton.Left } when !_desk.IsBrushing:
+            case InputEventMouseButton { Pressed: true, DoubleClick: true, ButtonIndex: MouseButton.Left } when !_desk.IsBrushing && !_desk.IsPainting:
                 FrameSelection();
                 break;
             case InputEventMouseButton { Pressed: true } press when _gesture == Gesture.None:
@@ -479,6 +494,12 @@ public sealed partial class SceneCanvas : Control
             return;
         }
 
+        if (_desk.IsPainting && !_boxNext)
+        {
+            BeginPaint(press.Position, press.CtrlPressed, press.ShiftPressed);
+            return;
+        }
+
         if (!_boxNext && SceneHandles.At(Handles(), press.Position) is { } axis)
         {
             _gesture = Gesture.Handle;
@@ -526,6 +547,12 @@ public sealed partial class SceneCanvas : Control
         if (_gesture == Gesture.Brush)
         {
             GoOn(motion.Position);
+            return;
+        }
+
+        if (_gesture == Gesture.Paint)
+        {
+            PaintOn(motion.Position);
             return;
         }
 
@@ -598,7 +625,7 @@ public sealed partial class SceneCanvas : Control
             return;
         }
 
-        if (_gesture is Gesture.Brush or Gesture.Sketch)
+        if (_gesture is Gesture.Brush or Gesture.Sketch or Gesture.Paint)
         {
             if (release.ButtonIndex == MouseButton.Left)
             {
@@ -853,16 +880,188 @@ public sealed partial class SceneCanvas : Control
         }
     }
 
+    /// <summary>
+    /// Begins to paint the asset that is worked on, or a new one. A new one
+    /// is painted on a sheet as large as the picture, so what is painted is
+    /// where it is seen.
+    /// </summary>
+    private void BeginPaint(Vector2 position, bool isOpposite, bool picks)
+    {
+        var scene = _desk.Scene!;
+        if (picks)
+        {
+            _desk.Select(AssetAt(position));
+            return;
+        }
+
+        var erases = (_desk.GuideTool == GuideTool.Erase) != isOpposite;
+        if (_desk.Asset is not { Block: { } block } asset)
+        {
+            if (erases)
+            {
+                _studio.Say("Pick the asset to erase from in the list, or with Shift and a click.");
+                return;
+            }
+
+            var aspect = scene.FrameShape.Aspect;
+            var place = ToFrame(position);
+            _stroke = new BrushStroke(true, SizeOnSheet(1 / Math.Max(Frame.Size.X, Frame.Size.Y)), false, StrokePath.From(place.X, place.Y));
+            if (Guiding.Fit([_stroke], aspect) is not { } shown)
+            {
+                return;
+            }
+
+            _desk.Begin();
+            var placement = Stand(scene.View, aspect, [_stroke], shown, null);
+            if (_desk.AddAsset(new Block(Guid.NewGuid().ToString("N"), Guiding.NextColor(scene), aspect, shown) { Strokes = [_stroke] }, placement) is not { } id)
+            {
+                _desk.Settle();
+                return;
+            }
+
+            (_gesture, _painted, _strokesBefore, _marksArea) = (Gesture.Paint, id, [], false);
+            _sheet = (id, scene.View, placement);
+            return;
+        }
+
+        if (block.Strokes.Count >= Piece.MostStrokes)
+        {
+            _studio.Say($"An asset can have {Piece.MostStrokes} strokes.");
+            return;
+        }
+
+        if (OnSheet(asset, position) is not { } at)
+        {
+            _studio.Say($"{asset.Name} is seen from the side here. Face the camera, below in the panel, turns it to you.");
+            return;
+        }
+
+        var point = Guiding.PointAt(asset.Placement, block.ShownAspect, (at.X - block.Shown.Left) / block.Shown.Width, (at.Y - block.Shown.Top) / block.Shown.Height);
+        var pixel = _finder.PerPixel(new Vector3(point.X, point.Y, point.Z), scene.View);
+        _stroke = new BrushStroke(!erases, SizeOnSheet(pixel / Guiding.EdgeOf(asset.Placement, block)), false, StrokePath.From(at.X, at.Y));
+        (_gesture, _painted, _strokesBefore, _marksArea) = (Gesture.Paint, asset.Id, block.Strokes, false);
+        _desk.Begin();
+        PaintAsset();
+    }
+
+    private float SizeOnSheet(float pixel) => Math.Clamp(_desk.PaintSize * pixel, BrushStroke.Thinnest, BrushStroke.Widest);
+
+    private void PaintOn(Vector2 position)
+    {
+        _marks.QueueRedraw();
+        if (_stroke is not { } stroke || _painted is not { } id || _desk.Scene?.Find(id) is not { } asset || OnSheet(asset, position) is not { } at)
+        {
+            return;
+        }
+
+        var (x, y) = stroke.Path[stroke.Path.Count - 1];
+        if (new Vector2(at.X - x, at.Y - y).Length() >= Math.Max(LeastStrokeStep, stroke.Size * StrokeStep))
+        {
+            _stroke = stroke with { Path = stroke.Path.To(at.X, at.Y) };
+            PaintAsset();
+        }
+    }
+
+    private void PaintAsset()
+    {
+        var id = _painted!;
+        var asset = _desk.Scene!.Find(id)!;
+        IReadOnlyList<BrushStroke> strokes = [.. _strokesBefore, _stroke!];
+
+        // Only what is still where this view put it goes along when its foot turns out to be lower.
+        var view = _desk.Scene.View;
+        var isNew = _sheet is { } sheet && sheet.Id == id && sheet.View == view && sheet.Placement == asset.Placement && asset.Picture is null;
+        _desk.PaintAsset(id, strokes, isNew ? shown => Stand(view, asset.Block!.Aspect, strokes, shown, id) : null);
+        _sheet = isNew ? (id, view, _desk.Scene.Find(id)!.Placement) : null;
+    }
+
+    /// <summary>The place on the sheet of an asset under the pointer.</summary>
+    private (float X, float Y)? OnSheet(Piece asset, Vector2 position)
+    {
+        var (from, direction) = _stage.Ray(ToFrame(position));
+        return Guiding.Meet(asset.Placement, asset.Block!, new(from.X, from.Y, from.Z), new(direction.X, direction.Y, direction.Z));
+    }
+
+    /// <summary>
+    /// Puts what was painted as far away as what its lowest point is on: an
+    /// object, or the floor. Above the horizon it goes behind the scene.
+    /// </summary>
+    private Placement Stand(Viewpoint view, float aspect, IReadOnlyList<BrushStroke> strokes, Bounds shown, string? self)
+    {
+        const float Farthest = 4;
+        const float Before = 0.995f;
+        var depth = view.Distance * Farthest;
+        if (Guiding.Foot(strokes, aspect) is var (x, y))
+        {
+            var foot = new Vector2(x, y);
+            var (from, direction) = _stage.Ray(foot);
+            var ahead = -_stage.CameraBasis.Z.Normalized();
+            if (_stage.Pick(foot, id => id != self && _desk.Scene!.Find(id)?.Kind != PieceKind.Lamp) is { } hit)
+            {
+                depth = Math.Min(depth, (hit.Point - from).Dot(ahead) * Before);
+            }
+
+            if (new Plane(Vector3.Up, 0).IntersectsRay(from, direction) is { } floor)
+            {
+                depth = Math.Min(depth, (floor - from).Dot(ahead));
+            }
+        }
+
+        return Guiding.OnSheet(view, aspect, Math.Max(depth, view.Distance * 0.05f), shown);
+    }
+
+    /// <summary>The asset seen under the pointer, or null.</summary>
+    private string? AssetAt(Vector2 position) =>
+        !IsCovered && _stage.Pick(ToFrame(position)) is { } hit && _desk.Scene?.Find(hit.Id)?.Block is not null ? hit.Id : null;
+
+    /// <summary>Shows the next version of the asset under the wheel. Returns whether there is one.</summary>
+    private bool StepUnder(InputEventMouseButton wheel)
+    {
+        const float Same = 24;
+        if (!_desk.IsGuiding || _desk.GuideTool != GuideTool.Choose || _desk.IsAlone || IsBusy)
+        {
+            return false;
+        }
+
+        var id = _wheeled is { } last && last.At.DistanceTo(wheel.Position) < Same && _desk.Scene?.Find(last.Id) is not null ? last.Id : AssetAt(wheel.Position);
+        if (id is null || _desk.VersionsOf(_desk.Scene!.Find(id)!).Count == 0)
+        {
+            _wheeled = null;
+            return false;
+        }
+
+        _wheeled = (id, _wheeled is { } before && before.Id == id ? before.At : wheel.Position);
+        _over = id;
+        _desk.StepVersion(id, wheel.ButtonIndex == MouseButton.WheelUp ? -1 : 1);
+        return true;
+    }
+
+    /// <summary>Turns the selected objects so that their fronts face the camera. Their middles stay.</summary>
+    public void FaceCamera()
+    {
+        if (_desk.Scene is { View: var view })
+        {
+            _desk.ChangeSelected(piece => piece with { Placement = piece.Placement with { Turn = Guiding.FacingOf(view) } });
+        }
+    }
+
     private void Hover(Vector2 position)
     {
         _pointer = position;
+        var over = _desk.IsGuiding && _desk.GuideTool == GuideTool.Choose && !_desk.IsAlone ? AssetAt(position) : null;
+        if (over != _over && !(_wheeled is { } wheeled && wheeled.Id == _over && wheeled.At.DistanceTo(position) < 24))
+        {
+            (_over, _wheeled) = (over, null);
+            _marks.QueueRedraw();
+        }
+
         if (IsCovered && !_desk.IsDrawing)
         {
             (_hovered, MouseDefaultCursorShape) = (null, CursorShape.Arrow);
             return;
         }
 
-        if ((_desk.IsBrushing || _desk.IsDrawing) && !_boxNext)
+        if ((_desk.IsBrushing || _desk.IsDrawing || _desk.IsPainting) && !_boxNext)
         {
             _hovered = null;
             MouseDefaultCursorShape = CursorShape.Cross;
@@ -885,7 +1084,7 @@ public sealed partial class SceneCanvas : Control
     /// <summary>The handles of the chosen tool. There are none while something is under way.</summary>
     private IReadOnlyList<SceneHandles.Handle> Handles()
     {
-        if (_grip is not null || _dragging || _desk.IsPlain || _desk.IsBrushing || IsRendering || _desk.Scene is not { } scene)
+        if (_grip is not null || _dragging || _desk.IsPlain || _desk.IsBrushing || _desk.IsPainting || IsRendering || _desk.Scene is not { } scene)
         {
             return [];
         }
@@ -974,6 +1173,21 @@ public sealed partial class SceneCanvas : Control
             return false;
         }
 
+        if (_desk.IsGuiding && _desk.Assets is { Count: > 0 } assets)
+        {
+            var at = _desk.Asset is { } asset ? assets.TakeWhile(other => other.Id != asset.Id).Count() : -1;
+            if (way.Y != 0 || at < 0)
+            {
+                _desk.Select(assets[Mathf.PosMod(at < 0 ? 0 : at + (int)way.Y, assets.Count)].Id);
+            }
+            else
+            {
+                _desk.StepVersion(assets[at].Id, (int)way.X);
+            }
+
+            return true;
+        }
+
         if (_desk.Selected.Count == 0)
         {
             _desk.Look(view => view with { Turn = Mathf.Wrap(view.Turn - (way.X * 5), -180, 180), Tilt = Math.Clamp(view.Tilt - (way.Y * 5), -SteepestTilt, SteepestTilt) });
@@ -1048,6 +1262,59 @@ public sealed partial class SceneCanvas : Control
         }
 
         _marks.QueueRedraw();
+    }
+
+    /// <summary>Tints what was painted for assets that show a picture, while they are painted.</summary>
+    private sealed partial class PaintLayer : Control
+    {
+        private static readonly Vector2[] Whole = [new(0, 0), new(1, 0), new(1, 1), new(0, 1)];
+        private readonly SceneCanvas _canvas;
+        private readonly Dictionary<string, (IReadOnlyList<BrushStroke> Strokes, Bounds Bounds, ImageTexture Texture)> _shapes = [];
+
+        public PaintLayer(SceneCanvas canvas)
+        {
+            _canvas = canvas;
+            MouseFilter = MouseFilterEnum.Ignore;
+            canvas._desk.Changed += QueueRedraw;
+            canvas._stage.Drawn += QueueRedraw;
+        }
+
+        public override void _Draw()
+        {
+            var desk = _canvas._desk;
+            if (!desk.IsPainting || desk.Scene is not { } scene || _canvas.IsCovered)
+            {
+                _shapes.Clear();
+                return;
+            }
+
+            var eye = Guiding.EyeOf(scene.View);
+            foreach (var piece in desk.Assets.Where(piece => !piece.Hidden && piece.Picture is not null)
+                .OrderByDescending(piece => (Guiding.PointAt(piece.Placement, piece.Block!.ShownAspect, 0.5f, 0.5f) - eye).Length()))
+            {
+                var block = piece.Block!;
+                if (!_shapes.TryGetValue(piece.Id, out var shape) || !ReferenceEquals(shape.Strokes, block.Strokes))
+                {
+                    if (Guiding.Fit(block.Strokes, block.Aspect) is not { } bounds)
+                    {
+                        _shapes.Remove(piece.Id);
+                        continue;
+                    }
+
+                    var mask = Guiding.Matte(block.Strokes, block.Aspect, bounds, Guiding.MatteEdge);
+                    using var picture = Image.CreateFromData(mask.Width, mask.Height, false, Image.Format.La8, mask.Values.SelectMany(value => new[] { byte.MaxValue, value }).ToArray());
+                    _shapes[piece.Id] = shape = (block.Strokes, bounds, ImageTexture.CreateFromImage(picture));
+                }
+
+                var corners = Whole.Select(corner => shape.Bounds.At(corner.X, corner.Y))
+                    .Select(at => Guiding.PointAt(piece.Placement, block.ShownAspect, (at.X - block.Shown.Left) / block.Shown.Width, (at.Y - block.Shown.Top) / block.Shown.Height))
+                    .Select(point => _canvas._finder.OnCanvas(new Vector3(point.X, point.Y, point.Z))).OfType<Vector2>().ToArray();
+                if (corners.Length == 4)
+                {
+                    DrawColoredPolygon(corners, new Color(block.Color) with { A = desk.IsSelected(piece.Id) ? 0.7f : 0.45f }, Whole, shape.Texture);
+                }
+            }
+        }
     }
 
     /// <summary>Tints the area of an image that is to be changed.</summary>
@@ -1146,7 +1413,7 @@ public sealed partial class SceneCanvas : Control
                 return;
             }
 
-            if (scene.Pieces.Count == 0 && _canvas._studio.Walls.Any(wall => wall.Images.Count > 0))
+            if (scene.Pieces.Count == 0 && !_canvas._desk.IsGuiding && _canvas._studio.Walls.Any(wall => wall.Images.Count > 0))
             {
                 var words = "Click an image below to put it in the scene, or drag it to its place.";
                 var width = Fonts.Medium.GetStringSize(words, fontSize: 15).X;
@@ -1157,6 +1424,10 @@ public sealed partial class SceneCanvas : Control
             if (_canvas._desk.IsBrushing && _canvas._grip is null)
             {
                 DrawBrush();
+            }
+            else if (_canvas._desk.IsPainting && _canvas._grip is null)
+            {
+                DrawPaintBrush(scene);
             }
             else
             {
@@ -1171,6 +1442,7 @@ public sealed partial class SceneCanvas : Control
                 DrawStatus(grip.Status);
             }
 
+            DrawVersion(scene);
             if (_canvas._gesture == Gesture.Box && _canvas._dragging)
             {
                 var box = new Rect2(_canvas._pressedAt, _canvas._boxEnd - _canvas._pressedAt).Abs();
@@ -1206,6 +1478,43 @@ public sealed partial class SceneCanvas : Control
                     DrawLine(places[from]!.Value, places[to]!.Value, Palette.Text with { A = 0.85f }, 1.2f, antialiased: true);
                 }
             }
+        }
+
+        /// <summary>The brush for assets, in the color it paints.</summary>
+        private void DrawPaintBrush(Scene scene)
+        {
+            var desk = _canvas._desk;
+            if (_canvas._pointer is not { } pointer)
+            {
+                return;
+            }
+
+            var color = desk.GuideTool == GuideTool.Erase ? Palette.Text : new Color(desk.Asset?.Block?.Color ?? Guiding.NextColor(scene));
+            DrawArc(pointer, desk.PaintSize, 0, Mathf.Tau, 64, new Color(0, 0, 0, 0.6f), 4.5f, antialiased: true);
+            DrawArc(pointer, desk.PaintSize, 0, Mathf.Tau, 64, color, 2.2f, antialiased: true);
+        }
+
+        /// <summary>Names the asset under the pointer, or else the picked one, and says which of its versions it shows.</summary>
+        private void DrawVersion(Scene scene)
+        {
+            if ((_canvas._over ?? _canvas._desk.Asset?.Id) is not { } id || _canvas.IsBusy || scene.Find(id) is not { Block: { } block } piece || !_canvas._desk.IsGuiding || _canvas._desk.IsPainting
+                || _canvas.Outline(id) is not { } outline)
+            {
+                return;
+            }
+
+            var count = _canvas._desk.VersionsOf(piece).Count;
+            var words = count == 0 ? $"{piece.Name}, no versions yet" : $"{piece.Name}   {_canvas._desk.VersionAt(piece) + 1} of {count}";
+            var width = Fonts.Medium.GetStringSize(words, fontSize: 14).X;
+            var frame = _canvas.Frame;
+            var box = new Rect2(
+                Math.Clamp(outline.GetCenter().X - (width / 2) - 24, frame.Position.X + 6, Math.Max(frame.Position.X + 6, frame.End.X - width - 54)),
+                Math.Clamp(outline.Position.Y - 40, frame.Position.Y + 6, frame.End.Y - 38),
+                width + 48,
+                32);
+            DrawStyleBox(Boxes.Round(new Color(0, 0, 0, 0.7f), 8), box);
+            DrawCircle(new Vector2(box.Position.X + 17, box.GetCenter().Y), 5.5f, new Color(block.Color), antialiased: true);
+            this.DrawText(words, box.Position.X + 32, width + 2, Fonts.Medium, 14, Palette.Text, box.GetCenter().Y);
         }
 
         /// <summary>What the brush would cover where the pointer is.</summary>

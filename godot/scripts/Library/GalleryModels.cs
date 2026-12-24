@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Pixapillars.Generation;
+using Pixapillars.Scenes;
 
 namespace Pixapillars.Library;
 
@@ -41,6 +42,9 @@ public sealed record GalleryImage(
 
     /// <summary>Set when the picture is a changed version of another one.</summary>
     public PictureChange? Change { get; init; }
+
+    /// <summary>Set when the picture was made for an asset of a scene.</summary>
+    public PictureGuide? Guide { get; init; }
 
     /// <summary>The wall it is on. Set by the wall when the picture joins it.</summary>
     [JsonIgnore]

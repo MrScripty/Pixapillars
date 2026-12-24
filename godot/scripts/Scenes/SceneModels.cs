@@ -58,8 +58,11 @@ public sealed record Piece(string Id, string Name, PieceKind Kind, Placement Pla
     public const int MostStrokes = 2000;
     private readonly IReadOnlyList<BrushStroke> _strokes = [];
 
-    /// <summary>What it shows. Only a lamp has none.</summary>
+    /// <summary>What it shows. A lamp has none, and neither has an asset that is only painted yet.</summary>
     public PictureName? Picture { get; init; }
+
+    /// <summary>For an image that is made for its place in the scene: what was painted and said for it.</summary>
+    public Block? Block { get; init; }
 
     /// <summary>The group it was taken from, whose look it follows.</summary>
     public string? Group { get; init; }
@@ -94,8 +97,9 @@ public sealed record Piece(string Id, string Name, PieceKind Kind, Placement Pla
     public bool IsValid => Id is { Length: > 0 } && Name is not null && Placement is { IsValid: true } && Look is { IsValid: true }
         && Sound.Within(Cutout, 0, 1) && Strokes is { Count: <= MostStrokes } && Strokes.All(stroke => stroke is { IsValid: true })
         && (Kind == PieceKind.Lamp
-            ? Lamp is { IsValid: true } && Picture is null
-            : Enum.IsDefined(Kind) && Lamp is null && Picture is { Wall.Length: > 0, Image.Length: > 0 });
+            ? Lamp is { IsValid: true } && Picture is null && Block is null
+            : Enum.IsDefined(Kind) && Lamp is null && (Picture is { Wall.Length: > 0, Image.Length: > 0 } || (Picture is null && Block is not null))
+                && (Block is null || (Kind == PieceKind.Picture && Block.IsValid)));
 }
 
 /// <summary>
@@ -316,6 +320,9 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
 
     public string Frame { get; init; } = FrameShape.All[0].Id;
 
+    /// <summary>What the pictures of all assets have in common, in words.</summary>
+    public string Style { get; init; } = string.Empty;
+
     /// <summary>How an image model finishes its pictures, when asked to.</summary>
     public Finish Finish { get; init; } = new();
 
@@ -333,7 +340,7 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
         && (OpenShot is null || FindShot(OpenShot) is not null) && Playhead is >= 0 and < Shot.Longest && Rates.Contains(FrameRate)
         && Sounds is { Count: <= Timeline.MostSounds } && Sounds.All(sound => sound is { IsValid: true } && FindShot(sound.Shot) is not null)
         && Sounds.DistinctBy(sound => sound.Id).Count() == Sounds.Count
-        && Finish is { IsValid: true } && Rules is { Count: <= MostRules } && Rules.All(rule => rule is { IsValid: true }) && Rules.DistinctBy(rule => rule.Id).Count() == Rules.Count
+        && Style is { Length: <= Block.LongestPrompt } && Finish is { IsValid: true } && Rules is { Count: <= MostRules } && Rules.All(rule => rule is { IsValid: true }) && Rules.DistinctBy(rule => rule.Id).Count() == Rules.Count
         && GroupLooks is not null && GroupLooks.Values.All(look => look is { IsValid: true });
 
     /// <summary>The scene as the open shot has it, which is what the user sees and changes.</summary>
@@ -387,6 +394,20 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
 
     public Scene With(Func<Piece, bool> which, Func<Piece, Piece> change) =>
         this with { Pieces = Pieces.Select(piece => which(piece) ? change(piece) : piece).ToArray() };
+
+    /// <summary>Places one object otherwise wherever it stands: in the scene and at every key of every shot.</summary>
+    public Scene Replace(string id, Func<Placement, Placement> change) =>
+        With(piece => piece.Id == id, piece => piece with { Placement = change(piece.Placement) }) with
+        {
+            Shots = Shots.Select(shot => shot.Moves.TryGetValue(id, out var keys)
+                ? shot with
+                {
+                    Moves = shot.Moves.ToDictionary(
+                        move => move.Key,
+                        IReadOnlyList<PlaceKey> (move) => move.Key == id ? keys.Select(key => key with { Placement = change(key.Placement) }).ToArray() : move.Value),
+                }
+                : shot).ToArray(),
+        };
 
     public Scene WithGroupLook(string group, Look look)
     {

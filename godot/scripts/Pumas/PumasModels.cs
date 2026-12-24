@@ -107,6 +107,12 @@ public sealed record ImageModel(
     : ServedModel(Alias, Profile, ModelId, Provider, DisplayName, Available, UnavailableReason)
 {
     public override ModelJob Job => ModelJob.Pictures;
+
+    /// <summary>Whether it can be shown where a picture may change. Pumas has this from 0.10 on.</summary>
+    public bool TakesMask { get; init; }
+
+    /// <summary>How far it may go from a picture it changes, where that can be set.</summary>
+    public NumericOption? Strength { get; init; }
 }
 
 /// <summary>The largest picture a model accepts.</summary>
@@ -204,6 +210,12 @@ public sealed record ImageRequest(
 {
     /// <summary>The picture to change, or null to make a new one.</summary>
     public ReadOnlyMemory<byte>? Reference { get; init; }
+
+    /// <summary>Of the same size as that picture: white where it may change, and black where it stays. Null to change all of it.</summary>
+    public ReadOnlyMemory<byte>? Mask { get; init; }
+
+    /// <summary>How far it may go from that picture, or null to leave it to the model.</summary>
+    public double? Strength { get; init; }
 }
 
 public sealed record ShapeRequest(

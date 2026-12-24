@@ -49,7 +49,7 @@ public static class FinishTests
         {
             asked = request;
             return new PictureResult(Samples.Png(request.Width, request.Height), request.Width, request.Height, request.Seed);
-        }).MakeAsync(Samples.Plan(1).Pictures!, 7, Samples.Png(768, 512), _ => { }, default);
+        }).MakeAsync(Samples.Plan(1).Pictures!, 7, new PictureSource(Samples.Png(768, 512)), _ => { }, default);
         Check.Equal((768, 512, 7u), (asked!.Width, asked.Height, asked.Seed), "asked for");
         Check.True(asked.Reference is { Length: > 0 }, "with the render");
         Check.True(made?.Outcome is PictureResult, "made");
@@ -59,7 +59,7 @@ public static class FinishTests
     {
         var asked = 0;
         var made = await Maker(_ => { asked++; return new PumasFailure(FailureKind.Unknown, "x", "x"); })
-            .MakeAsync(Samples.Plan(1).Pictures!, 1, [1, 2, 3], _ => { }, default);
+            .MakeAsync(Samples.Plan(1).Pictures!, 1, new PictureSource([1, 2, 3]), _ => { }, default);
         Check.True(made is null && asked == 0, "nothing sent");
     }
 
@@ -67,7 +67,7 @@ public static class FinishTests
     {
         var asked = 0;
         var made = await Maker(_ => { asked++; return new PumasFailure(FailureKind.Unknown, "provider_failure", "lost"); })
-            .MakeAsync(Samples.Plan(1).Pictures!, 1, Samples.Png(512, 512), _ => { }, default);
+            .MakeAsync(Samples.Plan(1).Pictures!, 1, new PictureSource(Samples.Png(512, 512)), _ => { }, default);
         Check.Equal(1, asked, "requests");
         Check.True(made?.Outcome is PumasFailure { Message: "lost" }, "the reason");
     }

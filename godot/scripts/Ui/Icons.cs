@@ -7,6 +7,9 @@ public static class Icons
 {
     private static readonly Dictionary<string, string> Shapes = new(StringComparer.Ordinal)
     {
+        ["lock"] = "<rect x='6' y='11' width='12' height='8.500' rx='2'/><path d='M8.500 11V8.500a3.500 3.500 0 0 1 7 0V11'/>",
+        ["unlock"] = "<rect x='6' y='11' width='12' height='8.500' rx='2'/><path d='M8.500 11V8a3.500 3.500 0 0 1 6.800-1.200'/>",
+        ["dice"] = "<rect x='5' y='5' width='14' height='14' rx='3'/><g fill='#fff' stroke='none'><circle cx='9' cy='9' r='1.300'/><circle cx='15' cy='9' r='1.300'/><circle cx='12' cy='12' r='1.300'/><circle cx='9' cy='15' r='1.300'/><circle cx='15' cy='15' r='1.300'/></g>",
         ["play"] = "<path d='M8 5.5v13l10.5-6.5z' fill='#fff'/>",
         ["stop"] = "<rect x='6.5' y='6.5' width='11' height='11' rx='2' fill='#fff'/>",
         ["pause"] = "<rect x='7' y='6' width='3.500' height='12' rx='1' fill='#fff' stroke='none'/><rect x='13.500' y='6' width='3.500' height='12' rx='1' fill='#fff' stroke='none'/>",

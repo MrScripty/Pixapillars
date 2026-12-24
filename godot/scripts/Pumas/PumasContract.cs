@@ -17,6 +17,8 @@ public static class PumasContract
     private const long HardMaxResponseBytes = 256L * 1024 * 1024;
     private const long MaxArtifactBytes = 512L * 1024 * 1024;
     private const int MaxVectorLength = 8192;
+    private const string MaskRole = "mask";
+
     public const string TextOnly = "Reads text only, not images";
     private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -103,8 +105,9 @@ public static class PumasContract
         AddIfPresent(options, "guidance", request.Guidance);
         AddIfPresent(options, "sampling_method", request.Sampler);
         AddIfPresent(options, "scheduler", request.Scheduler);
+        AddIfPresent(options, "strength", request.Strength);
 
-        var input = request.Model.PromptFormat == PromptFormat.Prompt ? Prompt(request.Prompt, request.Reference) : Words(request.Prompt);
+        var input = request.Model.PromptFormat == PromptFormat.Prompt ? Prompt(request.Prompt, request.Reference, request.Mask) : Words(request.Prompt);
         return Encode(request.RequestId, request.Model, "image_generation", input, "png_base64", options);
     }
 
@@ -394,7 +397,11 @@ public static class PumasContract
                         Choice(capability, "sampling_method"),
                         Choice(capability, "scheduler"),
                         Bound(capability, "input_characters") is { } characters ? (int)Math.Min(characters.Maximum, int.MaxValue) : null,
-                        seesPictures && formats.Contains("prompt") ? Limits(capability) : null);
+                        seesPictures && formats.Contains("prompt") ? Limits(capability) : null)
+                    {
+                        Strength = Bound(capability, "strength"),
+                        TakesMask = seesPictures && Texts(capability["image_roles"]).Contains(MaskRole),
+                    };
                     break;
 
                 case "mesh_generation" when formats.Contains("png_base64"):
@@ -514,12 +521,18 @@ public static class PumasContract
 
     private static JsonObject Words(string text) => new() { ["kind"] = "text", ["text"] = text };
 
-    private static JsonObject Prompt(string text, ReadOnlyMemory<byte>? picture)
+    private static JsonObject Prompt(string text, ReadOnlyMemory<byte>? picture, ReadOnlyMemory<byte>? mask = null)
     {
         var parts = new JsonArray(Words(text));
         if (picture is { } png)
         {
             parts.Add(Picture(png));
+            if (mask is { } where)
+            {
+                var part = Picture(where);
+                part["role"] = MaskRole;
+                parts.Add(part);
+            }
         }
 
         return new JsonObject { ["kind"] = "prompt", ["parts"] = parts };

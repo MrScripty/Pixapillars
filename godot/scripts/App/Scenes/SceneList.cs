@@ -122,7 +122,15 @@ public sealed partial class SceneList : VBoxContainer
                 var piece = _pieces[0];
                 left = piece.Group is null ? 10 : 20;
                 var icon = piece.Kind switch { PieceKind.Shape => "cube", PieceKind.Picture => "image", _ => piece.Lamp!.Kind switch { LampKind.Spot => "spot", LampKind.Panel => "panel", _ => "lamp" } };
-                this.DrawIcon(icon, new Vector2(left + 8, Size.Y / 2), 16, _missing ? Palette.Danger : Palette.Muted);
+                if (piece.Block is { } block && !_missing)
+                {
+                    DrawCircle(new Vector2(left + 8, Size.Y / 2), 5.5f, new Color(block.Color), antialiased: true);
+                }
+                else
+                {
+                    this.DrawIcon(icon, new Vector2(left + 8, Size.Y / 2), 16, _missing ? Palette.Danger : Palette.Muted);
+                }
+
                 this.DrawText(piece.Name, left + 24, Size.X - left - 58, Fonts.Regular, 14, _missing ? Palette.Danger : Palette.Text);
             }
             else

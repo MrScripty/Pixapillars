@@ -15,6 +15,9 @@ public sealed partial class SceneRoom : Control
 {
     private const float ListWidth = 208;
     private const int ShotPage = 4;
+    private const int PlaceScene = 0;
+    private const int PlaceGuide = 1;
+    private const int PlaceBoard = 2;
     private const float PanelWidth = 350;
     private readonly Studio _studio;
     private readonly SceneDesk _desk;
@@ -42,7 +45,7 @@ public sealed partial class SceneRoom : Control
     private readonly UiButton _render = new("Render image", null, ButtonKind.Primary);
     private readonly ScrollContainer[] _pages;
     private readonly Segmented _tabs = new("Settings", ("Object", null), ("Look", null), ("Light", null), ("Color", "Color grading"), ("Shot", "The open shot"), ("Render", "Size, shots and finishing")) { Selected = 0 };
-    private readonly Segmented _place = new("Work on", ("Scene", "The scene with its objects"), ("Board", "The shots as pictures (Ctrl+B)")) { Selected = 0 };
+    private readonly Segmented _place = new("Work on", ("Scene", "The scene with its objects"), ("Guide", "Paint assets into the scene and have them made in place (Ctrl+G)"), ("Board", "The shots as pictures (Ctrl+B)")) { Selected = 0 };
     private readonly Segmented _bottom = new("Below the scene", ("Images", "The images of the project, to put in the scene"), ("Timeline", "The shots over time (T)"));
     private readonly ScenePlayer _player;
     private readonly ShotPictures _shotPictures;
@@ -50,9 +53,11 @@ public sealed partial class SceneRoom : Control
     private readonly BoardView _board;
     private readonly BoardExport _boardExport;
     private readonly ShotPanel _shot;
+    private readonly GuidePanel _guide;
+    private readonly ScrollContainer _guidePage;
     private readonly Control[] _onlyScene;
     private readonly Control _trayBox;
-    private readonly Control _boardTitle = Layouts.Text("Shot", 15, font: Fonts.Strong);
+    private readonly Label _placeTitle = Layouts.Text(string.Empty, 15, font: Fonts.Strong);
     private bool _framesAll;
     private bool _wasBrushing;
 
@@ -85,9 +90,12 @@ public sealed partial class SceneRoom : Control
         AddChild(new ColorRect { Color = Palette.Wall }.Fill());
         var render = new RenderPanel(studio, popovers, _work);
         _light = new LightPanel(studio, popovers);
+        var guide = new GuideWork(studio, _assets, _stage, _canvas, _renderer, work);
+        _guide = new GuidePanel(studio, popovers, _canvas, guide, work);
+        _guidePage = Page(_guide);
         _pages =
         [
-            Page(new ObjectPanel(_desk, _canvas, popovers, new ImageFields(studio, popovers, work))),
+            Page(new ObjectPanel(_desk, _canvas, popovers, new ImageFields(studio, popovers, work), new RedrawField(studio, guide, work))),
             Page(new LookPanel(_desk, popovers)),
             Page(_light),
             Page(new GradePanel(_desk, studio.Grader)),
@@ -107,7 +115,7 @@ public sealed partial class SceneRoom : Control
         var listScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }.Grow(vertical: true);
         listScroll.AddChild(Layouts.Pad(new SceneList(_desk), 0, 0, 8, 8).Grow());
         var left = Side(ListWidth, new VBoxContainer().Gap(10).With(new ShotList(_desk, popovers), Layouts.Text("In the scene", 15, font: Fonts.Strong), listScroll, lamp), 16, 8);
-        var right = Side(PanelWidth, new VBoxContainer().Gap(14).With(_boardTitle, Layouts.Pad(_tabs, 0, 0, 2, 0)).With(_pages), 20, 8);
+        var right = Side(PanelWidth, new VBoxContainer().Gap(14).With(_placeTitle, Layouts.Pad(_tabs, 0, 0, 2, 0)).With(_pages).With(_guidePage), 20, 8);
 
         var tray = new PanelContainer();
         tray.AddThemeStyleboxOverride("panel", Boxes.Round(Palette.Panel, 0, 16, 10));
@@ -131,14 +139,14 @@ public sealed partial class SceneRoom : Control
             if (_player.IsPlaying && IsOnBoard)
             {
                 // What plays is seen there.
-                ShowBoard(false);
+                ShowPlace(PlaceScene);
             }
         };
-        _place.Chosen += index => ShowBoard(index == 1);
+        _place.Chosen += ShowPlace;
         _bottom.Chosen += index => ShowTimeline(index == 1);
-        _board.SceneAsked += () => ShowBoard(false);
+        _board.SceneAsked += () => ShowPlace(PlaceScene);
         _board.ExportAsked += asPdf => _ = _boardExport.ExportAsync(asPdf);
-        ShowBoard(false);
+        ShowPlace(PlaceScene);
 
         _results = new RenderView(_work, path => OS.ShellShowInFileManager(path));
         AddChild(_results.Fill());
@@ -174,7 +182,7 @@ public sealed partial class SceneRoom : Control
     /// <summary>Whether the stage is needed for something else than the user's work.</summary>
     private bool IsBusy => _renderer.IsBusy || _usd.IsBusy;
 
-    private bool IsOnBoard => _place.Selected == 1;
+    private bool IsOnBoard => _place.Selected == PlaceBoard;
 
     /// <summary>Where messages can float.</summary>
     public Rect2 PictureArea => (IsOnBoard ? _board : (Control)_canvas).GetGlobalRect();
@@ -189,7 +197,7 @@ public sealed partial class SceneRoom : Control
 
         _desk.Open(project, scene);
         _desk.Add(images);
-        ShowBoard(false);
+        ShowPlace(PlaceScene);
         _framesAll = images.Count > 0 && scene.Pieces.Count == 0;
         Visible = true;
         Toggled?.Invoke(true);
@@ -274,16 +282,26 @@ public sealed partial class SceneRoom : Control
         }
     }
 
-    private void ShowBoard(bool board)
+    private void ShowPlace(int place)
     {
-        _place.Selected = board ? 1 : 0;
+        var board = place == PlaceBoard;
+        _place.Selected = place;
+        if (_desk.IsGuiding != (place == PlaceGuide))
+        {
+            // First of all, since what follows is told to everyone and has to fit.
+            _desk.Guide(place == PlaceGuide);
+        }
+
         foreach (var control in _onlyScene)
         {
             control.Visible = !board;
         }
 
-        _board.Visible = _boardTitle.Visible = board;
-        _tabs.Visible = !board;
+        _board.Visible = board;
+        _placeTitle.Visible = place != PlaceScene;
+        _placeTitle.Text = board ? "Shot" : "Guided generation";
+        _tabs.Visible = place == PlaceScene;
+        _tool.Visible = place == PlaceScene;
         if (board)
         {
             // The pen needs the picture, which isn't there.
@@ -291,7 +309,7 @@ public sealed partial class SceneRoom : Control
             _desk.ShowAlone(false);
         }
 
-        ShowPage(board ? ShotPage : _tabs.Selected);
+        ShowPage(place switch { PlaceBoard => ShotPage, PlaceGuide => -1, _ => _tabs.Selected });
         ShowTimeline(_studio.Preferences.ShowsTimeline);
         if (!board && IsInsideTree())
         {
@@ -330,11 +348,13 @@ public sealed partial class SceneRoom : Control
             : _assets.Loading > 0 ? $"Loading {Words.Count(_assets.Loading, "file", "files")}…"
             : _canvas.AwaitsBox ? "Drag a box around what to select. Shift adds to the selection, Ctrl takes out."
             : _canvas.IsGripping ? "Click to keep it, Esc to take it back. X, Y or Z hold it to an axis, and a typed number is exact."
+            : _desk.IsPainting ? "Drag to paint, with Ctrl to erase. Shift+click picks an asset, N begins a new one. The middle mouse button turns the camera."
             : _desk.IsDrawing ? "Drag to draw on the shot, with Ctrl to erase. Esc when done."
             : MomentLayer.Covers(_desk.OpenShot) ? "This shot doesn't show the scene. What it shows is chosen in the Shot tab."
             : _desk.Records ? "Recording. What you place, and where you look from, becomes a key at this frame."
             : _desk.IsMarking ? "Drag to paint where the image may change, with Ctrl to take away. [ and ] change the size."
             : _desk.IsBrushing ? $"Drag to {(_desk.Brush.Keeps ? "bring back" : "cut away")}, with Ctrl the opposite. [ and ] change the size, the wheel zooms, the middle button moves. / when done."
+            : _desk.IsGuiding ? "Turn the wheel over an asset to see its versions, beside it or with Ctrl to zoom. Drag moves it. Ctrl+Z goes back."
             : isSelected ? "G move, R turn, S size, Shift+D duplicate, X take out. The middle mouse button turns the camera."
             : "Click an object, or drag a box around several. The middle mouse button turns the camera.";
     }
@@ -361,7 +381,7 @@ public sealed partial class SceneRoom : Control
                 EnterNext(key.Keycode == Key.Pagedown);
                 break;
             case Key.B when key.CtrlPressed && !key.Echo:
-                ShowBoard(!IsOnBoard);
+                ShowPlace(IsOnBoard ? PlaceScene : PlaceBoard);
                 break;
             case Key.Z when key is { CtrlPressed: true, ShiftPressed: true }:
             case Key.Y when key.CtrlPressed:
@@ -370,8 +390,11 @@ public sealed partial class SceneRoom : Control
             case Key.Z when key.CtrlPressed:
                 _desk.Undo();
                 break;
+            case Key.G when key.CtrlPressed && !key.Echo:
+                ShowPlace(_desk.IsGuiding ? PlaceScene : PlaceGuide);
+                break;
             case Key.Escape when IsOnBoard:
-                ShowBoard(false);
+                ShowPlace(PlaceScene);
                 break;
             case var _ when IsOnBoard:
                 return;
@@ -383,6 +406,15 @@ public sealed partial class SceneRoom : Control
                 break;
             case Key.D when key is { CtrlPressed: false, AltPressed: false, ShiftPressed: false, Echo: false } && _desk.OpenShot is not null:
                 _desk.Draw(!_desk.IsDrawing);
+                break;
+            case Key.P or Key.E or Key.V when _desk.IsGuiding && key is { CtrlPressed: false, AltPressed: false, Echo: false }:
+                _desk.Use(key.Keycode switch { Key.P => GuideTool.Paint, Key.E => GuideTool.Erase, _ => GuideTool.Choose });
+                break;
+            case Key.N when _desk.IsGuiding && key is { CtrlPressed: false, AltPressed: false, Echo: false }:
+                _guide.StartNew();
+                break;
+            case Key.Bracketleft or Key.Bracketright when _desk.IsPainting:
+                _desk.SizePaint(key.Keycode == Key.Bracketleft ? Math.Min(_desk.PaintSize - 1, _desk.PaintSize / 1.15f) : Math.Max(_desk.PaintSize + 1, _desk.PaintSize * 1.15f));
                 break;
             case Key.X when _desk.IsBrushing && key is { CtrlPressed: false, AltPressed: false, Echo: false }:
                 _desk.UseBrush(brush => brush with { Keeps = !brush.Keeps });
@@ -475,6 +507,9 @@ public sealed partial class SceneRoom : Control
             case Key.Escape when _desk.Selected.Count > 0:
                 _desk.Select(null);
                 break;
+            case Key.Escape when _desk.IsGuiding:
+                ShowPlace(PlaceScene);
+                break;
             case Key.Escape:
                 Close();
                 break;
@@ -560,6 +595,8 @@ public sealed partial class SceneRoom : Control
         {
             _pages[page].Visible = page == index;
         }
+
+        _guidePage.Visible = index < 0;
     }
 
     private void Refresh()
@@ -569,9 +606,13 @@ public sealed partial class SceneRoom : Control
             return;
         }
 
-        if (IsOnBoard && _desk.IsDrawing)
+        if ((IsOnBoard && _desk.IsDrawing) || (_place.Selected == PlaceGuide && !_desk.IsGuiding))
         {
-            ShowBoard(false);
+            ShowPlace(PlaceScene);
+        }
+        else if (_desk.IsGuiding && _place.Selected != PlaceGuide)
+        {
+            ShowPlace(PlaceGuide);
         }
 
         _title.Text = scene.Name;

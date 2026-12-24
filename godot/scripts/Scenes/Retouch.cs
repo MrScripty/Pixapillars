@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 
 namespace Pixapillars.Scenes;
 
@@ -92,22 +93,41 @@ public readonly record struct Bounds(float Left, float Top, float Right, float B
 {
     public static readonly Bounds All = new(0, 0, 1, 1);
 
+    [JsonIgnore]
+    public float Width => Right - Left;
+
+    [JsonIgnore]
+    public float Height => Bottom - Top;
+
+    /// <summary>Whether it is a box, and not absurdly far away or small.</summary>
+    [JsonIgnore]
+    public bool IsValid => Sound.Within(Left, -20, 20) && Sound.Within(Top, -20, 20) && Sound.Within(Width, 1e-4f, 40) && Sound.Within(Height, 1e-4f, 40);
+
+    /// <summary>A place in the box, given in fractions of it.</summary>
+    public (float X, float Y) At(float x, float y) => (Left + (x * Width), Top + (y * Height));
+
+    /// <summary>A part of the box, given in fractions of it.</summary>
+    public Bounds Part(Bounds part) => new(Left + (part.Left * Width), Top + (part.Top * Height), Left + (part.Right * Width), Top + (part.Bottom * Height));
+
     /// <summary>The smallest box around what a mask lets show, or all when it shows nothing.</summary>
-    public static Bounds Of(Mask mask)
+    public static Bounds Of(Mask mask) => Find(mask, 128) ?? All;
+
+    /// <summary>The smallest box around all pixels of at least a value, or null when there are none.</summary>
+    public static Bounds? Find(Mask mask, byte least)
     {
         var (left, top, right, bottom) = (mask.Width, mask.Height, -1, -1);
         for (var y = 0; y < mask.Height; y++)
         {
             for (var x = 0; x < mask.Width; x++)
             {
-                if (mask.Values[(y * mask.Width) + x] >= 128)
+                if (mask.Values[(y * mask.Width) + x] >= least)
                 {
                     (left, top, right, bottom) = (Math.Min(left, x), Math.Min(top, y), Math.Max(right, x), Math.Max(bottom, y));
                 }
             }
         }
 
-        return right < 0 ? All : new Bounds(left / (float)mask.Width, top / (float)mask.Height, (right + 1) / (float)mask.Width, (bottom + 1) / (float)mask.Height);
+        return right < 0 ? null : new Bounds(left / (float)mask.Width, top / (float)mask.Height, (right + 1) / (float)mask.Width, (bottom + 1) / (float)mask.Height);
     }
 }
 
@@ -141,17 +161,7 @@ public static class Standing
 
     /// <summary>Shows the 3D model in place of the image everywhere: in the scene and at every key of every shot.</summary>
     public static Scene Replace(Scene scene, string id, PictureName picture, float aspect, Bounds covers, Triple box) =>
-        scene.With(
+        scene.Replace(id, placement => For(placement, aspect, covers, box)).With(
             piece => piece.Id == id,
-            piece => piece with { Kind = PieceKind.Shape, Picture = picture, Cutout = 0, Strokes = [], Placement = For(piece.Placement, aspect, covers, box) }) with
-        {
-            Shots = scene.Shots.Select(shot => shot.Moves.TryGetValue(id, out var keys)
-                ? shot with
-                {
-                    Moves = shot.Moves.ToDictionary(
-                        move => move.Key,
-                        IReadOnlyList<PlaceKey> (move) => move.Key == id ? keys.Select(key => key with { Placement = For(key.Placement, aspect, covers, box) }).ToArray() : move.Value),
-                }
-                : shot).ToArray(),
-        };
+            piece => piece with { Kind = PieceKind.Shape, Picture = picture, Cutout = 0, Strokes = [], Block = null });
 }

@@ -49,6 +49,18 @@ public static class SceneKeys
             ("[   ]", "Smaller, larger"),
             ("Wheel, middle drag", "Zoom to the pointer, move; with Shift turn"),
         ]),
+        ("Guided generation",
+        [
+            ("Ctrl+G", "Guide or scene"),
+            ("P   E   V", "Paint, erase, choose"),
+            ("N", "Begin a new asset"),
+            ("Ctrl+drag", "Erase while painting, and the opposite"),
+            ("Shift+click", "Pick the painted asset under the pointer"),
+            ("[   ]", "Smaller, larger brush"),
+            ("Wheel over an asset", "Its versions, while choosing; with Ctrl zoom"),
+            ("Left   Right", "Version before, next version"),
+            ("Up   Down", "Asset before, next asset"),
+        ]),
         ("Shots and time",
         [
             ("Space", "Play or stop"),

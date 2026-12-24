@@ -123,6 +123,35 @@ public sealed partial class ImageFields : VBoxContainer
     }
 }
 
+/// <summary>Has an object drawn again as it is seen from the camera, with the right perspective.</summary>
+public sealed partial class RedrawField : VBoxContainer
+{
+    private const string Meaning = "Makes a picture of it as it is seen from here and puts that in its place. A model can then make versions of it that have this perspective.";
+    private readonly Studio _studio;
+    private readonly SceneWork _work;
+    private readonly UiButton _redraw = new("Redraw as seen from here", "camera") { TooltipText = Meaning };
+
+    public RedrawField(Studio studio, GuideWork guide, SceneWork work)
+    {
+        (_studio, _work) = (studio, work);
+        this.Gap(8).With(_redraw, new WorkStatus(studio, work, WorkKind.Versions));
+        _redraw.Pressed += () => _ = guide.RedrawAsync(studio.Desk.Current!);
+        studio.Desk.Changed += Refresh;
+        work.Changed += Refresh;
+        studio.Changed += Refresh;
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        var desk = _studio.Desk;
+        Visible = desk.Selected is [{ Picture: not null, Hidden: false }] && !desk.IsAlone;
+        var cannot = _work.Doing is not null ? "Wait until the current work is done" : _studio.CannotWork;
+        _redraw.Disabled = cannot is not null;
+        _redraw.TooltipText = cannot ?? Meaning;
+    }
+}
+
 /// <summary>Has a model make a video of the open shot.</summary>
 public sealed partial class VideoFields : VBoxContainer
 {

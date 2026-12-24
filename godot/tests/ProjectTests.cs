@@ -113,7 +113,7 @@ public static class ProjectTests
     private static Task DamagedProject() => InProjects(async (root, _, walls, store) =>
     {
         await store.SaveAsync(new Project("good", "Castle game", DateTimeOffset.Now), default);
-        string[] damaged = ["{\"schemaVersion\":1,\"na", "{\"schemaVersion\":6,\"name\":\"x\",\"groups\":[],\"scenes\":[],\"looks\":[]}", "{\"schemaVersion\":2,\"name\":\"x\",\"groups\":[]}", "{\"schemaVersion\":1,\"name\":\"x\",\"groups\":[{\"id\":\"g\",\"name\":\"y\",\"images\":[null]}]}",
+        string[] damaged = ["{\"schemaVersion\":1,\"na", "{\"schemaVersion\":7,\"name\":\"x\",\"groups\":[],\"scenes\":[],\"looks\":[]}", "{\"schemaVersion\":2,\"name\":\"x\",\"groups\":[]}", "{\"schemaVersion\":1,\"name\":\"x\",\"groups\":[{\"id\":\"g\",\"name\":\"y\",\"images\":[null]}]}",
             "{\"schemaVersion\":2,\"name\":\"x\",\"groups\":[],\"looks\":[],\"scenes\":[{\"id\":\"s\",\"name\":\"y\",\"frame\":\"7:5\"}]}"];
         for (var index = 0; index < damaged.Length; index++)
         {
