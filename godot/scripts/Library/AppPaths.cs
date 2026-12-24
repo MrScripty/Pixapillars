@@ -1,0 +1,31 @@
+namespace Pixapillars.Library;
+
+public sealed record AppPaths(string Root)
+{
+    public const string RootVariable = "PIXAPILLARS_STATE_ROOT";
+
+    public string Gallery => Path.Combine(Root, "gallery");
+
+    public string Projects => Path.Combine(Gallery, "projects");
+
+    /// <summary>Copies of projects' files for other programs.</summary>
+    public string Exports => Path.Combine(Gallery, "exports");
+
+    /// <summary>Finished pictures of scenes.</summary>
+    public string Renders => Path.Combine(Gallery, "renders");
+
+    /// <summary>Panoramas that light scenes.</summary>
+    public string Surrounds => Path.Combine(Gallery, "surrounds");
+
+    public string Preferences => Path.Combine(Root, "preferences.json");
+
+    public static AppPaths Create()
+    {
+        var configured = Environment.GetEnvironmentVariable(RootVariable);
+        var root = string.IsNullOrWhiteSpace(configured)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pixapillars")
+            : Path.GetFullPath(configured);
+        Directory.CreateDirectory(root);
+        return new AppPaths(root);
+    }
+}

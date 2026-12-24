@@ -1,0 +1,160 @@
+namespace Pixapillars.Scenes;
+
+/// <summary>
+/// The scene being worked on and the way back. Changes of one kind that
+/// follow each other closely, such as those of one drag, are undone together.
+/// </summary>
+public sealed class SceneDraft(Scene scene, Func<DateTimeOffset>? clock = null)
+{
+    private const int MostSteps = 200;
+    private static readonly TimeSpan SameDrag = TimeSpan.FromSeconds(1);
+    private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
+    private readonly LinkedList<Scene> _before = new();
+    private readonly Stack<Scene> _after = new();
+    private string? _kind;
+    private DateTimeOffset _changedAt;
+    private Scene? _held;
+
+    public Scene Scene { get; private set; } = scene;
+
+    public bool CanUndo => _before.Count > 0;
+
+    public bool CanRedo => _after.Count > 0;
+
+    /// <summary>
+    /// Returns whether anything changed. Without a kind the change is always
+    /// a step of its own. Moving the camera is no step: undo is for the scene.
+    /// </summary>
+    public bool Change(Func<Scene, Scene> change, string? kind = null)
+    {
+        var next = change(Scene);
+        if (next == Scene)
+        {
+            return false;
+        }
+
+        if (!next.IsValid)
+        {
+            throw new ArgumentException("A change made the scene invalid.", nameof(change));
+        }
+
+        if (_held is not null)
+        {
+            Scene = next;
+            return true;
+        }
+
+        var now = _clock();
+        if (kind is null || kind != _kind || now - _changedAt > SameDrag)
+        {
+            Remember(Scene);
+        }
+
+        (_kind, _changedAt) = (kind, now);
+        _after.Clear();
+        Scene = next;
+        return true;
+    }
+
+    /// <summary>Looks from elsewhere, which undo doesn't take back.</summary>
+    public bool Look(Viewpoint view)
+    {
+        if (view == Scene.View)
+        {
+            return false;
+        }
+
+        Scene = Scene with { View = view };
+        return true;
+    }
+
+    /// <summary>Goes into a shot and looks from there, or leaves it. Undo doesn't take that back either.</summary>
+    public bool Enter(Shot? shot)
+    {
+        if (shot?.Id == Scene.OpenShot && (shot is null || shot.View == Scene.View))
+        {
+            return false;
+        }
+
+        Scene = Scene with { OpenShot = shot?.Id, View = shot?.View ?? Scene.View };
+        return true;
+    }
+
+    /// <summary>All changes from here to <see cref="Settle"/> are one step, however long they take, and <see cref="Cancel"/> takes them back.</summary>
+    public void Begin()
+    {
+        Settle();
+        _held = Scene;
+    }
+
+    /// <summary>The next change starts a new step, whatever its kind.</summary>
+    public void Settle()
+    {
+        _kind = null;
+        if (_held is { } held)
+        {
+            _held = null;
+            if (Scene with { View = held.View, OpenShot = held.OpenShot } != held)
+            {
+                Remember(held);
+                _after.Clear();
+            }
+        }
+    }
+
+    /// <summary>Returns to how the scene was at <see cref="Begin"/>, as if nothing had happened since.</summary>
+    public bool Cancel()
+    {
+        if (_held is not { } held)
+        {
+            return false;
+        }
+
+        _held = null;
+        Return(held);
+        return true;
+    }
+
+    public bool Undo()
+    {
+        Settle();
+        if (_before.Last is not { Value: var before })
+        {
+            return false;
+        }
+
+        _before.RemoveLast();
+        _after.Push(Scene);
+        Return(before);
+        return true;
+    }
+
+    public bool Redo()
+    {
+        Settle();
+        if (!_after.TryPop(out var after))
+        {
+            return false;
+        }
+
+        _before.AddLast(Scene);
+        Return(after);
+        return true;
+    }
+
+    private void Remember(Scene scene)
+    {
+        _before.AddLast(scene);
+        if (_before.Count > MostSteps)
+        {
+            _before.RemoveFirst();
+        }
+    }
+
+    /// <summary>The camera stays where it is and the shot open, so the user sees what changed.</summary>
+    private void Return(Scene scene)
+    {
+        _kind = null;
+        Scene = scene with { View = Scene.View, OpenShot = Scene.OpenShot is { } open && scene.FindShot(open) is not null ? open : null };
+    }
+}

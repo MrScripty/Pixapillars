@@ -1,0 +1,144 @@
+event: started
+data: {"kind":"started","contract_version":1,"request_id":"m:1","capability":"mesh_generation","model":"trellis-2","profile":"trellis-cpp-default"}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"preprocess","step":1,"total_steps":6}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"DINOv3 conditioning","step":2,"total_steps":6}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode","step":3,"total_steps":6}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode sampling","step":0,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode sampling","step":1,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode sampling","step":2,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode sampling","step":3,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode sampling","step":4,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode sampling","step":5,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode sampling","step":6,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode sampling","step":7,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode sampling","step":8,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode sampling","step":9,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode sampling","step":10,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode sampling","step":11,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"sparse-structure flow + decode sampling","step":12,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow","step":4,"total_steps":7}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow sampling","step":0,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow sampling","step":1,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow sampling","step":2,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow sampling","step":3,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow sampling","step":4,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow sampling","step":5,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow sampling","step":6,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow sampling","step":7,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow sampling","step":8,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow sampling","step":9,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow sampling","step":10,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow sampling","step":11,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"shape SLAT flow sampling","step":12,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"FlexiDualGrid shape decode","step":5,"total_steps":7}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode","step":6,"total_steps":7}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode sampling","step":0,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode sampling","step":1,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode sampling","step":2,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode sampling","step":3,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode sampling","step":4,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode sampling","step":5,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode sampling","step":6,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode sampling","step":7,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode sampling","step":8,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode sampling","step":9,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode sampling","step":10,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode sampling","step":11,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"texture SLAT flow + PBR decode sampling","step":12,"total_steps":12}
+
+event: progress
+data: {"kind":"progress","request_id":"m:1","phase":"write","step":7,"total_steps":7}
+
+event: completed
+data: {"kind":"completed","request_id":"m:1","result":{"kind":"mesh","artifact":{"id":"261a60a544eb48148a6d626a6ea27c60","media_type":"model/gltf-binary","bytes":7299768,"sha256":"e6069dedb0b215258f6a1f0c4b3318b52095b5b57ff264276fc1d4435f00f4b4"},"vertices":85727,"faces":141362,"seed":7}}
+

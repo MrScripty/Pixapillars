@@ -6,12 +6,18 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Pixapillars.Tests</RootNamespace>
     <LangVersion>12.0</LangVersion>
-    <GodotProjectDir>..</GodotProjectDir>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <NuGetAudit>false</NuGetAudit>
-    <RunAnalyzers>false</RunAnalyzers>
   </PropertyGroup>
   <ItemGroup>
-    <CompilerVisibleProperty Include="GodotProjectDir" />
-    <ProjectReference Include="../Pixapillars.csproj" />
+    <!-- The engine-free code is compiled in directly, which also keeps it engine-free. -->
+    <Compile Include="../scripts/Pumas/**/*.cs" LinkBase="Pumas" />
+    <Compile Include="../scripts/Generation/**/*.cs" LinkBase="Generation" />
+    <Compile Include="../scripts/Library/**/*.cs" LinkBase="Library" />
+    <Compile Include="../scripts/Reading/**/*.cs" LinkBase="Reading" />
+    <Compile Include="../scripts/Crawl/**/*.cs" LinkBase="Crawl" />
+    <Compile Include="../scripts/Scenes/**/*.cs" LinkBase="Scenes" />
+    <Compile Include="../scripts/Grading/**/*.cs" LinkBase="Grading" />
+    <Content Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
