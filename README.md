@@ -4,7 +4,15 @@ Write one prompt and get an endless wall of images or 3D models, until you stop 
 collect the good ones into groups for your projects, turn whole groups into 3D models, and arrange them in scenes where you
 set materials, light and colors, and plan a film with a shot board and a timeline.
 
-![Pixapillars making images with FLUX.3](docs/pixapillars.png)
+![A group of the best images from many walls: whales, fox astronauts, ceramic monsters, beetles and greenhouses](docs/group.webp)
+
+**Paint a scene in rough colors, say what each one is, and have it made in its place:**
+
+![Four clay assets in a scene, with their versions and prompts in the Guide panel](docs/guide.webp)
+
+**Then light it, give it materials, and turn it into a film:**
+
+![Three teapots in evening light, with a panel for their materials and a timeline of three shots](docs/scene.webp)
 
 Pixapillars is a Linux desktop app made with Godot and C#. The images are made on your own computer by
 [Pumas Library](https://github.com/MrScripty/Pumas-Library), using FLUX.3 or any other text-to-image model it serves. Other
@@ -51,6 +59,8 @@ which makes images much slower and can slow down the whole computer. Unload mode
 
 ## Use it
 
+![A wall of ceramic monster planters filling up in Pixapillars, with the prompt and settings beside it](docs/wall.webp)
+
 1. Describe the image.
 2. Choose a shape, a size and how many images. The panel shows exactly the settings the chosen model offers.
 3. Press **Start**. Images appear at the top as they are made. **Stop** ends the run at once.
@@ -96,8 +106,6 @@ One took about two minutes with detail 512 and more than five with 1024 on a lap
 long as textured ones, because the model always paints.
 
 ### Look dev and scenes
-
-![A scene with teapots from two groups](docs/scene.png)
 
 A scene puts 3D models and images on a stage, to arrange them and work on their materials, light and color. **Look dev**
 above the wall opens one or starts a new one. For selected images it is in the bar at the bottom, and for a single one in
@@ -152,11 +160,16 @@ lights, cameras and movements are left out. They are kept on a wall of their own
 color is one asset, and it stands where its lowest point touches the floor or another object. **New asset** begins the next one.
 Describe each asset in its field, and give all of them one style if you like.
 
+| Painted | Made by FLUX.3 |
+| --- | --- |
+| ![Four flat colors: a tree, a house, a toadstool and a snail](docs/guide-painted.webp) | ![A clay tree, cottage, toadstool and snail in the same shapes and places](docs/guide-made.webp) |
+
 **Make all** makes versions of every asset, a few of each or on and on until you stop it, and **Make this one** only of the picked
 one. Each version appears in the place, size and view of its asset. Turn the wheel over an asset to go through its versions, also
 while more are made. The lock keeps a version, **Shuffle** tries another combination of the others, and favorites are preferred.
 
-- **Cut out** makes the asset alone and cuts away its background, so the light of the scene falls on it.
+- **Cut out** makes the asset alone and cuts away its background, so the light of the scene falls on it. If a pale edge or shadow
+  stays, raise **Cut out** in the Object panel; about 0.6 suits FLUX.3.
 - **In the scene** makes it into the picture the camera sees, with the light and shadows there. It fits best from that camera.
 - **Distance from the camera** moves an asset nearer or farther while it looks the same from here.
 
