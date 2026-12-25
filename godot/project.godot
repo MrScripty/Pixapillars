@@ -1,21 +1,36 @@
 ; Engine configuration file.
-; Initial Pixapillars scaffold.
 
 config_version=5
 
 [application]
 
 config/name="Pixapillars"
+config/description="Endless walls of images from one prompt, made by Pumas Library."
 run/main_scene="res://scenes/Main.tscn"
-config/features=PackedStringArray("4.3", "C#", "Forward Plus")
+run/low_processor_mode=true
+config/features=PackedStringArray("4.6", "C#", "Forward Plus")
+config/icon="res://assets/icon.svg"
+boot_splash/bg_color=Color(0.133333, 0.133333, 0.133333, 1)
+boot_splash/show_image=false
 
 [display]
 
 window/size/viewport_width=1440
 window/size/viewport_height=960
 window/stretch/mode="disabled"
-window/stretch/aspect="ignore"
 
 [dotnet]
 
 project/assembly_name="Pixapillars"
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+lights_and_shadows/directional_shadow/size=8192
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=5
+lights_and_shadows/positional_shadow/soft_shadow_filter_quality=5
+environment/ssao/quality=3
+environment/ssil/quality=3
+environment/glow/upscale_mode=1
+camera/depth_of_field/depth_of_field_bokeh_quality=3
+textures/canvas_textures/default_texture_filter=1

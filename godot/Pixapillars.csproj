@@ -1,17 +1,15 @@
-<Project Sdk="Godot.NET.Sdk/4.3.0">
+<Project Sdk="Godot.NET.Sdk/4.6.2">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Pixapillars</RootNamespace>
     <LangVersion>12.0</LangVersion>
-    <GodotProjectDir>$(MSBuildProjectDirectory)</GodotProjectDir>
     <EnableDynamicLoading>true</EnableDynamicLoading>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
-    <CompilerVisibleProperty Include="GodotProjectDir" />
     <Compile Remove="tests/**/*.cs" />
   </ItemGroup>
 </Project>

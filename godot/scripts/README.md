@@ -1,65 +1,128 @@
-# Scripts
+# Code
 
-## Purpose
-This directory contains the C# application host for Pixapillars, including
-controllers, services, models, infrastructure helpers, and Pantograph bridge
-contracts.
+| Folder | Owns | May use |
+| --- | --- | --- |
+| `Pumas/` | Finding Pumas, its HTTP contract, loading models | nothing here |
+| `Generation/` | Settings, seeds, time estimates, making one picture and the loop that makes images and 3D models | `Pumas/` |
+| `Reading/` | Questions, vectors and the loop that shows images to models | `Pumas/` |
+| `Library/` | Walls, projects, GLB files and preferences on disk, checking 3D models from elsewhere, copies for other programs, the wall layout | `Generation/`, `Reading/`, `Scenes/` |
+| `Grading/` | Color corrections and the connection to Crispen | nothing here |
+| `Scenes/` | What a scene is, its shots, lights and rules, time and keys, how looks combine, undo, presets, cutting out and blending images, writing USD, PDF and the arguments for videos | `Grading/` |
+| `Crawl/` | How the caterpillar walks, rides images and falls | `Library/` (the wall layout) |
+| `Ui/` | Design tokens and reusable controls | Godot |
+| `App/` | The app's state (`Studio`) and its views, those of a scene in `App/Scenes/` | everything |
 
-## Contents
-| File/Folder | Description |
-|-------------|-------------|
-| `Controllers/` | Scene-facing controllers that translate Godot events into app commands. |
-| `Services/` | Business logic and state ownership. |
-| `Models/` | Core entities and immutable snapshots. |
-| `Infrastructure/` | Cross-cutting helpers such as path handling. |
-| `Bridge/` | Pantograph integration contracts and adapters. |
+All but `Ui/` and `App/` don't use Godot. The test project compiles them without the
+engine, so a Godot type there breaks the build.
 
-## Problem
-Pixapillars needs a host-side application layer that can remain testable and
-stable even as the Godot presentation tree changes.
+## Rules worth knowing
 
-## Constraints
-- Business state must not live in scene nodes.
-- Pantograph details must not spread across unrelated code.
-- File growth and responsibility drift should stay within the coding standards.
+- `Studio` is the only owner of app state. Views call its methods and redraw on `Changed` and `WallChanged`. Everything in
+  it runs on the main thread; only image decoding and file access leave it. It delegates to `ModelChoices` (which model
+  does each job), `Sorting` (what is shown, labels and search), `Selection` (the picked images) and `ProjectBook` (projects
+  and their groups).
+- What is open is an `IPictureSet`: a wall, a group or a whole project. Images know their wall, so work on a set can touch
+  images of many walls.
+- A group only names images by wall and image id. The image, its 3D model, labels and favorite stay with its wall, and there
+  is never a second copy to keep in step. Members that can't be found, for example because a wall is unreadable, stay in the
+  project's file and are only left out of view.
+- A project is one JSON file that is replaced as a whole.
+- A run works through a fixed list of `Sources` or makes new images from the prompt until its limit. A source removed in the
+  meantime is passed over.
+- A changed image goes on the wall of its source and records it in `Change`. It is requested in the source's size.
+- A model is chosen per `ModelJob`. `PumasContract` turns one served model into one entry for each job it can do.
+- The Pumas library lists decision and embedding models as text only even when they see images. For models that aren't
+  loaded, `ModelLoader` therefore looks for their `mmproj` file. A loaded model's own descriptor is reliable.
+- llama.cpp models must be served with device `auto`; Pumas refuses `gpu` for its router.
+- `PumasContract` checks everything a server sends. Unknown added fields are ignored, as the Pumas contract asks.
+- Closing the HTTP connection is how a generation is cancelled. A failure whose outcome is `unknown` must never be sent
+  again, because the first request may still be running.
+- Prompts go out in the `prompt` input form when the model lists it. Pumas 0.9.0 refuses steps, guidance, sampler and
+  scheduler with plain `text` input, although it lists those settings.
+- Settings are always sent explicitly. Pumas would otherwise apply values saved for the model, which can differ from the
+  defaults it advertises.
+- A wall is `wall.json`, a folder of PNG files, one of GLB files and `images.jsonl`, which is only ever appended to. A line
+  is written after its file is complete. `thumbnails/` and `vectors/` can be deleted at any time.
+- A 3D model belongs to the image it was made from, so a wall item is always an image, perhaps with a 3D model. Pumas always
+  makes textures; for a plain one `Glb` removes them before saving.
+- Labels are stored under a key made from the exact question and its labels. Changing a question never shows old answers.
+- Vectors only compare within one model, so each model has its own file. Similarities lie close together; they are used to
+  order images, never to leave any out.
+- `ShapeStage` draws a 3D model only when something changed. `ShapePainter` uses it for the tiles, in the image's own
+  proportions, so the wall keeps its layout.
+- A tile shows a picture of its 3D model. `TileTurner` puts one live `ShapeStage` over the tile under the pointer, so a wall of
+  hundreds has a single live one. A press that moves turns the model, one that doesn't opens the image.
+- `WallView` only creates tiles near the visible part of the wall, and `Thumbnails` keeps a fixed number in memory.
+- The greys in `Palette` are neutral on purpose, so they don't tint how an image is judged. Amber is for the main action,
+  focus and images being made. The caterpillar is green.
+- The caterpillar follows a path of legs that are tied to the tiles, so it moves with them. `Wanderer` lets go when its
+  image is out of sight or gone. `CaterpillarLayer` never takes mouse input, and it stays home when the desktop asks for
+  less animation.
 
-## Decision
-Use a layered C# structure where controllers translate Godot events, services
-own state and orchestration, models stay dumb, and infrastructure isolates
-external concerns.
+## Scenes
 
-## Alternatives Rejected
-- Flat script directory with scene logic and services mixed together: rejected
-  because it would make later growth hard to reason about.
-
-## Invariants
-- Services own application data and lifecycle decisions.
-- Controllers are thin translators between Godot and the service layer.
-- Bridge contracts remain the only Pantograph-facing surface in this tree.
-
-## Revisit Triggers
-- The Pantograph bridge expands enough to justify a separate package or repo.
-- A viewport module requires its own deeper architecture branch.
-
-## Dependencies
-**Internal:** `godot/scenes`  
-**External:** Godot .NET, .NET 8
-
-## Related ADRs
-- None identified as of 2026-04-07.
-- Reason: the repo is in initial scaffold state.
-- Revisit trigger: application layering changes materially.
-
-## Usage Examples
-Create services in controllers and publish immutable snapshots to the UI layer.
-
-## API Consumer Contract
-- Consumed by attached Godot scene scripts and future tests.
-- Service methods should be deterministic and validate external input at boundaries.
-- Controllers must not bypass the service layer to mutate business state directly.
-
-## Structured Producer Contract
-- Model records and bridge DTOs here define stable host-side shapes.
-- Renaming public DTO fields must be coordinated with persistence and bridge consumers.
-- Persisted model changes require explicit migration guidance.
-
+- A scene is an immutable record in its project's file. `SceneDesk` owns the open one, and every change goes through it and
+  `SceneDraft`, which keeps the undo steps. Changes of the same kind within a second are one step. The camera has none.
+  Between `Begin` and `Settle` everything is one step however long it takes, and `Cancel` takes it back.
+- Moving, turning and sizing with G, R and S or a handle is a `SceneGrip`, which works everything out from where the objects
+  were at first. `SceneCanvas` gives it the pointer and the keys while it lasts.
+- What is cut out of an image is what `Cutout` finds, with the strokes of the `Piece` drawn over it by `MaskBrush`. Only the strokes
+  are stored, never the mask, so undo and the slider work with them. `PictureAsset.CutOut` keeps the last masks and is the one
+  source for the shader, for picking and for the export.
+- While an image is painted, `SceneDesk.Scene` is seen from near and `SceneDesk.Whole` keeps the real view. Rendering, exporting and
+  saving shots use the latter.
+- Scenes are stored as Godot has them, with Y up. What the user sees has Z up, like Blender, and `Axes` goes between the two.
+- An object can only be stretched along its own axes, so that it is never skewed.
+- A piece names its image like a group does. One whose image is gone stays in the scene and isn't drawn.
+- Looks combine as object over rule over group over scene, value by value; null means not set. `Scene.LookOf` is the only place that
+  does this.
+- `SceneStage` draws the scene for both the canvas and `SceneRenderer`, so a render can't look different. It is linear light
+  after the tone mapping, and `print.gdshader` turns it into sRGB.
+- The stage draws only after a change: a few frames that settle, then sixty that are averaged. In each of those the main
+  light and the lamps shine from another point of their surface, which makes soft shadows without noise. What Godot does for
+  soft shadows in one frame shows dots, so it is used only while something moves.
+- What must be awaited must also be asked for: Godot draws no frame while nothing changes, so waiting for one without a
+  redraw lasts until the mouse moves.
+- Bounced light (SDFGI) takes its light from the background, so that is always a sky. For a plain color, the sky shaders show
+  it to the camera only (`backdrop.gdshaderinc`). It is measured anew after a change, for 45 frames, before averaging.
+- A light falls on some objects by layers, one for each different list. `LightLayers` hands them out, and there are only so
+  many. Godot has no area light with shadows for what a panel needs, so it is a spot that moves over the panel while averaging.
+- A `Shot` holds its view and, only if it has its own, light, looks and grade. `Scene.In` gives the scene as a shot has it. While
+  one is open, `SceneDesk` sends each change to the shot or the scene, whichever owns that part.
+- Time is counted in whole frames. A shot has a length and no start; `Timeline` works out where each one is, so moving one can't
+  leave a gap. Keys count from the start of their shot. `ShotKeys` and `Motion` say where everything is at a frame.
+- `SceneDesk.Changed` means that anything may be different. `Moved` only means another moment, and only what shows the moment listens
+  to it. Playing sends just that, because refreshing every panel for each frame would be too slow.
+- `ScenePlayer` owns playing. `MomentLayer` draws clips, sketches and fades over the scene, on the canvas as in a video.
+  `FrameComposer` makes whole pictures with it, for the board and for videos, and `Film` tells FFmpeg what to do with the frames
+  and sounds.
+- `ShotPictures` makes the pictures of the board one by one while nothing else is drawn. They are a cache and can be made again.
+- FFmpeg is a program of its own, started by `Ffmpeg`. A video or a folder of images gets its name only when it is complete.
+- `SceneWork` owns what a model does for a scene: 3D models, changed images and videos, one at a time and never beside a run. It
+  puts the result into the scene as one undo step, and only if the object or shot is still there.
+- A mask is only sent to a model that says it takes one, which Pumas has from 0.10 on. With or without it, `Retouch` blends a
+  painted area into the original with a soft edge, so every pixel outside it stays exactly the same.
+- A painted asset is a `Piece` with a `Block`. Its strokes are on a sheet: the whole picture of the camera at the first stroke,
+  standing in the scene. The object shows a part of that sheet, and a version (`GalleryImage.Guide`) says which part it fills, so
+  versions of any proportions land in the same place. `Guiding` has the geometry, `GuidePlan` and `GuideWords` what a model is asked.
+- `GuideWork` makes the versions, through `SceneWork` like all other work for a scene. The first version of an asset shows itself,
+  which is no undo step: `SceneDraft.Amend` puts it into the whole history. All later ones wait until they are chosen.
+- An asset made into the scene is shown without light, since it has its light already. What the model sees is therefore rendered
+  before exposure, bloom and grade, which happen to the result again.
+- `VideoPlan` chooses the size and number of frames of an AI video. The limits a video model gives can be far more than a
+  graphics card can hold, so they alone are no guide.
+- `RenderWork` owns rendering, finishing and videos. A finished version is one request for a changed image, through `PictureMaker`
+  like those of a run, and never at the same time as one. The API has no strength, so `Finish.Prompt` says in words how close
+  it has to stay.
+- `UsdWriter` writes text USD in meters with Y up, and its lights by the specification. Blender 5.0 reads a distant light four
+  times too strong; that is its mistake and isn't made up for in the file. The folder gets its name only when it is complete.
+- An imported model is checked by `ModelFile` before Godot reads it, and saved as one GLB without lights and cameras. It is an
+  item of the wall "Imported 3D models" like any other, with a name instead of a prompt.
+- The stage draws a few pixels more on each side than it shows, because screen effects are wrong at the edges.
+- Crispen runs as a program of its own, `crispen-rpc mcp`, and is only spoken to through `CrispenClient`. It is started with
+  the first scene, started again if it is lost, and ends with the app.
+- While a slider moves, Crispen makes a color table and shaders apply it, on surfaces to the surface color and on the picture
+  to the result. `Grader` keeps the tables. Detail, sharpness, mist and grain need neighbouring pixels, so only the render has
+  them: there Crispen gets the ungraded picture and the whole grade.
+- A Crispen grade works on the numbers of the file as they are. The tables take sRGB, so the picture for a render is saved as
+  sRGB in half floats too. In linear light the same grade would look different.
