@@ -218,5 +218,17 @@ engine, so a Godot type there breaks the build.
 - `NetworkEdits` holds everything the editor does to a network, without Godot: wires, values, copies. `MaterialPanel` shows a network as
   `NodeCard`s in a `GraphEdit` and never keeps one itself; it draws again what the desk says. Undo is therefore that of the scene.
 - Points on an object are measured from the middle of its foot with its longest edge as 1. Patterns so fit objects of any size.
+- `FileGraphs` turns a network into nodes as files have them. What the app does by itself, such as making a color of a number or a look on
+  top, is a node there. `MaterialXWriter` and `UsdShadeWriter` write that down. Points are measured in the material by three rows and a
+  shift (`object_x` and so on), which are its inputs, so one material fits every object.
+- Reading is done by `godot/usd/pixusd/networks.py` with MaterialX itself, for `.mtlx` files and for USD. The app tells it which kinds of
+  nodes there are (`NodeKinds.Describe`), so a new kind only has to be added there. Everything else is translated or kept as unknown.
+- OpenUSD from PyPI can't read `.mtlx` files or look up MaterialX's nodes. `mtlx_files.py` puts stand-ins for the files into the stage in
+  memory, and the writer's check looks the nodes up in MaterialX.
+- The network of a USD file goes by where points are in that file. They are in the third to sixth set of places of its GLB, which Godot
+  gives to shaders as `CUSTOM0` and `CUSTOM1`.
+- `SceneStage.BakeAsync` draws a surface laid out as its images are, once for each property (`BAKE` in `shape.gdshaderinc`), and
+  `BakedSurface` makes images or plain values of that.
+- `usd/tests/materials.usda` is what the app writes for a layer. When that changes, a test says so; write the file anew with it.
 - Where a variable in a function has the name of a uniform, Godot reads the uniform and says nothing. `ShadingTests` looks for that,
   and has Godot check the shader of every kind of node.
