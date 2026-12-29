@@ -29,3 +29,6 @@ obj/
 exports/
 .launcher-state/
 redistributable/
+
+# Python
+__pycache__/
