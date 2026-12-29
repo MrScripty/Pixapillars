@@ -7,7 +7,11 @@ CS_PROJ="${GODOT_PROJECT_DIR}/Pixapillars.csproj"
 TEST_PROJ="${GODOT_PROJECT_DIR}/tests/Pixapillars.Tests.csproj"
 APP_DLL="${GODOT_PROJECT_DIR}/.godot/mono/temp/bin/Debug/Pixapillars.dll"
 GODOT_VERSION="4.6.2"
-BUNDLED_GODOT="${PROJECT_ROOT}/redistributable/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64/Godot_v${GODOT_VERSION}-stable_mono_linux.x86_64"
+GODOT_NAME="Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64"
+GODOT_URL="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${GODOT_NAME}.zip"
+# From SHA512-SUMS.txt of that release.
+GODOT_SHA512="3f945f0e28a0bb36b8502df28450a9b89080b3e2e90d831a48e89bd8830fc7d6f958e44097400167e2809945ed1e05cd54c42ac0a62bd08c457c0dd9f8307b99"
+BUNDLED_GODOT="${PROJECT_ROOT}/redistributable/${GODOT_NAME}/Godot_v${GODOT_VERSION}-stable_mono_linux.x86_64"
 CRISPEN_NEXT_DOOR="${PROJECT_ROOT}/../../creative-media/Crispen/target/release/crispen-rpc"
 STATE_ROOT="${PIXAPILLARS_STATE_ROOT:-${PROJECT_ROOT}/.launcher-state/pixapillars}"
 
@@ -21,6 +25,8 @@ Usage:
   ./launcher.sh --build         Build only
   ./launcher.sh --test          Run the automated tests
   ./launcher.sh --smoke         Start without a window and quit, to check that it runs
+  ./launcher.sh --get-godot     Download Godot into redistributable/ if it isn't there
+  ./launcher.sh --hooks         Check every commit and push you make here
   ./launcher.sh --shortcut      Add Pixapillars to your applications menu
   ./launcher.sh --help
 
@@ -58,7 +64,30 @@ find_godot() {
             return
         fi
     done
-    fail "Godot ${GODOT_VERSION} with .NET support is needed. Unpack it under redistributable/ or set GODOT to its path."
+    fail "Godot ${GODOT_VERSION} with .NET support is needed. Run ./launcher.sh --get-godot, or set GODOT to its path."
+}
+
+get_godot() {
+    local folder="${PROJECT_ROOT}/redistributable" download
+    if [[ -x "${BUNDLED_GODOT}" ]]; then
+        printf 'Godot %s is already there.\n' "${GODOT_VERSION}"
+        return
+    fi
+    mkdir -p "${folder}"
+    download="$(mktemp -d "${folder}/.download-XXXXXX")"
+    # shellcheck disable=SC2064 # The folder is known now and not when the trap runs.
+    trap "rm -rf '${download}'" EXIT
+    curl --fail --location --silent --show-error --retry 3 --output "${download}/godot.zip" "${GODOT_URL}" || fail "Godot couldn't be downloaded."
+    sha512sum --check --status <<<"${GODOT_SHA512}  ${download}/godot.zip" || fail "The downloaded Godot isn't the expected file."
+    unzip -q "${download}/godot.zip" -d "${download}" || fail "Godot couldn't be unpacked."
+    [[ ! -e "${folder}/${GODOT_NAME}" ]] || fail "${folder}/${GODOT_NAME} has no Godot in it. Move it away and try again."
+    mv "${download}/${GODOT_NAME}" "${folder}/"
+    printf 'Godot %s is in %s\n' "${GODOT_VERSION}" "${folder}"
+}
+
+hooks() {
+    git -C "${PROJECT_ROOT}" config core.hooksPath .githooks || fail "The Git hooks couldn't be set."
+    printf 'Commits and pushes made here are checked now.\n'
 }
 
 use_crispen() {
@@ -138,6 +167,8 @@ case "${ACTION}" in
     --build) build || fail "Pixapillars didn't build." ;;
     --test) require_dotnet; use_crispen; dotnet run --project "${TEST_PROJ}" ;;
     --smoke) smoke ;;
+    --get-godot) get_godot ;;
+    --hooks) hooks ;;
     --shortcut) shortcut ;;
     *) usage >&2; exit 2 ;;
 esac

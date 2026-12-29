@@ -30,7 +30,7 @@ You need:
 
 - Pumas Library 0.9.0, running. Pixapillars finds it by itself. The 0.8.2 build of 18 December 2026 works too.
 - The .NET SDK 8.0 or later.
-- Godot 4.6.2 with .NET support, unpacked under `redistributable/` or named in `GODOT`.
+- Godot 4.6.2 with .NET support. `./launcher.sh --get-godot` downloads it into `redistributable/`, or name your own in `GODOT`.
 - A graphics card with Vulkan.
 - For videos and sounds, FFmpeg.
 - For color grading, [Crispen](https://github.com/MrScripty/Crispen): `cargo build --release -p crispen-rpc` in its folder.
@@ -307,5 +307,9 @@ Pumas doesn't report progress for images, so the time left is estimated from the
 
 `./launcher.sh --test` runs the tests and `./launcher.sh --smoke` checks that the app starts. The code is described in
 [godot/scripts/README.md](godot/scripts/README.md).
+
+Run `./launcher.sh --hooks` once in a new clone. Commits are then checked for their message, layout, large files and secrets, and
+pushes also for a build and passing tests. GitHub does the same for every pull request, and checks that the app starts. It
+has no Crispen and no graphics card, so run the tests on your own computer too, and look at what you changed.
 
 The Figtree typeface is included under the [SIL Open Font License](godot/assets/fonts/OFL.txt).

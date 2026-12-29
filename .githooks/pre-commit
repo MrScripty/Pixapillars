@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Looks only at staged files. Budget: 2 seconds (measured: well under 1).
+exec "$(git rev-parse --show-toplevel)/tools/check.sh" staged
