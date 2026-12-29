@@ -4,7 +4,7 @@ import json
 import os
 
 import numpy as np
-from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
+from pxr import Gf, Sdf, Tf, Usd, UsdGeom, UsdShade
 
 from .geometry import IN_COPIES, bound_material, is_solid
 from .materials import MATERIALX, Materials
@@ -148,7 +148,7 @@ class Looks:
     # Materials made of nodes
 
     def _rows(self, path, nodes):
-        """What such a material is told of a surface: from its points to where they are for nodes, on the object and in the scene."""
+        """What such a material is told of a surface: from its points, and from the world of the file, to where they are for nodes."""
         prim = self.stage.GetPrimAtPath(path)
         while prim and not prim.IsA(UsdGeom.Xformable):
             prim = prim.GetParent()
@@ -156,7 +156,7 @@ class Looks:
         home = np.array(nodes["home"], dtype=np.float64).reshape(4, 4)
         # Rounded, so that what only differs by calculating is the same.
         return tuple((space, *(tuple(float(f"{part:.7g}") for part in matrix.reshape(-1)[[column, 4 + column, 8 + column]]) for column in range(3)), tuple(float(f"{part:.7g}") for part in matrix[3, :3]))
-                     for space, matrix in (("object", world @ home), ("scene", world)))
+                     for space, matrix in (("object", world @ home), ("scene", self.writer.change)))
 
     def _of_nodes(self, source, look, nodes, rows):
         """A material that a file beside the layer has, told what it needs to know of a surface."""
@@ -227,7 +227,15 @@ class Looks:
         """An image of the file as nodes, with what it is multiplied by and shifted. Returns the path of what comes out."""
         types = Sdf.ValueTypeNames
         name, channel = f"Own_{part}_image", found["channel"]
-        places_at = self._shader(graph, "Own_places", "ND_geompropvalue_vector2", [("geomprop", types.String, found.get("places", "st"))], "out", types.Float2)
+        read = found.get("places", "st")
+        places_at = self._shader(graph, "Own_places" if read == "st" else f"Own_places_{Tf.MakeValidIdentifier(read)}", "ND_geompropvalue_vector2", [("geomprop", types.String, read)], "out", types.Float2)
+        if "moved" in found:
+            width, height, turn, along, up = found["moved"]
+            for step, kind, given, value, usual in (("sized", "ND_multiply_vector2", "in2", Gf.Vec2f(width, height), Gf.Vec2f(1)), ("turned", "ND_rotate2d_vector2", "amount", -float(turn), 0.0),
+                                                    ("shifted", "ND_add_vector2", "in2", Gf.Vec2f(along, up), Gf.Vec2f(0))):
+                if value != usual:
+                    takes = "in" if step == "turned" else "in1"
+                    places_at = self._shader(graph, f"{name}_{step}", kind, [(takes, types.Float2, places_at), (given, types.Float if step == "turned" else types.Float2, value)], "out", types.Float2)
         sides = {"clamp": "clamp", "mirror": "mirror", "black": "constant"}
         wraps = [(side, types.String, sides[wrap]) for side, wrap in zip(("uaddressmode", "vaddressmode"), found["wrap"]) if wrap in sides]
         file = ("file", types.Asset, Sdf.AssetPath(found["image"]))

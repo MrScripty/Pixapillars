@@ -95,12 +95,12 @@ public static class UsdTests
 
     private static Task Nodes()
     {
-        var marble = ReadyMade.All.Single(material => material.Name == "Marble");
+        var snow = ReadyMade.All.Single(material => material.Name == "Snow on top");
         var pot = Pot with
         {
             Surfaces = [("Part_1", new UsdSurface { Colors = "textures/drawn.png", Coat = 0.5f, CoatRoughness = 0.3f })],
-            Look = new Look { Material = marble },
-            Nodes = new Dictionary<string, UsdNodes> { ["Part_1"] = new(marble, new UsdSurface(), Matrix4x4.CreateScale(0.5f) * Matrix4x4.CreateTranslation(0, 0.25f, 0)) },
+            Look = new Look { Material = snow },
+            Nodes = new Dictionary<string, UsdNodes> { ["Part_1"] = new(snow, new UsdSurface(), Matrix4x4.CreateScale(0.5f) * Matrix4x4.CreateTranslation(0, 0.25f, 0)) },
         };
         var text = Scene(Empty with { Objects = [pot, pot with { Id = "b" }, pot with { Id = "c", Place = Matrix4x4.Identity }] });
         foreach (var words in new[]
@@ -112,7 +112,8 @@ public static class UsdTests
             Has(text, words);
         }
 
-        Check.Equal(2, text.Split("def Material").Length - 1, "what stands in the same place shares it");
+        Has(text, "float3 inputs:scene_x = (1, 0, 0)");
+        Check.Equal(1, text.Split("def Material").Length - 1, "all of them share it");
         return Task.CompletedTask;
     }
 

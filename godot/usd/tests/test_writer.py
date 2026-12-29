@@ -295,6 +295,12 @@ class Writing(Changing):
             with open(self.path("wood.png"), "wb") as file:
                 file.write(PIXEL)
             wood = self.material(stage, "Wood", "./wood.png", metallic=0.2)
+            image = next(UsdShade.Shader(prim) for prim in wood.GetPrim().GetChildren() if UsdShade.Shader(prim).GetIdAttr().Get() == "UsdUVTexture")
+            turn = UsdShade.Shader.Define(stage, wood.GetPath().AppendChild("Turn"))
+            turn.CreateIdAttr("UsdTransform2d")
+            turn.CreateInput("scale", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(3, 2))
+            turn.CreateInput("rotation", Sdf.ValueTypeNames.Float).Set(30)
+            image.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(turn.CreateOutput("result", Sdf.ValueTypeNames.Float2))
             for name in ("A", "B", "C", "D"):
                 cube(stage, f"/World/{name}").AddTranslateOp().Set(Gf.Vec3d(0, 0, 300))
             for name in ("A", "B"):
@@ -321,12 +327,17 @@ class Writing(Changing):
                 point = np.array([10.0, 20.0, 30.0, 1.0])
                 told = [np.dot(point[:3], graph.GetInput(f"object_{axis}").Get()) for axis in "xyz"] + np.array(graph.GetInput("object_shift").Get())
                 self.assertNear((point @ world @ change @ home)[:3], told, 1e-3, name)
+                if name in "BC":
+                    up_there = np.array([0.0, 1.0, 0.0]) @ np.linalg.inv(change[:3, :3]) * meters
+                    self.assertNear([0, 1, 0], [np.dot(up_there, graph.GetInput(f"scene_{axis}").Get()) / meters for axis in "xyz"], 1e-3, "up in the scene")
             self.assertNotEqual(bound("A")[0].GetPath(), bound("D")[0].GetPath(), "it stands elsewhere")
 
             nodes = {prim.GetName(): UsdShade.Shader(prim) for prim in bound("B")[0].GetPrim().GetChild("MaterialX").GetChildren()}
             self.assertTrue(nodes["Own_color_image"].GetInput("file").Get().resolvedPath.endswith("wood.png"))
             self.assertEqual("srgb_texture", nodes["Own_color_image"].GetInput("file").GetAttr().GetColorSpace())
             self.assertNotIn("Own_color", nodes)
+            self.assertNear([3, 2], nodes["Own_color_image_sized"].GetInput("in2").Get())
+            self.assertAlmostEqual(-30, nodes["Own_color_image_turned"].GetInput("amount").Get())
             self.assertAlmostEqual(0.2, nodes["Own_metalness"].GetInput("value").Get(), 5)
             plain = [entry for entry in after.scene["materials"] if entry["path"] == str(bound("B")[0].GetPath())][0]
             self.assertIn("image", plain["color"], "programs without nodes show what it has of its own")

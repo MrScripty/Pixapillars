@@ -62,7 +62,7 @@ public static class UsdWriter
             Remember(LightLink.Floor, $"/{root}/Objects/{floor}");
         }
 
-        var materials = new Dictionary<(UsdSurface, Look, UsdNodes?, Matrix4x4), string>();
+        var materials = new Dictionary<(UsdSurface, Look, UsdNodes?), string>();
         var inMaterials = new Names();
         to.Write("    def Scope \"Objects\"\n    {\n");
         for (var index = 0; index < prims.Length; index++)
@@ -73,9 +73,7 @@ public static class UsdWriter
             foreach (var (mesh, surface) in item.Surfaces)
             {
                 // The color correction of a look can't be written, so looks that differ only there share a material.
-                // One made of nodes knows where the object stands, so it is only shared by what stands there.
-                var nodes = item.Nodes.GetValueOrDefault(mesh);
-                var key = (surface, item.Look with { Grade = null }, nodes, nodes is null ? default : item.Place);
+                var key = (surface, item.Look with { Grade = null }, item.Nodes.GetValueOrDefault(mesh));
                 if (!materials.TryGetValue(key, out var material))
                 {
                     materials[key] = material = inMaterials.For($"{item.Name} {mesh}");
@@ -90,7 +88,7 @@ public static class UsdWriter
         if (floor is not null)
         {
             const float Half = FloorEdge / 2;
-            var key = (new UsdSurface { Tint = stage.Floor!.Value, Roughness = 0.9f }, Look.Unset, (UsdNodes?)null, default(Matrix4x4));
+            var key = (new UsdSurface { Tint = stage.Floor!.Value, Roughness = 0.9f }, Look.Unset, (UsdNodes?)null);
             materials[key] = inMaterials.For("Floor");
             WriteMesh(
                 to,
@@ -100,9 +98,9 @@ public static class UsdWriter
         }
 
         to.Write("    }\n    def Scope \"Materials\"\n    {\n");
-        foreach (var ((surface, look, nodes, place), name) in materials)
+        foreach (var ((surface, look, nodes), name) in materials)
         {
-            WriteMaterial(to, $"/{root}/Materials/{name}", name, surface, look, nodes, place);
+            WriteMaterial(to, $"/{root}/Materials/{name}", name, surface, look, nodes);
         }
 
         to.Write("    }\n    def Scope \"Lights\"\n    {\n");
@@ -158,7 +156,7 @@ public static class UsdWriter
         foreach (var (mean, look, network) in materials)
         {
             var name = names.For(network.Name);
-            WriteMaterial(to, $"/{Root}/Materials/{name}", name, mean, look, new UsdNodes(network, null, Matrix4x4.Identity), Matrix4x4.Identity);
+            WriteMaterial(to, $"/{Root}/Materials/{name}", name, mean, look, new UsdNodes(network, null, Matrix4x4.Identity));
             made.Add(($"/{Root}/Materials/{name}", FileGraphs.Of(network, new FileObject { IsOwnLater = true }).Nodes.Any(node => node.Own is not null)));
         }
 
@@ -224,7 +222,7 @@ public static class UsdWriter
 
     private static bool IsOne(Vector3 scale) => Vector3.Abs(scale - Vector3.One) is var off && Math.Max(off.X, Math.Max(off.Y, off.Z)) <= Nothing;
 
-    private static void WriteMaterial(TextWriter to, string path, string name, UsdSurface surface, Look look, UsdNodes? nodes = null, Matrix4x4 place = default)
+    private static void WriteMaterial(TextWriter to, string path, string name, UsdSurface surface, Look look, UsdNodes? nodes = null)
     {
         var graph = nodes is null ? null : FileGraphs.Of(nodes.Network, new FileObject { Own = nodes.Own, IsOwnLater = nodes.Own is null, IsMeasured = true, Look = look });
         var cover = look.Paint is null ? 0 : look.Cover ?? 1;
@@ -343,7 +341,7 @@ public static class UsdWriter
         if (graph is not null)
         {
             var given = new Dictionary<string, IReadOnlyList<float>>(StringComparer.Ordinal);
-            foreach (var (space, matrix) in new[] { (FileGraph.InObject, nodes!.Home), (FileGraph.InScene, place) })
+            foreach (var (space, matrix) in new[] { (FileGraph.InObject, nodes!.Home), (FileGraph.InScene, Matrix4x4.Identity) })
             {
                 given[$"{space}_x"] = [matrix.M11, matrix.M21, matrix.M31];
                 given[$"{space}_y"] = [matrix.M12, matrix.M22, matrix.M32];

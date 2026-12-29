@@ -85,6 +85,25 @@ class StageNetworks(Case):
         found = [np.dot([1, 2, 3], next(entry["value"] for entry in nodes[entry["from"]]["inputs"] if entry["name"] == "in2")) for entry in whole["inputs"]]
         self.assertTrue(np.allclose([100, -300, 200], found), str(found))
 
+    def test_which_way_a_surface_faces(self):
+        """The app is told that in its own world. What is calculated before that goes by the world of the file."""
+        for between in ([], [("same", "ND_multiply_vector3FA", {"in1": (TYPES.Float3, "faces"), "in2": (TYPES.Float, 1.0)})]):
+            stage = self.stage(f"faces{len(between)}.usda", up="Z", meters=0.01)
+            self.material(stage, ("faces", "ND_normal_vector3", {"space": (TYPES.String, "world")}), *between, ("color", "ND_convert_vector3_color3", {"in": (TYPES.Float3, "faces")}),
+                          {"normal": (TYPES.Float3, between[0][0] if between else "faces"), "base_color": (TYPES.Color3f, "color")})
+            nodes = {node["id"]: node for node in self.read_nodes(stage).scene["materials"][0]["network"]["nodes"]}
+
+            def made(name):
+                node, known = nodes[name], np.array([0.6, 0.8, 0.0])
+                given = {entry["name"]: made(entry["from"]) if "from" in entry else entry["value"] for entry in node["inputs"]}
+                return {"normal": lambda: known, "dotproduct": lambda: np.dot(given["in1"], given["in2"]), "combine3": lambda: np.array([given["in1"], given["in2"], given["in3"]]),
+                        "multiply": lambda: np.multiply(given["in1"], given["in2"])}[node["kind"]]()
+
+            surface = next(node for node in nodes.values() if node["kind"] == "standard_surface")
+            given = {entry["name"]: entry["from"] for entry in surface["inputs"]}
+            self.assertTrue(np.allclose([0.6, 0.8, 0], made(given["normal"])), "what the app is told")
+            self.assertNear([0.6, 0, 0.8], made(given["base_color"]), 1e-4, "what is seen of it goes by the file")
+
     def test_images(self):
         stage = self.stage()
         with open(self.path("wood.png"), "wb") as file:

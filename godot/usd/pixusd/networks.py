@@ -838,6 +838,10 @@ def of_material(material, time, kinds, take, missing, where, change):
     return _whole(network, network.of(end, material.GetPrim().GetName()), kinds, change)
 
 
+# These are told which way a surface faces in the world, or say so themselves.
+FACING = (SURFACE, "bump", "normalmap")
+
+
 def _whole(network, made, kinds, change):
     if network.needs_alpha:
         raise Unknown("Its holes come from an image")
@@ -857,26 +861,56 @@ def _space_of(node):
 
 
 def _place(nodes, change):
-    """Places in the world of the app become those of the stage, which can be larger and have another axis that points up."""
+    """Places in the world of the app become those of the stage, which can be larger and have another axis that points up.
+
+    Where the app is told which way a surface faces, that is in its own world again.
+    """
     back = np.linalg.inv(change[:3, :3])
     if np.allclose(back, np.eye(3)):
         return
-    names = {node["id"] for node in nodes}
+    facing = [entry for node in nodes if node["kind"] in FACING for entry in node["inputs"] if entry["name"] == "normal" and entry.get("from")]
+    turned = set()
     for node in [node for node in nodes if node["kind"] in ("position", "normal") and _space_of(node) == 1]:
-        rows = back if node["kind"] == "position" else back / np.linalg.norm(back, axis=0)
-        made = []
-        for number in range(3):
-            made.append({"id": f"{node['id']}_{'xyz'[number]}", "kind": "dotproduct", "type": "Vector", "x": node["x"], "y": node["y"] + 160 * number,
-                         "inputs": [{"name": "in1", "from": node["id"]}, {"name": "in2", "value": [float(part) for part in rows[:, number]]}]})
-        whole = {"id": f"{node['id']}_of_stage", "kind": "combine3", "type": "Vector", "x": node["x"], "y": node["y"], "inputs": [{"name": f"in{number + 1}", "from": part["id"]} for number, part in enumerate(made)]}
-        if len(nodes) + 4 > MOST_NODES or names & {entry["id"] for entry in (*made, whole)}:
-            raise Unknown(f"It has more than {MOST_NODES} nodes")
-        for other in nodes:
-            for entry in other["inputs"]:
-                if entry.get("from") == node["id"]:
-                    entry["from"] = whole["id"]
-                    entry.pop("output", None)
-        nodes.extend((*made, whole))
+        others = [entry for other in nodes for entry in other["inputs"] if entry.get("from") == node["id"] and not (node["kind"] == "normal" and any(entry is known for known in facing))]
+        if others:
+            turned.add(_turn(nodes, node, back if node["kind"] == "position" else back / np.linalg.norm(back, axis=0), "of_stage", others))
+    by_name = {node["id"]: node for node in nodes}
+    ways = {}
+    for entry in facing:
+        source = by_name.get(entry["from"])
+        if source and source["kind"] not in FACING and _comes_from(by_name, source, turned):
+            ways.setdefault(source["id"], []).append(entry)
+    for name, entries in ways.items():
+        _turn(nodes, by_name[name], change[:3, :3] / np.linalg.norm(change[:3, :3], axis=0), "of_app", entries)
+
+
+def _comes_from(by_name, node, wanted):
+    waiting, seen = [node["id"]], set()
+    while waiting:
+        name = waiting.pop()
+        if name in wanted:
+            return True
+        if name in by_name and name not in seen:
+            seen.add(name)
+            waiting.extend(entry["from"] for entry in by_name[name]["inputs"] if entry.get("from"))
+    return False
+
+
+def _turn(nodes, node, rows, called, entries):
+    """Puts nodes behind another that turn what it makes, for some that use it. Returns the name of the last."""
+    made = []
+    for number in range(3):
+        source = {"name": "in1", "from": node["id"], **({"output": entries[0]["output"]} if entries[0].get("output") else {})}
+        made.append({"id": f"{node['id']}_{called}_{'xyz'[number]}", "kind": "dotproduct", "type": "Vector", "x": node["x"], "y": node["y"] + 160 * number,
+                     "inputs": [source, {"name": "in2", "value": [float(part) for part in rows[:, number]]}]})
+    whole = {"id": f"{node['id']}_{called}", "kind": "combine3", "type": "Vector", "x": node["x"], "y": node["y"], "inputs": [{"name": f"in{number + 1}", "from": part["id"]} for number, part in enumerate(made)]}
+    if len(nodes) + 4 > MOST_NODES or {entry["id"] for entry in nodes} & {entry["id"] for entry in (*made, whole)}:
+        raise Unknown(f"It has more than {MOST_NODES} nodes")
+    for entry in entries:
+        entry["from"] = whole["id"]
+        entry.pop("output", None)
+    nodes.extend((*made, whole))
+    return whole["id"]
 
 
 def _anchored(attribute, value, time):

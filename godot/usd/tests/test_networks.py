@@ -33,6 +33,7 @@ KINDS = [
     kind("image", [("file", None, "image"), ("texcoord", "vector2", "value")]),
     kind("noise3d", [("amplitude", None, "value"), ("pivot", "float", "value"), ("position", "vector3", "value")]),
     kind("position", [("space", "float", "choice")], [("out", "vector3")], []),
+    kind("normal", [("space", "float", "choice")], [("out", "vector3")], []),
     kind("dotproduct", [("in1", None, "value"), ("in2", None, "value")], [("out", "float")], ALL[1:3]),
     kind("combine3", [("in1", "float", "value"), ("in2", "float", "value"), ("in3", "float", "value")], types=ALL[2:]),
     kind("normalmap", [("in", "vector3", "value"), ("scale", "float", "value")], [("out", "vector3")], []),

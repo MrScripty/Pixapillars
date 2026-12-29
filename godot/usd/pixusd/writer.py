@@ -492,8 +492,8 @@ class _Writer:
         stage = Usd.Stage.Open(self.path, Usd.Stage.LoadAll)
         validators = UsdValidation.ValidationRegistry().GetOrLoadAllValidators()
         old = {self._name(error) for error in UsdValidation.ValidationContext(validators).Validate(self.before)}
-        found = UsdValidation.ValidationContext(validators).Validate(stage)
-        fresh = [error for error in found if self._name(error) not in old and not self._is_known(error)]
+        found = [error for error in UsdValidation.ValidationContext(validators).Validate(stage) if not self._is_known(error)]
+        fresh = [error for error in found if self._name(error) not in old]
         # A layer is named by its temporary file until it is whole.
         words = [first_line(error.GetMessage()).replace(os.path.basename(self.path), "the new file") for error in fresh]
         return {"problems": sorted(set(words))[:20], "old": len(found) - len(fresh), "checks": len(validators)}
