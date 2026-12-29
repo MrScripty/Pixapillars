@@ -66,9 +66,9 @@ public sealed record UsdObject(string Id, string Name, string File, Matrix4x4 Pl
 
 /// <summary>A material made of nodes on one mesh.</summary>
 /// <param name="Network">Its nodes. Their images are called as the file is to have them.</param>
-/// <param name="Own">What the mesh is without it, which nodes can build on.</param>
+/// <param name="Own">What the mesh is without it, which nodes can build on. Null when that is put in later.</param>
 /// <param name="Home">From the points of the object to where they are for nodes.</param>
-public sealed record UsdNodes(ShaderNetwork Network, UsdSurface Own, Matrix4x4 Home);
+public sealed record UsdNodes(ShaderNetwork Network, UsdSurface? Own, Matrix4x4 Home);
 
 public enum UsdLightKind
 {

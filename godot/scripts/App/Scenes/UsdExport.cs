@@ -1,6 +1,7 @@
 using Godot;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
+using Pixapillars.Shading;
 using Pixapillars.Ui;
 using Pixapillars.Usd;
 
@@ -114,7 +115,8 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
     {
         const string Objects = "objects.usda";
         var pictures = edits.Pictures.ToArray();
-        if (!edits.HasNewObjects && !edits.NeedsAround && pictures.Length == 0)
+        var looks = edits.Materials.ToArray();
+        if (!edits.HasNewObjects && !edits.NeedsAround && pictures.Length == 0 && looks.Length == 0)
         {
             return (UsdFresh.None, []);
         }
@@ -134,9 +136,14 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
         }
 
         string? around = null;
-        if (edits.NeedsAround)
+        if (edits.NeedsAround || looks.Length > 0)
         {
             await ShowAsync(whole);
+        }
+
+        var materials = await MaterialsAsync(work, looks, cancellationToken);
+        if (edits.NeedsAround)
+        {
             around = Dome(work, whole.Light)?.File;
         }
 
@@ -150,8 +157,49 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
         }
 
         var lost = whole.Pieces.Where(piece => work.Lost.Contains(piece.Id)).Select(piece => piece.Name).ToArray();
-        return (new UsdFresh(Path.GetFileName(folder), edits.HasNewObjects ? Objects : null, paths, copies, around), lost);
+        return (new UsdFresh(Path.GetFileName(folder), edits.HasNewObjects ? Objects : null, paths, copies, around) { Materials = materials }, lost);
     }
+
+    /// <summary>Writes the materials that objects of a USD file have now. Programs that don't know nodes show their mean, since their images belong to the file.</summary>
+    private async Task<IReadOnlyDictionary<string, UsdFreshMaterial>> MaterialsAsync(Work work, IReadOnlyList<(Piece Piece, Look Look)> looks, CancellationToken cancellationToken)
+    {
+        const string Materials = "materials.usda";
+        var made = new List<(UsdSurface Mean, Look Look, ShaderNetwork Network)>();
+        var numbers = new Dictionary<(string Material, Look Look), int>();
+        var ofPieces = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (piece, look) in looks)
+        {
+            // Objects that look alike share one, also when what is shown of them differs a little.
+            var key = (look.Material!.Write(), look with { Material = null, Grade = null });
+            if (!numbers.TryGetValue(key, out var number))
+            {
+                if (piece.Picture is not { } name || studio.Desk.Find(name) is not { } image || assets.Shape(image) is not { } shape
+                    || (await stage.BakeAsync(piece, shape, canvas, cancellationToken, onlyMean: true)).Values.FirstOrDefault() is not { } mean)
+                {
+                    continue;
+                }
+
+                numbers[key] = number = made.Count;
+                made.Add((mean.Surface, look with { Grade = null }, Named(work, look.Material!)));
+            }
+
+            work.HasGrades |= look.Grade is { Colors.IsNeutral: false };
+            ofPieces[piece.Id] = number;
+        }
+
+        if (made.Count == 0)
+        {
+            return UsdFresh.None.Materials;
+        }
+
+        using var to = new StreamWriter(Path.Combine(work.Folder, Materials));
+        var paths = UsdWriter.WriteMaterials(to, made);
+        return ofPieces.ToDictionary(pair => pair.Key, pair => new UsdFreshMaterial(Materials, paths[pair.Value].Path, paths[pair.Value].HasOwn), StringComparer.Ordinal);
+    }
+
+    /// <summary>Copies the images of a material, and names them in it as the file has them.</summary>
+    private ShaderNetwork Named(Work work, ShaderNetwork network) =>
+        network.WithImages(network.Images.Distinct().ToDictionary(image => image, image => work.Shared(studio.Textures.PathOf(image)), StringComparer.Ordinal));
 
     private static string Missing(Work work)
     {
@@ -243,8 +291,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
             surfaces[number] = (mesh, await work.SaveAsync($"{piece.Name} {mesh}", found));
             if (made.Look.Material is { } network)
             {
-                var images = network.Images.Distinct().ToDictionary(image => image, image => work.Shared(studio.Textures.PathOf(image)), StringComparer.Ordinal);
-                nodes[mesh] = new UsdNodes(network.WithImages(images), own, Matrix(SceneStage.HomeOf(box)));
+                nodes[mesh] = new UsdNodes(Named(work, network), own, Matrix(SceneStage.HomeOf(box)));
             }
         }
 

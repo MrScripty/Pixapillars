@@ -144,6 +144,28 @@ public static class UsdWriter
         }
     }
 
+    /// <summary>
+    /// Writes materials made of nodes for objects of another file. What depends on the object is put in there. Returns for each its
+    /// path, and whether it builds on what the object has of its own.
+    /// </summary>
+    public static IReadOnlyList<(string Path, bool HasOwn)> WriteMaterials(TextWriter to, IReadOnlyList<(UsdSurface Mean, Look Look, ShaderNetwork Network)> materials)
+    {
+        const string Root = "Pixapillars";
+        Head(to, Root);
+        to.Write($"def Scope \"{Root}\"\n{{\n    def Scope \"Materials\"\n    {{\n");
+        var names = new Names();
+        var made = new List<(string, bool)>();
+        foreach (var (mean, look, network) in materials)
+        {
+            var name = names.For(network.Name);
+            WriteMaterial(to, $"/{Root}/Materials/{name}", name, mean, look, new UsdNodes(network, null, Matrix4x4.Identity), Matrix4x4.Identity);
+            made.Add(($"/{Root}/Materials/{name}", FileGraphs.Of(network, new FileObject { IsOwnLater = true }).Nodes.Any(node => node.Own is not null)));
+        }
+
+        to.Write("    }\n}\n");
+        return made;
+    }
+
     /// <summary>A name that USD accepts: Latin letters, digits and underscores, not starting with a digit.</summary>
     public static string Identifier(string name)
     {
@@ -204,7 +226,7 @@ public static class UsdWriter
 
     private static void WriteMaterial(TextWriter to, string path, string name, UsdSurface surface, Look look, UsdNodes? nodes = null, Matrix4x4 place = default)
     {
-        var graph = nodes is null ? null : FileGraphs.Of(nodes.Network, new FileObject { Own = nodes.Own, IsMeasured = true, Look = look });
+        var graph = nodes is null ? null : FileGraphs.Of(nodes.Network, new FileObject { Own = nodes.Own, IsOwnLater = nodes.Own is null, IsMeasured = true, Look = look });
         var cover = look.Paint is null ? 0 : look.Cover ?? 1;
         var paint = look.Paint is null ? Vector3.Zero : Places.Linear(look.Paint) * cover;
         var tint = surface.Tint * (1 - cover);

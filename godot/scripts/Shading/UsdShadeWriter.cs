@@ -33,7 +33,8 @@ public static class UsdShadeWriter
         to.Write($"{inside}token outputs:surface.connect = <{path}/{Group}/{graph.Surface}.outputs:out>\n");
         foreach (var node in graph.Nodes)
         {
-            to.Write($"{inside}def Shader \"{node.Name}\"\n{inside}{{\n{inner}uniform token info:id = \"{node.Definition}\"\n");
+            var own = node.Own is { } part ? $" (\n{inner}customData = {{\n{inner}    string {MaterialXWriter.OwnMark} = \"{part}\"\n{inner}}}\n{inside})" : string.Empty;
+            to.Write($"{inside}def Shader \"{node.Name}\"{own}\n{inside}{{\n{inner}uniform token info:id = \"{node.Definition}\"\n");
             foreach (var input in node.Inputs)
             {
                 to.Write($"{inner}{TypeOf(input.Type)} inputs:{input.Name}");

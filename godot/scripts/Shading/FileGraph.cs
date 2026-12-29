@@ -71,6 +71,11 @@ public sealed record FileObject
     public UsdSurface? Own { get; init; }
 
     /// <summary>
+    /// Whether something else puts in later what the object has of its own. Then all parts of that are said, each by a node that is named for it.
+    /// </summary>
+    public bool IsOwnLater { get; init; }
+
+    /// <summary>
     /// Whether the material has inputs that say how the object is measured. Without them, points are as the file has them, which is
     /// right when the object stands on the origin and its longest edge is 1.
     /// </summary>
@@ -431,10 +436,16 @@ public static class FileGraphs
 
             if (about.Own is not { } own)
             {
-                _notes.Add("Objects have colors of their own only in Pixapillars. They are gray in the file.");
+                if (!about.IsOwnLater)
+                {
+                    _notes.Add("Objects have colors of their own only in Pixapillars. They are gray in the file.");
+                }
+
                 return part switch
                 {
                     "color" => Gray("color3", 0.8f),
+                    "glow" => Gray("color3", 0),
+                    "opacity" => Gray("color3", 1),
                     "roughness" => Gray("float", 0.5f),
                     "metalness" => Gray("float", 0),
                     _ => new Term("vector3") { Node = Add(new FileNode("Own_normal", "normal", "vector3", "ND_normal_vector3", [new FileInput("space", "string") { Word = "world" }], [("out", "vector3")]) { Own = part }).Name },
@@ -473,6 +484,15 @@ public static class FileGraphs
             if (_own is not null)
             {
                 return _own;
+            }
+
+            if (about.IsOwnLater)
+            {
+                return _own = Surface(
+                [
+                    OwnPart("color").To("base_color"), OwnPart("roughness").To("specular_roughness"), OwnPart("metalness").To("metalness"), OwnPart("normal").To("normal"),
+                    Term.Of("float", 1).To("emission"), OwnPart("glow").To("emission_color"), OwnPart("opacity").To("opacity"),
+                ]);
             }
 
             if (about.Own is not { } own)

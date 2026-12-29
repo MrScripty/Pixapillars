@@ -3,6 +3,7 @@ using System.Text.Json;
 using Pixapillars.Generation;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
+using Pixapillars.Shading;
 using Pixapillars.Usd;
 
 namespace Pixapillars.Tests;
@@ -17,6 +18,8 @@ public static class UsdEditsTests
     [
         ("a USD scene nobody touched has no edits", Nothing),
         ("edits say how things moved, what they look like and what is gone", Things),
+        ("materials made of nodes are told where the object is", MadeOfNodes),
+        ("materials for a layer are written as its writer knows them", MaterialsForHelper),
         ("what is new in a USD scene is told apart from what was there", New),
         ("edits of lights say only what changed", Lights),
         ("edits of the main light and that from all around", Around),
@@ -107,6 +110,40 @@ public static class UsdEditsTests
         Check.Equal("paint cover metal", Said(look), "its look");
         Check.Equal((1f, 0f, 0.5f), (look.GetProperty("paint")[0].GetSingle(), look.GetProperty("paint")[1].GetSingle(), look.GetProperty("cover").GetSingle()), "its paint");
         Check.Equal("gone", Said(Of(said, "objects", "/W/Two")), "what was taken out");
+        return Task.CompletedTask;
+    }
+
+    private static Task MadeOfNodes()
+    {
+        var (scene, origin) = Make(File);
+        var marble = ReadyMade.All.Single(material => material.Name == "Marble");
+        scene = With(scene, "/W/One", piece => piece with { Look = new Look { Material = marble, Glow = 0.5f }, Placement = piece.Placement with { Position = new Triple(1, 2, 3) } });
+        var edits = Edits(scene, origin);
+        var (piece, _) = edits.Materials.Single();
+        Check.True(edits.Summary.Contains("1 with another look"), "in short");
+        var fresh = new UsdFresh("new", null, new Dictionary<string, IReadOnlyList<string>>(), new Dictionary<PictureName, string>(), null)
+        {
+            Materials = new Dictionary<string, UsdFreshMaterial> { [piece.Id] = new("materials.usda", "/Pixapillars/Materials/Marble", false) },
+        };
+        var look = Of(Read(edits, fresh), "objects", "/W/One").GetProperty("look");
+        Check.Equal("glow material", Said(look), "beside the rest of its look");
+        var home = Matrix(look.GetProperty("material"), "home");
+        Near(Vector3.Zero, Vector3.Transform(new Vector3(1, 2, 3), home), "its foot is the middle for nodes");
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The tests of the helper use it.</summary>
+    private static Task MaterialsForHelper()
+    {
+        var by = ReadyMade.All.ToDictionary(material => material.Name);
+        using var text = new StringWriter();
+        var paths = UsdWriter.WriteMaterials(text,
+        [
+            (new UsdSurface { Tint = new Vector3(0.8f, 0.75f, 0.7f), Roughness = 0.25f }, Look.Unset, by["Marble"]),
+            (new UsdSurface { Roughness = 0.5f }, new Look { Glow = 0.5f }, by["Snow on top"]),
+        ]);
+        Check.Equal("/Pixapillars/Materials/Marble False, /Pixapillars/Materials/Snow_on_top True", string.Join(", ", paths.Select(entry => $"{entry.Path} {entry.HasOwn}")), "where they are, and which build on the object");
+        Check.Equal(System.IO.File.ReadAllText(Path.Combine(ShadingTests.Shaders(), "..", "usd", "tests", "materials.usda")), text.ToString(), "the file for the helper's tests");
         return Task.CompletedTask;
     }
 

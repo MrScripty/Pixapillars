@@ -36,6 +36,14 @@ public static class Places
             * Matrix4x4.CreateTranslation(Vector(placement.Position) + new Vector3(0, size.Y * scale.Y / 2, 0));
     }
 
+    /// <summary>From where a point of a model is in its file to where it is for nodes: from the middle of its foot, with its longest edge as 1.</summary>
+    public static Matrix4x4 Home(Triple low, Triple high)
+    {
+        var (from, to) = (Vector(low), Vector(high));
+        var (size, middle) = (to - from, (from + to) / 2);
+        return Matrix4x4.CreateTranslation(-middle.X, -from.Y, -middle.Z) * Matrix4x4.CreateScale(1 / Math.Max(size.X, Math.Max(size.Y, size.Z)));
+    }
+
     /// <summary>How something is placed that is made larger by a size, then turned and moved. It isn't stretched.</summary>
     public static Placement From(Matrix4x4 place, float size, Triple low, Triple high)
     {

@@ -14,7 +14,8 @@ public sealed partial class SceneStage
     /// <summary>
     /// Draws the surfaces of an object that are made of nodes, by their numbers. The object must be shown. What a look changes on top isn't in it.
     /// </summary>
-    internal async Task<IReadOnlyDictionary<int, BakedSurface>> BakeAsync(Piece piece, ShapeAsset shape, CanvasItem screen, CancellationToken cancellationToken)
+    /// <param name="onlyMean">Only the first that there is, without images.</param>
+    internal async Task<IReadOnlyDictionary<int, BakedSurface>> BakeAsync(Piece piece, ShapeAsset shape, CanvasItem screen, CancellationToken cancellationToken, bool onlyMean = false)
     {
         var made = new Dictionary<int, BakedSurface>();
         if (!_bodies.TryGetValue(piece.Id, out var body) || body.Surfaces.All(surface => surface.Written is null || surface.Material.Shader == surface.Plain))
@@ -54,9 +55,9 @@ public sealed partial class SceneStage
                     var corners = data[(int)Mesh.ArrayType.Index].AsInt32Array();
                     corners = corners.Length > 0 ? corners : [.. Enumerable.Range(0, places.Length)];
                     var cut = (float)surface.Material.GetShaderParameter("cut").AsDouble();
-                    var drawn = await DrawAsync(isAslant: false);
-                    var isLaidOut = await Task.Run(() => BakedSurface.IsLaidOut(places, corners, drawn), cancellationToken);
-                    if (!isLaidOut)
+                    var drawn = await DrawAsync(onlyMean);
+                    var isLaidOut = !onlyMean && await Task.Run(() => BakedSurface.IsLaidOut(places, corners, drawn), cancellationToken);
+                    if (!isLaidOut && !onlyMean)
                     {
                         drawn = await DrawAsync(isAslant: true);
                     }
@@ -64,6 +65,12 @@ public sealed partial class SceneStage
                     if (await Task.Run(() => BakedSurface.Of(drawn, BakedSize, isLaidOut, cut), cancellationToken) is { } baked)
                     {
                         made[number] = baked;
+                    }
+
+                    if (onlyMean && made.Count > 0)
+                    {
+                        // The mean of one surface does for all.
+                        return made;
                     }
 
                     async Task<DrawnSurface> DrawAsync(bool isAslant)

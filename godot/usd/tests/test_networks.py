@@ -39,6 +39,7 @@ KINDS = [
     kind("texcoord", [], [("out", "vector2")], []),
     kind("separate3", [("in", "color3", "value")], [("outr", "float"), ("outg", "float"), ("outb", "float")], []),
     kind("magnitude", [("in", None, "value")], [("out", "float")], ALL[1:3]),
+    kind("mix_surface", [("fg", "surfaceshader", "value"), ("bg", "surfaceshader", "value"), ("mix", "float", "value")], [("out", "surfaceshader")], []),
 ]
 
 

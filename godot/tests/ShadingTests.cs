@@ -439,7 +439,7 @@ public static partial class ShadingTests
         }
     }
 
-    private static string Shaders()
+    internal static string Shaders()
     {
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
         {

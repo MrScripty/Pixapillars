@@ -10,7 +10,7 @@ public static class MaterialXWriter
     private const string Version = "1.39";
 
     /// <summary>What is written on nodes that stand for what an object has of its own. Other programs pass over it.</summary>
-    private const string OwnMark = "pixapillars_own";
+    internal const string OwnMark = "pixapillars_own";
 
     /// <summary>How far apart places are in the app that are one apart in the file.</summary>
     private const float Step = 280;
