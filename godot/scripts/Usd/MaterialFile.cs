@@ -5,8 +5,9 @@ namespace Pixapillars.Usd;
 
 /// <summary>What the helper found in a MaterialX file. The images of the materials are in the same folder.</summary>
 /// <param name="Materials">Its materials. Their identifiers are all the same, so they need new ones.</param>
+/// <param name="Images">What its images are called in the folder, and what they were called before.</param>
 /// <param name="Notes">What can't be shown as it is in the file.</param>
-public sealed record MaterialFile(IReadOnlyList<ShaderNetwork> Materials, IReadOnlyList<UsdNote> Notes)
+public sealed record MaterialFile(IReadOnlyList<ShaderNetwork> Materials, IReadOnlyDictionary<string, string> Images, IReadOnlyList<UsdNote> Notes)
 {
     public const string FileName = "materials.json";
     private const long LargestFile = 64L << 20;
@@ -42,7 +43,8 @@ public sealed record MaterialFile(IReadOnlyList<ShaderNetwork> Materials, IReadO
                 materials.Add(entry.TryGetProperty("arranged", out var isArranged) && isArranged.ValueKind == JsonValueKind.True ? network : NodeLayout.Arrange(network));
             }
 
-            return new MaterialFile(materials, notes);
+            var images = document.RootElement.GetProperty("images").EnumerateObject().ToDictionary(image => image.Name, image => image.Value.GetString() ?? image.Name, StringComparer.Ordinal);
+            return new MaterialFile(materials, images, notes);
         }
         catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException)
         {

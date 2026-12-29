@@ -158,12 +158,12 @@ public static class MaterialFileTests
 
     private static Task Reads()
     {
-        var file = MaterialFile.Read("""{"materials":[{"id":"file","name":"A","nodes":[{"id":"m","kind":"surfacematerial","inputs":[{"name":"surfaceshader","from":"s"}]},{"id":"s","kind":"standard_surface"}],"arranged":false},{"id":"file","name":"B","nodes":[]}],"missing":[{"path":"A","words":"One","kind":"gone"},{"path":"A","words":"Two","kind":"gone"},{"path":"B","words":"One","kind":"gone"}]}""");
+        var file = MaterialFile.Read("""{"materials":[{"id":"file","name":"A","nodes":[{"id":"m","kind":"surfacematerial","inputs":[{"name":"surfaceshader","from":"s"}]},{"id":"s","kind":"standard_surface"}],"arranged":false},{"id":"file","name":"B","nodes":[]}],"images":{},"missing":[{"path":"A","words":"One","kind":"gone"},{"path":"A","words":"Two","kind":"gone"},{"path":"B","words":"One","kind":"gone"}]}""");
         Check.Equal(1, file.Materials.Count, "one can be read");
         Check.Equal(4, file.Notes.Count, "a material that can't be read is told of");
         Check.True(file.Materials[0].Nodes[0].X != file.Materials[0].Nodes[1].X, "nodes without places get some");
         Check.Equal("A: One. A: Two. And 1 more.", file.Summary(2), "in a few words");
-        foreach (var text in new[] { "", "{}", "[]", """{"materials":1,"missing":[]}""", """{"materials":[{}],"missing":[]}""" })
+        foreach (var text in new[] { "", "{}", "[]", """{"materials":1,"images":{},"missing":[]}""", """{"materials":[{}],"images":{},"missing":[]}""" })
         {
             try
             {

@@ -697,7 +697,8 @@ def read(path, folder, described):
     if not result and not missing.list:
         raise Unknown("There is no material in it.")
     with open(os.path.join(folder, "materials.json"), "x", encoding="utf-8") as to:
-        json.dump({"materials": result, "missing": missing.list}, to, allow_nan=False)
+        named = {name: re.split(r"[/\\\[]", source.rstrip("]"))[-1] for source, name in textures.known.items() if name}
+        json.dump({"materials": result, "images": named, "missing": missing.list}, to, allow_nan=False)
     return {"materials": len(result), "missing": len(missing.list)}
 
 

@@ -553,32 +553,19 @@ public sealed partial class MaterialPanel : PanelContainer
         _desk.ChangeLook(Reach.Object, look => look with { Material = copy });
     }
 
-    /// <summary>Gives the material of a file to the selected objects. When there are several, or nothing is selected, they are kept to choose from.</summary>
-    public Task OpenAsync(string path) => _studio.MaterialFiles.OpenAsync(path, found => _ = UseAsync(found));
-
-    private async Task UseAsync(IReadOnlyList<ShaderNetwork> found)
+    /// <summary>Gives the material of a file to the selected objects.</summary>
+    public Task OpenAsync(string path) => _studio.MaterialFiles.OpenAsync(path, found =>
     {
-        if (_desk.Scene is not null && found.Count == 1 && _desk.Selected.Any(piece => piece.Kind == PieceKind.Shape))
+        if (_desk.Scene is null || !_desk.Selected.Any(piece => piece.Kind == PieceKind.Shape))
         {
-            var network = found[0] with { Name = _desk.FreeMaterialName(found[0].Name) };
-            (_id, _framed) = (network.Id, false);
-            _desk.ChangeLook(Reach.Object, look => look with { Material = network });
-            return;
+            return false;
         }
 
-        var kept = 0;
-        foreach (var network in found)
-        {
-            if (!await _desk.KeepMaterialAsync(network))
-            {
-                return;
-            }
-
-            kept++;
-        }
-
-        _studio.Say(kept == 1 ? $"{found[0].Name} is kept. Choose it for an object under Look." : $"{kept} materials are kept. Choose them for objects under Look.");
-    }
+        var network = found with { Name = _desk.FreeMaterialName(found.Name) };
+        (_id, _framed) = (network.Id, false);
+        _desk.ChangeLook(Reach.Object, look => look with { Material = network });
+        return true;
+    });
 
     /// <summary>Makes nodes of images that were dropped here.</summary>
     public async Task AddImagesAsync(IReadOnlyList<string> paths)

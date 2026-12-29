@@ -15,8 +15,8 @@ public sealed class MaterialFiles(Studio studio)
 
     /// <summary>Reads the materials of a file and says what can't be shown of them.</summary>
     /// <param name="path">The file.</param>
-    /// <param name="use">Gets the materials once they are there. Not called when it didn't work.</param>
-    public async Task OpenAsync(string path, Action<IReadOnlyList<ShaderNetwork>> use)
+    /// <param name="give">Gets the material when there is only one, and says whether it has a use for it. Otherwise they are kept to choose from.</param>
+    public async Task OpenAsync(string path, Func<ShaderNetwork, bool>? give = null)
     {
         if (studio.Usd.Step is not null)
         {
@@ -26,7 +26,7 @@ public sealed class MaterialFiles(Studio studio)
 
         if (UsdDesk.FindPython() is not { } python)
         {
-            studio.Usd.WaitFor(path, () => OpenAsync(path, use));
+            studio.Usd.WaitFor(path, () => OpenAsync(path, give));
             return;
         }
 
@@ -53,15 +53,33 @@ public sealed class MaterialFiles(Studio studio)
             return;
         }
 
-        if (found.Materials.Count > 0)
+        if (!(found.Materials.Count == 1 && give?.Invoke(found.Materials[0]) == true) && !await KeepAsync(found.Materials))
         {
-            use(found.Materials);
+            return;
         }
 
         if (found.Notes.Count > 0 || found.Materials.Count == 0)
         {
             studio.Say($"{name}: {(found.Notes.Count > 0 ? found.Summary() : "There is no material in it.")}");
         }
+    }
+
+    private async Task<bool> KeepAsync(IReadOnlyList<ShaderNetwork> materials)
+    {
+        foreach (var network in materials)
+        {
+            if (!await studio.Desk.KeepMaterialAsync(network))
+            {
+                return false;
+            }
+        }
+
+        if (materials.Count > 0)
+        {
+            studio.Say(materials.Count == 1 ? $"{materials[0].Name} is kept. Choose it for an object of a scene under Look." : $"{materials.Count} materials are kept. Choose them for objects of a scene under Look.");
+        }
+
+        return true;
     }
 
     /// <summary>Copies the images of materials to those that all scenes use.</summary>
@@ -79,7 +97,7 @@ public sealed class MaterialFiles(Studio studio)
 
             try
             {
-                kept[image] = await studio.Textures.AddAsync(Path.Combine(folder, image));
+                kept[image] = await studio.Textures.AddAsync(Path.Combine(folder, image), file.Images.GetValueOrDefault(image));
             }
             catch (InvalidDataException)
             {
@@ -88,7 +106,7 @@ public sealed class MaterialFiles(Studio studio)
             }
         }
 
-        return new MaterialFile([.. file.Materials.Select(network => network with { Id = Guid.NewGuid().ToString("N"), Nodes = [.. network.Nodes.Select(node => WithImages(node, kept))] })], notes);
+        return file with { Materials = [.. file.Materials.Select(network => network with { Id = Guid.NewGuid().ToString("N"), Nodes = [.. network.Nodes.Select(node => WithImages(node, kept))] })], Notes = notes };
     }
 
     private static ShaderNode WithImages(ShaderNode node, IReadOnlyDictionary<string, string?> kept) => node.Inputs.All(input => input.Image is null)

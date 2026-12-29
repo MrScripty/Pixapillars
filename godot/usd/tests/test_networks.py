@@ -118,6 +118,7 @@ class Networks(unittest.TestCase):
           <image name="gone" type="float"><input name="file" type="filename" value="../gone.png"/></image>
           <standard_surface name="s" type="surfaceshader"><input name="base_color" type="color3" nodename="i"/><input name="emission_color" type="color3" nodename="r"/><input name="metalness" type="float" nodename="gone"/></standard_surface>"""), wood=PIXEL)
         self.assertEqual(["image-1.png"], self.images)
+        self.assertEqual({"image-1.png": "wood.png"}, self.result["images"])
         color, light = (self.nodes[self.entry(self.surface(), name)["from"]] for name in ("base_color", "emission_color"))
         self.assertEqual(("Color", "image-1.png"), (color["type"], self.entry(color, "file")["image"]))
         self.assertEqual("Vector", light["type"], "numbers that are light already aren't read as those of screens")
