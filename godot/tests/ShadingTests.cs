@@ -27,6 +27,11 @@ public static partial class ShadingTests
         ("nodes that are arranged don't cover each other", Arranges),
         ("a changed material changes wherever it is used", Everywhere),
         ("a narrower look has its own material, and all else comes on top", Narrower),
+        ("wires go only where they fit", Wires),
+        ("a wire that is taken away leaves the value from before", Unwires),
+        ("only what isn't usual is written", Usual),
+        ("copies of nodes keep their wires", Copies),
+        ("a wire that was let go finds a place in a new node", LetGo),
         ("materials are kept and found again", Shelf),
         ("a kept material that can't be read isn't replaced", Unreadable),
         ("names in shaders aren't used twice", ShaderNames),
@@ -200,7 +205,7 @@ public static partial class ShadingTests
         var shot = new Shot("1", "One", Viewpoint.Default) { Looks = new ShotLooks(look, new Dictionary<string, Look>(), [], new Dictionary<string, Look>()) };
         var scene = Scene(Pot("a", look), Pot("b")) with { Look = look, GroupLooks = new Dictionary<string, Look> { ["g"] = look }, Rules = [new LookRule("r", "a", look)], Shots = [shot] };
         var blue = Red.With("c", node => node.With("value", new NodeInput("value") { Value = [0, 0, 1] }));
-        var changed = scene.WithMaterial(blue);
+        var changed = scene.WithMaterial("red", blue);
         Check.True(new[] { changed.Look, changed.GroupLooks["g"], changed.Rules[0].Look, changed.Pieces[0].Look }.All(other => other.Material == blue), "in the scene");
         Check.True(changed.Pieces[1].Look.Material is null, "not where there was none");
         Check.Equal(Red, changed.Shots[0].Looks!.Look.Material, "what a shot has for itself stays");
@@ -213,6 +218,78 @@ public static partial class ShadingTests
         var look = new Look { Material = Red, Gloss = 0.5f }.Over(new Look { Material = Marble, Paint = "ff0000" });
         Check.Equal((Red, 0.5f, "ff0000"), (look.Material!, look.Gloss!.Value, look.Paint!), "the narrower material with the wider paint");
         Check.Equal(ReadyMade.AsInFile, new Look { Material = ReadyMade.AsInFile }.Over(new Look { Material = Marble }).Material, "back to the file");
+        return Task.CompletedTask;
+    }
+
+    private static Task Wires()
+    {
+        var (network, id) = NetworkEdits.Add(Red, NodeKinds.Find("noise3d")!, 0, 0)!.Value;
+        Check.Equal(id, NetworkEdits.Connect(network, id, "out", "s", "coat")!.Find("s")!.Find("coat")!.From, "a number");
+        Check.Equal(null, NetworkEdits.Connect(network, id, "out", "s", "coat")!.Find("s")!.Find("coat")!.Output, "the usual output isn't named");
+        Check.Equal("c", network.Find("s")!.Find("base_color")!.From, "as it was");
+        Check.Equal(id, NetworkEdits.Connect(network, id, "out", "s", "base_color")!.Find("s")!.Find("base_color")!.From, "in place of another");
+        Check.True(NetworkEdits.Connect(network, "s", "out", id, "position") is null, "a surface isn't a point");
+        Check.True(NetworkEdits.Connect(network, id, "gone", "s", "coat") is null && NetworkEdits.Connect(network, id, "out", "s", "gone") is null && NetworkEdits.Connect(network, "gone", null, "s", "coat") is null, "nothing there");
+        Check.True(NetworkEdits.Connect(network, id, "out", id, "amplitude") is null, "to itself");
+        Check.True(NetworkEdits.Connect(network, id, "out", id, "octaves") is null, "a fixed choice");
+        var three = NetworkEdits.Connect(NetworkEdits.Add(network, NodeKinds.Find("add")!, 0, 0)!.Value.Network, "add1", "out", id, "position")!;
+        Check.True(NetworkEdits.Connect(three, id, "out", "add1", "in1") is null, "a circle");
+        return Task.CompletedTask;
+    }
+
+    private static Task Unwires()
+    {
+        var gray = Red.With("s", node => node.With("coat", new NodeInput("coat") { Value = [0.3f] }));
+        var wired = NetworkEdits.Connect(gray, "c", "out", "s", "coat")!;
+        Check.Equal("c", wired.Find("s")!.Find("coat")!.From, "wired");
+        Check.Equal(gray, NetworkEdits.Disconnect(wired, "s", "coat"), "the value is back");
+        Check.True(NetworkEdits.Disconnect(gray, "s", "base_color").Find("s")!.Find("base_color") is null, "none was there");
+        return Task.CompletedTask;
+    }
+
+    private static Task Usual()
+    {
+        var surface = NodeKinds.Find(NodeKinds.Surface)!;
+        var node = NetworkEdits.Set(Red.Find("s")!, surface.Find("base_color")!, [0.8f, 0.8f, 0.8f]);
+        Check.True(node.Find("base_color") is null, "the usual color");
+        Check.True(NetworkEdits.Set(node, surface.Find("base_color")!, [0.8f, 0.8f, 0.7f]).Find("base_color") is not null, "another color");
+        Check.True(NetworkEdits.ValueOf(node, surface.Find("base_color")!).SequenceEqual([0.8f, 0.8f, 0.8f]), "one number for all three");
+        Check.True(NetworkEdits.ValueOf(node, surface.Find("metalness")!).SequenceEqual([0f]), "one number");
+        return Task.CompletedTask;
+    }
+
+    private static Task Copies()
+    {
+        var marble = Marble;
+        var (network, ids) = NetworkEdits.Duplicate(marble, marble.Nodes.Select(node => node.Id).ToHashSet(), 20)!.Value;
+        Check.Equal((marble.Nodes.Count * 2) - 1, network.Nodes.Count, "all but the result");
+        Check.True(network.IsValid && ids.All(id => network.Find(id)!.Inputs.All(input => input.From is null || ids.Contains(input.From))), "wired among themselves");
+        var alone = NetworkEdits.Duplicate(Red, new HashSet<string> { "s" }, 20)!.Value;
+        Check.Equal("c", alone.Network.Find(alone.Ids[0])!.Find("base_color")!.From, "wired to what others make");
+        var pasted = NetworkEdits.Paste(ReadyMade.AsInFile, [Red.Find("s")!], 0, 0)!.Value;
+        Check.Equal(0, pasted.Network.Find(pasted.Ids[0])!.Inputs.Count, "without what isn't there");
+        Check.True(NetworkEdits.Duplicate(Red, new HashSet<string> { "m" }, 20) is null, "the result is there once");
+        var full = Red with { Nodes = [.. Red.Nodes, .. Enumerable.Range(0, ShaderNetwork.MostNodes - 3).Select(number => new ShaderNode($"x{number}", "mix"))] };
+        Check.True(NetworkEdits.Add(full, NodeKinds.Find("mix")!, 0, 0) is null && NetworkEdits.Duplicate(full, new HashSet<string> { "c" }, 1) is null, "no more than fit");
+        return Task.CompletedTask;
+    }
+
+    private static Task LetGo()
+    {
+        Check.Equal("position", NetworkEdits.InputFor(NodeKinds.Find("noise3d")!, Wire.Vector)!.Name, "a point");
+        Check.Equal("fg", NetworkEdits.InputFor(NodeKinds.Find("mix")!, Wire.Color)!.Name, "a color");
+        Check.Equal("surfaceshader", NetworkEdits.InputFor(NodeKinds.Find(NodeKinds.Material)!, Wire.Surface)!.Name, "a surface");
+        Check.True(NetworkEdits.InputFor(NodeKinds.Find("noise3d")!, Wire.Surface) is null && NetworkEdits.OutputFor(NodeKinds.Find(NodeKinds.Surface)!, Wire.Number) is null, "a surface fits nowhere else");
+        Check.Equal("roughness", NetworkEdits.OutputFor(NodeKinds.Find(NodeKinds.Own)!, Wire.Number)!.Name, "the output of the same type");
+        foreach (var kind in NodeKinds.All)
+        {
+            foreach (var type in Enum.GetValues<Wire>())
+            {
+                var (network, id) = NetworkEdits.Add(Red with { Nodes = [new ShaderNode("from", type == Wire.Surface ? NodeKinds.Surface : "constant") { Type = type == Wire.Surface ? null : type }] }, kind, 0, 0, type)!.Value;
+                Check.True(NetworkEdits.InputFor(kind, type) is not { } slot || NetworkEdits.Connect(network, "from", null, id, slot.Name) is not null, $"{type} to {kind.Name}");
+            }
+        }
+
         return Task.CompletedTask;
     }
 

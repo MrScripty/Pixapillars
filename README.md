@@ -145,6 +145,11 @@ The images of the project's groups, or those on the wall, are at the bottom: cli
   copper, rust over paint, concrete, terrazzo, velvet, molten rock or snow on top. These are networks of nodes that are computed at every
   point of the object, so they need no images and have no seams. Like the rest of a look, a material can be set for everything, a
   group, an object or by a rule, and paint, gloss and color corrections come on top of it. Agents can choose materials by name.
+- **Nodes** beside it opens the material below the scene, as the steps it is made of: images, noise and other patterns, math, colors,
+  mixes and layered surfaces. Drag wires between the dots, let one go over nothing to choose what comes next, and drag numbers;
+  the scene follows at once. The ball shows the selected node, or the whole material when none is. **New material** begins with the
+  object as it is. Changing a ready-made material makes your own of it. **Keep** makes a material available in every scene.
+  Nodes marked ≈ are simplified in Pixapillars; hold the mouse over the mark to read how.
 - **Rule**, in the Look panel, gives a look to every object that meets certain conditions, also to those you add later. A
   condition looks for words, such as "teapot", in names, groups, prompts and labels, or at the kind of object. **Add condition**
   adds up to nine more. All of them have to be met or any of them, and each can ask that the words are not there, as in "rim, but
@@ -416,6 +421,8 @@ In a scene:
 | D | Draw on the open shot |
 | [ and ] | Size of the brush |
 | C | Hold to compare with no looks and grades |
+| N | Nodes of the material, or what was below the scene before |
+| In nodes: Shift+A, X, Ctrl+D, Ctrl+C, Ctrl+V, Home | Add, delete, duplicate, copy, paste, show all |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | In the timeline: arrow keys, Home, End, Delete | Frame by frame, from key to key, to the ends, delete what is picked |
 | Escape | Take back what is under way, clear the selection, then leave the scene |

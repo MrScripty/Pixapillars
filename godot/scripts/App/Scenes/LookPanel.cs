@@ -45,6 +45,7 @@ public sealed partial class LookPanel : VBoxContainer
         _cover = Slider("Paint cover", "How much of the paint covers its own colors.", (0, 1), look => look.Cover, (look, value) => look with { Cover = value });
 
         _material = new MaterialFields(desk, popovers, () => Reach);
+        _material.NodesAsked += () => NodesAsked?.Invoke();
         var start = new UiButton("Ready-made looks", "chevron") { TooltipText = "Start from a ready-made look, which lies over the material" };
         start.Pressed += () => OpenPresets(start);
         var copy = new UiButton("Copy");
@@ -76,6 +77,9 @@ public sealed partial class LookPanel : VBoxContainer
         desk.Changed += Refresh;
         VisibilityChanged += Refresh;
     }
+
+    /// <summary>The user wants to see the nodes of the material.</summary>
+    public event Action? NodesAsked;
 
     private Reach Reach => (Reach)_reach.Selected;
 

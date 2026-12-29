@@ -215,6 +215,8 @@ engine, so a Godot type there breaks the build.
   that isn't known is kept and passed over, so files from later versions stay whole.
 - `ShaderWriter` writes a network as one function of `network.gdshaderinc` and `shape.gdshaderinc`. Values are uniforms, so dragging a
   number needs no new shader; wires, types and fixed choices are part of the text. `NetworkShaders` keeps the shaders by their text.
+- `NetworkEdits` holds everything the editor does to a network, without Godot: wires, values, copies. `MaterialPanel` shows a network as
+  `NodeCard`s in a `GraphEdit` and never keeps one itself; it draws again what the desk says. Undo is therefore that of the scene.
 - Points on an object are measured from the middle of its foot with its longest edge as 1. Patterns so fit objects of any size.
 - Where a variable in a function has the name of a uniform, Godot reads the uniform and says nothing. `ShadingTests` looks for that,
   and has Godot check the shader of every kind of node.
