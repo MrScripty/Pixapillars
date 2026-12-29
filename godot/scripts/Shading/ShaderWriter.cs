@@ -13,7 +13,13 @@ public sealed record ShaderImage(string Name, string File, bool IsColor);
 
 /// <summary>A network as a shader for Godot. Networks that differ only in values have the same <see cref="Text"/>.</summary>
 /// <param name="Notes">What was passed over, for the user.</param>
-public sealed record WrittenShader(string Text, IReadOnlyList<ShaderValue> Values, IReadOnlyList<ShaderImage> Images, IReadOnlyList<string> Notes);
+public sealed record WrittenShader(string Text, IReadOnlyList<ShaderValue> Values, IReadOnlyList<ShaderImage> Images, IReadOnlyList<string> Notes)
+{
+    internal const string Start = "#define NETWORK\n";
+
+    /// <summary>The same for drawing the surface as images for files.</summary>
+    public WrittenShader ForImages => this with { Text = Text.Replace(Start, $"{Start}#define BAKE\n", StringComparison.Ordinal) };
+}
 
 /// <summary>Writes networks as shaders.</summary>
 public static class ShaderWriter
@@ -38,7 +44,7 @@ public static class ShaderWriter
             images = writer.Run(images);
         }
 
-        var text = new StringBuilder("shader_type spatial;\nrender_mode cull_disabled;\n#define NETWORK\n");
+        var text = new StringBuilder("shader_type spatial;\nrender_mode cull_disabled;\n").Append(WrittenShader.Start);
         foreach (var (name, isOn) in new[] { ("BUMPS", hasBumps), ("EXTRAS", hasExtras || writers.Any(writer => writer.IsOpen)), ("BRUSHED", writers.Any(writer => writer.IsBrushed)), ("FILE_HOME", fromFile && hasHome) })
         {
             if (isOn)

@@ -43,6 +43,11 @@ varying vec3 net_normal;
 varying vec3 file_point;
 varying vec3 file_normal;
 #endif
+#ifdef BAKE
+// For files: the surface is laid out flat, as its images are, or seen aslant when only its mean counts.
+uniform bool is_aslant = false;
+varying vec3 bake_normal;
+#endif
 
 void vertex() {
 	net_point = (net_home * vec4(VERTEX, 1.0)).xyz;
@@ -50,6 +55,11 @@ void vertex() {
 #ifdef FILE_HOME
 	file_point = CUSTOM0.xyz;
 	file_normal = CUSTOM1.xyz;
+#endif
+#ifdef BAKE
+	bake_normal = MODEL_NORMAL_MATRIX * NORMAL;
+	vec2 at = is_aslant ? vec2(0.5 + 0.6 * net_point.x + 0.35 * net_point.z, 0.2 + 0.6 * net_point.y + 0.3 * net_point.z) : UV;
+	POSITION = vec4(at * 2.0 - 1.0, 0.5, 1.0);
 #endif
 }
 #endif
@@ -68,6 +78,16 @@ void fragment() {
 	if (!(dot(NORMAL, NORMAL) > 0.0001)) {
 		NORMAL = VIEW;
 	}
+#ifdef BAKE
+	// Which side is in front says nothing here, but the engine has turned the normal by it.
+	NORMAL = normalize(mat3(VIEW_MATRIX) * bake_normal);
+	vec3 along = dFdx(VERTEX) * sign(dFdx(UV.x));
+	along = normalize(along - NORMAL * dot(along, NORMAL));
+	vec3 upward = -dFdy(VERTEX) * sign(dFdy(UV.y));
+	upward = normalize(upward - NORMAL * dot(upward, NORMAL));
+	TANGENT = along;
+	BINORMAL = upward;
+#endif
 #ifdef NETWORK
 	Spot spot;
 	spot.uv = vec2(UV.x, 1.0 - UV.y);
@@ -107,7 +127,7 @@ void fragment() {
 	opaque = net.opacity;
 #endif
 #endif
-#ifdef EXTRAS
+#if defined(EXTRAS) && !defined(BAKE)
 	if (opaque < (cut > 0.0 ? cut : shows > 0 ? 0.5 : max(0.001, fract(dots(FRAGCOORD.xy) + moment * 0.61803399)))) {
 		discard;
 	}
@@ -154,4 +174,10 @@ void fragment() {
 		ALBEDO = vec3(0.0);
 		SPECULAR = METALLIC = CLEARCOAT = 0.0;
 	}
+#ifdef BAKE
+	// Without what a look changes, since files say that by themselves.
+	vec3 facing = mat3(VIEW_MATRIX) * net.normal;
+	EMISSION = shows == 1 ? net.color : shows == 2 ? vec3(net.opacity, net.roughness, net.metal) : shows == 3 ? net.glow
+		: shows == 4 ? vec3(net.coat, net.coat_roughness, 0.0) : vec3(dot(along, facing), dot(upward, facing), dot(NORMAL, facing)) * 0.5 + 0.5;
+#endif
 }

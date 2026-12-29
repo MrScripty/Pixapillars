@@ -8,9 +8,12 @@ public static class UsdShadeWriter
     /// <summary>The group in the material that has the nodes.</summary>
     private const string Group = "MaterialX";
 
+    /// <summary>What belongs to the name of the material, so that programs know which nodes these are.</summary>
+    public static string Schema(string indent) => $" (\n{indent}    prepend apiSchemas = [\"MaterialXConfigAPI\"]\n{indent})";
+
     /// <summary>What the material itself says: where its surface comes from.</summary>
     public static void WriteOutput(TextWriter to, FileGraph graph, string path, string indent) =>
-        to.Write($"{indent}token outputs:mtlx:surface.connect = <{path}/{Group}.outputs:surface>\n");
+        to.Write($"{indent}uniform string config:mtlx:version = \"1.39\"\n{indent}token outputs:mtlx:surface.connect = <{path}/{Group}.outputs:surface>\n");
 
     /// <param name="to">Where it goes.</param>
     /// <param name="graph">What the material is made of.</param>

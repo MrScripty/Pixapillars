@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Pixapillars.Scenes;
+using Pixapillars.Shading;
 
 namespace Pixapillars.Tests;
 
@@ -18,6 +20,9 @@ public static class UsdTests
         ("a lens is given in tenths of a meter", Lens),
         ("names can't break out of their quotes", Quotes),
         ("objects of the same name stay apart", SameNames),
+        ("a material made of nodes is written with them, and with images for programs that don't know them", Nodes),
+        ("a surface becomes images where it changes, and numbers where it doesn't", Bakes),
+        ("a surface whose images are used twice has only its mean", LaidOut),
     ];
 
     private static UsdStage Empty { get; } = new("Test", 1.5f, [], [], null, [], null);
@@ -85,6 +90,69 @@ public static class UsdTests
         Has(text, "inputs:clearcoat = 1");
         Has(text, "inputs:roughness = 0.3");
         Has(Scene(Empty with { Objects = [Pot with { Surfaces = [("Part_1", new UsdSurface())], Look = new Look { Paint = "ff0000" } }] }), "inputs:diffuseColor = (1, 0, 0)");
+        return Task.CompletedTask;
+    }
+
+    private static Task Nodes()
+    {
+        var marble = ReadyMade.All.Single(material => material.Name == "Marble");
+        var pot = Pot with
+        {
+            Surfaces = [("Part_1", new UsdSurface { Colors = "textures/drawn.png", Coat = 0.5f, CoatRoughness = 0.3f })],
+            Look = new Look { Material = marble },
+            Nodes = new Dictionary<string, UsdNodes> { ["Part_1"] = new(marble, new UsdSurface(), Matrix4x4.CreateScale(0.5f) * Matrix4x4.CreateTranslation(0, 0.25f, 0)) },
+        };
+        var text = Scene(Empty with { Objects = [pot, pot with { Id = "b" }, pot with { Id = "c", Place = Matrix4x4.Identity }] });
+        foreach (var words in new[]
+        {
+            "prepend apiSchemas = [\"MaterialXConfigAPI\"]", "outputs:mtlx:surface.connect = </Test/Materials/Pot_Part_1/MaterialX.outputs:surface>", "uniform string config:mtlx:version = \"1.39\"",
+            "float3 inputs:object_x = (0.5, 0, 0)", "float3 inputs:object_shift = (0, 0.25, 0)", "ND_fractal3d_float", "@./textures/drawn.png@", "inputs:clearcoat = 0.5", "inputs:clearcoatRoughness = 0.3",
+        })
+        {
+            Has(text, words);
+        }
+
+        Check.Equal(2, text.Split("def Material").Length - 1, "what stands in the same place shares it");
+        return Task.CompletedTask;
+    }
+
+    private static Task Bakes()
+    {
+        // Left half with a surface, whose lower part is red, a hole, and metal.
+        const int Size = 8;
+        byte[] Draw(Func<int, Vector3> value) => MemoryMarshal.AsBytes<Half>(Enumerable.Range(0, Size * Size).SelectMany(at => value(at / Size) is var made && at % Size < Size / 2
+            ? new[] { (Half)made.X, (Half)made.Y, (Half)made.Z, Half.One } : new Half[4]).ToArray()).ToArray();
+        bool IsLow(int row) => row >= Size / 2;
+        var facing = new Vector3(0.5f, 0.5f, 1);
+        var drawn = new DrawnSurface(Draw(row => IsLow(row) ? Vector3.UnitX : Vector3.One), Draw(row => new Vector3(IsLow(row) ? 0 : 1, 0.25f, IsLow(row) ? 1 : 0)), Draw(row => IsLow(row) ? new Vector3(4, 0, 0) : Vector3.Zero), Draw(_ => new Vector3(1, 0.2f, 0)), Draw(_ => facing));
+        var made = BakedSurface.Of(drawn, Size, true, 0.4f)!;
+        int At(int x, int y) => ((y * Size) + x) * 4;
+        Check.True(made.Colors!.AsSpan(At(0, 7), 4).SequenceEqual(new byte[] { 255, 0, 0, 0 }) && made.Colors.AsSpan(At(0, 0), 4).SequenceEqual(new byte[] { 255, 255, 255, 255 }), "colors and holes");
+        Check.True(made.Colors.AsSpan(At(7, 7), 4).SequenceEqual(made.Colors.AsSpan(At(3, 7), 4)), "what is between parts is as the nearest");
+        Check.True(made.Rough!.AsSpan(At(0, 7), 4).SequenceEqual(new byte[] { 0, 64, 255, 255 }), "roughness and metal");
+        Check.Equal(new Vector3(4), made.Surface.ShineColor, "light can be brighter than an image");
+        Check.Equal((byte)255, made.Shine![At(0, 7)], "which is as bright as it goes");
+        Check.True(made.Bumps is null && made.Surface is { IsCutOut: true, Cut: 0.4f, Opacity: 1, Coat: 1 }, "no bumps, holes, a clear layer");
+
+        var mean = BakedSurface.Of(drawn, Size, false, 0)!;
+        Check.True(mean is { Colors: null, Rough: null, Shine: null, Bumps: null }, "no images");
+        Check.True(Vector3.Distance(new Vector3(1, 0.5f, 0.5f), mean.Surface.Tint) < 0.001f && Math.Abs(mean.Surface.Opacity - 0.5f) < 0.001f && Math.Abs(mean.Surface.Metallic - 0.5f) < 0.001f, "the mean of all");
+        var nothing = new byte[Size * Size * 8];
+        Check.True(BakedSurface.Of(new DrawnSurface(nothing, nothing, nothing, nothing, nothing), Size, true, 0) is null, "nothing was drawn");
+        return Task.CompletedTask;
+    }
+
+    private static Task LaidOut()
+    {
+        const int Size = 32;
+        var half = MemoryMarshal.AsBytes<Half>(Enumerable.Range(0, Size * Size).SelectMany(at => new[] { Half.One, Half.One, Half.One, at % Size < Size / 2 ? Half.One : Half.Zero }).ToArray()).ToArray();
+        var drawn = new DrawnSurface(half, half, half, half, half);
+        Vector2[] places = [new(0, 0), new(0.5f, 0), new(0.5f, 1), new(0, 1)];
+        int[] corners = [0, 1, 2, 0, 2, 3];
+        Check.True(BakedSurface.IsLaidOut(places, corners, drawn), "each part once");
+        Check.True(!BakedSurface.IsLaidOut(places, [.. corners, .. corners], drawn), "one part twice");
+        Check.True(!BakedSurface.IsLaidOut([.. places.Select(place => place * 3)], corners, drawn), "beyond the rim, where images begin again");
+        Check.True(!BakedSurface.IsLaidOut([], [], drawn), "no places at all");
         return Task.CompletedTask;
     }
 

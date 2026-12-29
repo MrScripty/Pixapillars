@@ -212,12 +212,43 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
 
             var look = scene.LookOf(piece, studio.Desk.TextOf);
             work.HasGrades |= look.Grade is { Colors.IsNeutral: false };
-            objects.Add(new UsdObject(piece.Id, piece.Name, model.File, Matrix(SceneStage.PlaceOf(piece.Placement, model.Box)), model.Surfaces, look) { Group = piece.Group });
+            var made = new UsdObject(piece.Id, piece.Name, model.File, Matrix(SceneStage.PlaceOf(piece.Placement, model.Box)), model.Surfaces, look) { Group = piece.Group };
+            objects.Add(piece.Kind == PieceKind.Shape && assets.Shape(image) is { } shape ? await WithNodesAsync(work, piece, shape, made, model.Box) : made);
         }
 
         var light = scene.Light;
         var floor = light.Floor && light.Behind is Backdrop.Color or Backdrop.Sky ? Linear(new Color(light.FloorColor)) : (System.Numerics.Vector3?)null;
         return (objects, floor);
+    }
+
+    /// <summary>Adds the nodes that an object's material is made of, and the images of what they look like.</summary>
+    private async Task<UsdObject> WithNodesAsync(Work work, Piece piece, ShapeAsset shape, UsdObject made, Aabb box)
+    {
+        var baked = await stage.BakeAsync(piece, shape, canvas, studio.Closing);
+        if (baked.Count == 0)
+        {
+            return made;
+        }
+
+        var surfaces = made.Surfaces.ToArray();
+        var nodes = new Dictionary<string, UsdNodes>(StringComparer.Ordinal);
+        for (var number = 0; number < surfaces.Length; number++)
+        {
+            var (mesh, own) = surfaces[number];
+            if (!baked.TryGetValue(number, out var found))
+            {
+                continue;
+            }
+
+            surfaces[number] = (mesh, await work.SaveAsync($"{piece.Name} {mesh}", found));
+            if (made.Look.Material is { } network)
+            {
+                var images = network.Images.Distinct().ToDictionary(image => image, image => work.Shared(studio.Textures.PathOf(image)), StringComparer.Ordinal);
+                nodes[mesh] = new UsdNodes(network.WithImages(images), own, Matrix(SceneStage.HomeOf(box)));
+            }
+        }
+
+        return made with { Surfaces = surfaces, Nodes = nodes };
     }
 
     /// <summary>Writes the 3D model or board that an object shows, unless another object had the same.</summary>
@@ -430,6 +461,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
     private sealed class Work(string folder)
     {
         private readonly Dictionary<ulong, string> _textures = [];
+        private readonly Dictionary<string, string> _shared = new(StringComparer.Ordinal);
         private readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase);
 
         public string Folder => folder;
@@ -499,6 +531,51 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
             var file = $"{TextureFolder}/{Name("sky")}.exr";
             sky.Convert(Image.Format.Rgbh);
             Save(file, sky.SaveExrToBuffer());
+            return file;
+        }
+
+        /// <summary>Saves the images of a surface, and says what it is with them.</summary>
+        public async Task<UsdSurface> SaveAsync(string name, BakedSurface baked)
+        {
+            return baked.Surface with
+            {
+                Colors = await PngAsync("colors", baked.Colors, !baked.Surface.IsCutOut),
+                Rough = await PngAsync("surface", baked.Rough, true),
+                Shine = await PngAsync("glow", baked.Shine, true),
+                Bumps = await PngAsync("bumps", baked.Bumps, true),
+            };
+
+            async Task<string?> PngAsync(string what, byte[]? pixels, bool isOpaque)
+            {
+                if (pixels is null)
+                {
+                    return null;
+                }
+
+                var file = $"{TextureFolder}/{Name($"{name} {what}")}.png";
+                await Task.Run(() =>
+                {
+                    var size = (int)Math.Sqrt(pixels.Length / 4);
+                    using var image = Image.CreateFromData(size, size, false, Image.Format.Rgba8, pixels);
+                    if (isOpaque)
+                    {
+                        image.Convert(Image.Format.Rgb8);
+                    }
+
+                    Save(file, image.SavePngToBuffer());
+                });
+                return file;
+            }
+        }
+
+        /// <summary>A copy of a file that several may use, or null when it is gone.</summary>
+        public string? Shared(string path)
+        {
+            if (!_shared.TryGetValue(path, out var file) && File.Exists(path))
+            {
+                _shared[path] = file = Copy(path);
+            }
+
             return file;
         }
 
