@@ -135,8 +135,15 @@ public sealed partial class SceneRoom : Control
         ]);
         var listScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }.Grow(vertical: true);
         listScroll.AddChild(Layouts.Pad(new SceneList(_desk), 0, 0, 8, 8).Grow());
-        _usdFile.TooltipText = "The USD file of this scene, and what of it isn't shown as it is there";
-        _usdFile.Pressed += () => UsdSheet.Open(studio, popovers, _usdFile);
+        _usdFile.TooltipText = "The USD file of this scene, what you changed in it, and what of it isn't shown as it is there";
+        _usdFile.Pressed += OpenSheet;
+        studio.Usd.Saved += id =>
+        {
+            if (IsVisibleInTree() && _desk.Whole?.Id == id)
+            {
+                OpenSheet();
+            }
+        };
         var heading = new HBoxContainer().Gap(8).With(Layouts.Text("In the scene", 15, font: Fonts.Strong).Grow(), _usdFile);
         var left = Side(ListWidth, new VBoxContainer().Gap(10).With(new ShotList(studio, popovers), heading, listScroll, lamp), 16, 8);
         var right = Side(PanelWidth, new VBoxContainer().Gap(14).With(_placeTitle, Layouts.Pad(_tabs, 0, 0, 2, 0)).With(_pages).With(_guidePage).With(_reviewPage), 20, 8);
@@ -212,6 +219,8 @@ public sealed partial class SceneRoom : Control
     public bool IsOpen => Visible;
 
     /// <summary>Whether the stage is needed for something else than the user's work.</summary>
+    private void OpenSheet() => UsdSheet.Open(_studio, _popovers, _usdFile, (project, scene, origin) => _ = _usd.SaveEditsAsync(project, scene, origin));
+
     private bool IsBusy => _renderer.IsBusy || _usd.IsBusy;
 
     private bool IsOnBoard => _place.Selected == PlaceBoard;

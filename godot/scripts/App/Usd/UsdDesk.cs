@@ -30,6 +30,7 @@ public sealed class UsdDesk
     private readonly string _origins;
     private readonly SurfaceShelf _shelf;
     private readonly Dictionary<string, UsdOrigin?> _known = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, UsdSaved> _saved = new(StringComparer.Ordinal);
     private CancellationTokenSource? _stop;
 
     public UsdDesk(Studio studio, string folder)
@@ -44,6 +45,12 @@ public sealed class UsdDesk
 
     /// <summary>A file was opened as a scene.</summary>
     public event Action<Project, Scene>? Opened;
+
+    /// <summary>The edits of a scene were written.</summary>
+    public event Action<string>? Saved;
+
+    /// <summary>How large lamps are here.</summary>
+    internal static UsdArrival.Sizes Sizes { get; } = new(SceneStage.LampSize, SceneStage.TubeWidth, SceneStage.SunSize);
 
     /// <summary>What is being done, or null.</summary>
     public UsdStep? Step { get; private set; }
@@ -79,6 +86,15 @@ public sealed class UsdDesk
         }
 
         return origin;
+    }
+
+    /// <summary>What came of saving the edits of a scene the last time since the app was started, or null.</summary>
+    public UsdSaved? SavedOf(Scene scene) => _saved.GetValueOrDefault(scene.Id);
+
+    internal void Remember(Scene scene, UsdSaved saved)
+    {
+        _saved[scene.Id] = saved;
+        Saved?.Invoke(scene.Id);
     }
 
     public void Stop()
@@ -423,7 +439,7 @@ public sealed class UsdDesk
         UsdOrigin? origin = null;
         var scene = await _studio.Book.CreateSceneAsync(project, Path.GetFileNameWithoutExtension(path), empty =>
         {
-            (var filled, origin) = UsdArrival.Make(empty, Path.GetFullPath(path), file, assets, new UsdArrival.Sizes(SceneStage.LampSize, SceneStage.TubeWidth, SceneStage.SunSize));
+            (var filled, origin) = UsdArrival.Make(empty, Path.GetFullPath(path), file, assets, Sizes);
             return filled with { Usd = known };
         }, async () =>
         {

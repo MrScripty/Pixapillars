@@ -1,6 +1,7 @@
 """What the app starts: one command, and one line of JSON for each thing that it says.
 
     python -I pixusd read FILE FOLDER [--parts] [--most NUMBER]
+    python -I pixusd write EDITS
 """
 
 import argparse
@@ -25,11 +26,13 @@ def main():
     read.add_argument("folder")
     read.add_argument("--parts", action="store_true")
     read.add_argument("--most", type=int, default=480)
+    write = commands.add_parser("write")
+    write.add_argument("edits")
     chosen = parser.parse_args()
 
     from pxr import Tf, Usd
 
-    from pixusd import VERSION, reader
+    from pixusd import VERSION, reader, writer
 
     progress = lambda done, total, words: say(done=done, total=total, words=words)
     try:
@@ -37,6 +40,8 @@ def main():
             say(result={"version": VERSION, "usd": ".".join(str(part) for part in Usd.GetVersion()[1:])})
         elif chosen.command == "read":
             say(result=reader.read(chosen.file, chosen.folder, chosen.parts, max(1, chosen.most), progress))
+        elif chosen.command == "write":
+            say(result=writer.write(chosen.edits, progress))
     except reader.Unreadable as error:
         say(error=str(error))
         return 2

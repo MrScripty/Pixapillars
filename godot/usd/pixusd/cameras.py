@@ -33,3 +33,25 @@ def read(prim, world, change, meters, time, missing):
         "focus": max(0.0, seen.focusDistance * meters),
         "stop": max(0.0, seen.fStop),
     }
+
+
+def write(prim, view, meters, time, is_new=False):
+    """Writes what was changed about a camera. Its film keeps its height unless it is new."""
+    if prim is None:
+        return
+    camera = UsdGeom.Camera(prim)
+    if is_new:
+        # Film and lens are given in tenths of a unit.
+        camera.CreateVerticalApertureAttr().Set(FILM / 1000 / meters * 10)
+        near, far = max(0.01, view["focus"] * 0.02), max(300.0, view["focus"] * 30)
+        camera.CreateClippingRangeAttr().Set(Gf.Vec2f(near / meters, far / meters))
+        camera.CreateProjectionAttr().Set(UsdGeom.Tokens.perspective)
+    high = float(camera.GetVerticalApertureAttr().Get(time))
+    if "lens" in view:
+        camera.CreateFocalLengthAttr().Set(view["lens"] / FILM * high)
+    if "aspect" in view:
+        camera.CreateHorizontalApertureAttr().Set(high * view["aspect"])
+    if "focus" in view:
+        camera.CreateFocusDistanceAttr().Set(view["focus"] / meters)
+    if "stop" in view:
+        camera.CreateFStopAttr().Set(view["stop"])

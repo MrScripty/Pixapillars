@@ -7,11 +7,12 @@ bright the light itself is.
 import math
 
 import numpy as np
-from pxr import Sdf, Usd, UsdGeom, UsdLux
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux
 
 from . import places
 
 KINDS = {"DistantLight": "sun", "SphereLight": "ball", "RectLight": "rectangle", "DiskLight": "disc", "CylinderLight": "tube", "DomeLight": "dome", "DomeLight_1": "dome"}
+TYPES = {"sun": "DistantLight", "ball": "SphereLight", "rectangle": "RectLight", "disc": "DiskLight", "tube": "CylinderLight", "dome": "DomeLight"}
 # How much of its light one side of a surface gets that faces it, and how much goes elsewhere.
 SPREAD = {"ball": 4.0, "tube": math.pi}
 
@@ -125,3 +126,72 @@ def link(prim, objects, stage):
 
 def _any_inside(query, prim):
     return any(query.IsPathIncluded(inner.GetPath()) for inner in Usd.PrimRange(prim, Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate)) if inner.IsA(UsdGeom.Gprim))
+
+
+def write(prim, light, world, meters, time, writer, is_new=False):
+    """Writes what was changed about a light. world is where it is now, since how bright it seems depends on its size."""
+    kind = KINDS[str(prim.GetTypeName())]
+    api = UsdLux.LightAPI(prim)
+    scale = np.linalg.norm(world[:3, :3], axis=1)
+    put = lambda name, type_name, value: prim.CreateAttribute(f"inputs:{name}", type_name, False).Set(value)
+    number = Sdf.ValueTypeNames.Float
+    if is_new and kind == "sun":
+        # Programs differ in how they take the width of a sun into account. For lamps the opposite is safer:
+        # some forget that a file is in centimeters when the strength is for the whole of a lamp.
+        api.CreateNormalizeAttr(True)
+    if "radius" in light:
+        put("radius", number, light["radius"] / meters / max(float(np.cbrt(scale.prod())), 1e-12))
+    if "sides" in light:
+        wide, high = light["sides"][0] / meters / scale[0], light["sides"][1] / meters / scale[1]
+        if kind == "rectangle":
+            put("width", number, wide)
+            put("height", number, high)
+        elif kind == "disc":
+            put("radius", number, math.sqrt(wide * high) / 2)
+        elif kind == "tube":
+            put("length", number, wide)
+            put("radius", number, high / 2)
+    if "angle" in light:
+        put("angle", number, light["angle"])
+    if "cone" in light:
+        shaping = UsdLux.ShapingAPI.Apply(prim)
+        # Without a rim it shines everywhere.
+        shaping.CreateShapingConeAngleAttr().Set(180.0 if light["cone"] is None else light["cone"] / 2)
+        shaping.CreateShapingConeSoftnessAttr().Set(float(light.get("edge", 0)))
+    if "color" in light:
+        api.CreateColorAttr().Set(Gf.Vec3f(*light["color"]))
+        if api.GetEnableColorTemperatureAttr().Get(time):
+            api.CreateEnableColorTemperatureAttr().Set(False)
+    if "strength" in light:
+        most = max(light["color"]) if "color" in light else _brightest(api, time)
+        whole = 2.0 ** float(api.GetExposureAttr().Get(time) or 0) if kind == "dome" else factor(prim, kind, scale, meters, time)
+        api.CreateIntensityAttr().Set(light["strength"] / (whole * (most if most > 0 else 1)))
+    for name in ("diffuse", "specular"):
+        if name in light:
+            put(name, number, light[name])
+    if "shadow" in light:
+        UsdLux.ShadowAPI.Apply(prim).CreateShadowEnableAttr().Set(bool(light["shadow"]))
+    if "image" in light:
+        put("texture:file", Sdf.ValueTypeNames.Asset, Sdf.AssetPath(f"./{writer.files}/{light['image']}" if light["image"] else ""))
+        if kind == "dome":
+            put("texture:format", Sdf.ValueTypeNames.Token, "latlong")
+    if "link" in light:
+        _write_link(api, light["link"], writer)
+
+
+def _brightest(api, time):
+    color = np.array(api.GetColorAttr().Get(time) or (1, 1, 1), dtype=np.float64)
+    if api.GetEnableColorTemperatureAttr().Get(time):
+        color *= np.array(UsdLux.BlackbodyTemperatureAsRgb(api.GetColorTemperatureAttr().Get(time)))
+    return float(color.max())
+
+
+def _write_link(api, link, writer):
+    """Which objects a light falls on: all, only some, or all but some."""
+    targets = writer.targets(link)
+    collections = [(api.GetLightLinkCollectionAPI(), link["mode"])]
+    collections.append((api.GetShadowLinkCollectionAPI(), "all" if link.get("shadowsOfAll") else link["mode"]))
+    for collection, mode in collections:
+        collection.CreateIncludeRootAttr().Set(mode != "only")
+        collection.CreateIncludesRel().SetTargets(targets if mode == "only" else [])
+        collection.CreateExcludesRel().SetTargets(targets if mode == "except" else [])

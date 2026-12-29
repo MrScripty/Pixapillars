@@ -10,8 +10,10 @@ namespace Pixapillars.App;
 public static class UsdSheet
 {
     public const float Width = 440;
+    private const float Height = 720;
     private const float ListHeight = 320;
     private const int MostPaths = 60;
+    private const int MostProblems = 5;
 
     /// <summary>In this order, with what they are called.</summary>
     private static readonly IReadOnlyList<(string Kind, string Title)> Kinds =
@@ -19,7 +21,8 @@ public static class UsdSheet
         ("gone", "Missing"), ("left out", "Not shown"), ("moving", "Moves in the file"), ("approximated", "Shown in another way"), ("choice", "Choices in the file"),
     ];
 
-    public static void Open(Studio studio, PopoverLayer popovers, Control anchor)
+    /// <param name="save">Writes the changes.</param>
+    public static void Open(Studio studio, PopoverLayer popovers, Control anchor, Action<Project, Scene, UsdOrigin> save)
     {
         var desk = studio.Desk;
         if (desk.Whole is not { } scene || desk.Project is not { } project)
@@ -48,6 +51,17 @@ public static class UsdSheet
             new HBoxContainer().Gap(8).With(name.Grow(), folder),
             Layouts.Paragraph(isThere ? $"The file is only read, never changed.{moment}" : "The file isn't there any more. The scene has its own copies of what it shows.", 13));
 
+        var edits = new UsdEdits(scene with { OpenShot = null }, origin, UsdDesk.Sizes, desk.TextOf);
+        var saved = studio.Usd.SavedOf(scene);
+        box.AddChild(Changes(edits, saved));
+        var keep = new UiButton("Save edits as a layer", "edit", ButtonKind.Primary) { Disabled = !isThere || studio.Usd.Step is not null || (edits.Summary.Count == 0 && saved is null) };
+        keep.TooltipText = "Writes a USD file beside this one that has only what you changed, and takes the rest from it";
+        keep.Pressed += () =>
+        {
+            popovers.Close();
+            save(project, scene, origin);
+        };
+        box.AddChild(keep);
         box.AddChild(Differences(origin, desk, popovers));
         var again = new UiButton("Open again with every part by itself", "cube") { Disabled = !isThere };
         again.TooltipText = "Makes another scene in which each mesh is an object, also in what the file calls one whole";
@@ -57,7 +71,44 @@ public static class UsdSheet
             _ = studio.Usd.OpenAsync(origin.File, project, byPart: true);
         };
         box.AddChild(again);
-        popovers.Open(anchor, Layouts.Pad(box, 8, 8, 8, 8), null, Width);
+        popovers.Open(anchor, Layouts.Pad(box, 8, 8, 8, 8), null, Width, Height);
+    }
+
+    /// <summary>What was changed, what of it can't be written, and what came of writing it before.</summary>
+    private static Control Changes(UsdEdits edits, UsdSaved? saved)
+    {
+        var box = new VBoxContainer().Gap(4).With(
+            Layouts.Text("Your changes", 14, font: Fonts.Medium),
+            Layouts.Paragraph(edits.Summary.Count == 0 ? "Nothing in it was changed yet." : $"{string.Join(", ", edits.Summary)}.", 13, Palette.Text));
+        if (edits.Unsaid.Count > 0)
+        {
+            box.AddChild(Layouts.Paragraph($"USD has no place for these, so they stay in this scene only: {string.Join(". ", edits.Unsaid)}.", 13));
+        }
+
+        if (saved is null)
+        {
+            return box;
+        }
+
+        var name = Layouts.Text($"Saved: {Path.GetFileName(saved.File)}", 13, font: Fonts.Medium);
+        name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        name.TooltipText = saved.File;
+        name.MouseFilter = Control.MouseFilterEnum.Pass;
+        var folder = UiButton.OfIcon("folder", "Show the layer");
+        folder.Pressed += () => OS.ShellShowInFileManager(saved.File);
+        box.AddChild(Layouts.Pad(new HBoxContainer().Gap(8).With(name.Grow(), folder), 0, 8, 0, 0));
+        var before = saved.Old > 0 ? $" The {Words.Count(saved.Old, "thing", "things")} they say about the file were there before." : string.Empty;
+        box.AddChild(Layouts.Paragraph(
+            saved.Problems.Count == 0 ? $"OpenUSD's {saved.Checks} checks find nothing wrong with the changes.{before}" : $"OpenUSD's checks find this in the changes: {string.Join(' ', saved.Problems.Take(MostProblems))}", 13));
+        foreach (var missed in saved.Missed.GroupBy(note => note.Words).Take(MostProblems))
+        {
+            var text = Layouts.Paragraph($"{missed.Key}: {string.Join(", ", missed.Select(note => note.Path[(note.Path.LastIndexOf('/') + 1)..]).Where(path => path.Length > 0).Take(MostProblems))}".TrimEnd(' ', ':') + ".", 13);
+            text.TooltipText = string.Join('\n', missed.Select(note => note.Path).Take(MostPaths));
+            text.MouseFilter = Control.MouseFilterEnum.Pass;
+            box.AddChild(text);
+        }
+
+        return box;
     }
 
     /// <summary>What isn't shown as it is in the file. What is said of several prims is said once.</summary>

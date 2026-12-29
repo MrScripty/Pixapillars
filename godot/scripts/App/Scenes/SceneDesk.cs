@@ -832,6 +832,9 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
         var copies = Selected.Select(piece => piece with
         {
             Id = NewId(),
+
+            // Only one of them is what the USD file has there.
+            Prim = null,
             Placement = inPlace ? piece.Placement : piece.Placement with { Position = piece.Placement.Position + new Triple(piece.Placement.Size * 0.6f, 0, piece.Placement.Size * 0.3f) },
         }).ToArray();
         if (copies.Length == 0 || Scene!.Pieces.Count + copies.Length > Pixapillars.Scenes.Scene.MostPieces)

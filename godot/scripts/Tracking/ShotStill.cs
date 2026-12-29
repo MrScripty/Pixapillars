@@ -114,7 +114,8 @@ public static class ShotStill
             CreatedAt = default,
             OpenShot = null,
             View = Viewpoint.Default,
-            Pieces = named.Pieces.Select(piece => piece with { Id = order[piece.Id], Name = alone.Rules.Count > 0 ? piece.Name : string.Empty })
+            Usd = null,
+            Pieces = named.Pieces.Select(piece => piece with { Id = order[piece.Id], Prim = null, Name = alone.Rules.Count > 0 ? piece.Name : string.Empty })
                 .OrderBy(piece => int.Parse(piece.Id, System.Globalization.CultureInfo.InvariantCulture)).ToArray(),
             GroupLooks = new SortedDictionary<string, Look>(named.GroupLooks.ToDictionary(look => look.Key, look => look.Value), StringComparer.Ordinal),
             Shots =
@@ -169,7 +170,7 @@ public static class ShotStill
             found[piece.Id] = same?.Id ?? newId();
             if (same is null)
             {
-                added.Add(piece with { Id = found[piece.Id], Hidden = true });
+                added.Add(piece with { Id = found[piece.Id], Hidden = true, Prim = null });
             }
         }
 

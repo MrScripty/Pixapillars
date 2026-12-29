@@ -33,7 +33,7 @@ public static class UsdArrival
     }
 
     /// <summary>Lamps shine down when they aren't turned, and lights in files along their own -Z.</summary>
-    private static readonly Matrix4x4 Downward = Matrix4x4.CreateRotationX(-MathF.PI / 2);
+    internal static readonly Matrix4x4 Downward = Matrix4x4.CreateRotationX(-MathF.PI / 2);
 
     /// <summary>Puts everything into an empty scene, and says what it came from.</summary>
     public static (Scene Scene, UsdOrigin Origin) Make(Scene empty, string path, UsdFile file, UsdAssets assets, Sizes sizes)
@@ -240,7 +240,7 @@ public static class UsdArrival
         return light;
     }
 
-    private static FrameShape Nearest(float aspect) => FrameShape.All.MinBy(shape => MathF.Abs(MathF.Log(shape.Aspect / Math.Clamp(aspect, 0.01f, 100))))!;
+    internal static FrameShape Nearest(float aspect) => FrameShape.All.MinBy(shape => MathF.Abs(MathF.Log(shape.Aspect / Math.Clamp(aspect, 0.01f, 100))))!;
 
     private static Viewpoint ViewOf(UsdView camera, Vector3 middle, List<UsdNote> notes)
     {

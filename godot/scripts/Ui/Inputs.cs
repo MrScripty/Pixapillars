@@ -403,6 +403,7 @@ public partial class PopoverLayer : Control
     private Control? _content;
     private float _width;
     private float _wanted;
+    private float _most;
     private float _shown;
     private bool _above;
 
@@ -421,8 +422,10 @@ public partial class PopoverLayer : Control
     public bool IsOpenFor(Control anchor) => _anchor == anchor;
 
     /// <summary>Shows content next to its anchor, as wide as that unless a width is given.</summary>
-    public void Open(Control anchor, Control content, Control? focus, float? width = null)
+    /// <param name="most">How high it can be before it scrolls.</param>
+    public void Open(Control anchor, Control content, Control? focus, float? width = null, float most = MaxListHeight)
     {
+        _most = most;
         foreach (var old in _scroll.GetChildren())
         {
             _scroll.RemoveChild(old);
@@ -449,7 +452,7 @@ public partial class PopoverLayer : Control
     /// </summary>
     private void Fit()
     {
-        var wanted = Math.Min(MaxListHeight, _content!.GetCombinedMinimumSize().Y);
+        var wanted = Math.Min(_most, _content!.GetCombinedMinimumSize().Y);
         if (wanted == _wanted)
         {
             return;

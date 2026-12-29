@@ -326,8 +326,20 @@ a wall of their own too. Your file is only read, never changed.
 
 What the file calls one whole is one object, however many parts it has. Up to 500 fit into a scene.
 
-**USD**, above the list, says what isn't shown as it is in the file, and where. It also opens the file again **with every part by itself**.
-These are its limits:
+**USD**, above the list, says what you changed, and what isn't shown as it is in the file, and where. It also opens the file again
+**with every part by itself**.
+
+**Save edits as a layer**, in there, writes a second file beside yours: `room.usdz` gets `room edits.usda`. It has only what you changed
+and takes the rest from your file, so whatever can't be shown here is still in it. Open the new file in Blender or another
+program to see both together, and keep the two in the same folder. It can say what was moved, turned, resized, hidden, renamed, painted or
+taken out, changed lights and cameras, and new objects, lamps and shots, whose files go into `room edits files`. Saving again replaces the
+edits of that scene, and nothing else. If the folder can't be written to, the layer goes to `gallery/exports/`. OpenUSD
+then checks the result, and **USD** shows what it found and what couldn't be written.
+
+What USD has no words for stays in the scene here: color corrections, falloff, half-transparent shadows, images that lamps other than panels
+shine with, what moves in shots, light and looks that a single shot has for itself, and the backdrop.
+
+These are the limits of what is shown:
 
 - What moves is shown in one pose, and of choices (variants) only the chosen one. Curves, points, volumes and NURBS aren't shown.
 - One far light and one light all around are shown. Glass doesn't bend light.

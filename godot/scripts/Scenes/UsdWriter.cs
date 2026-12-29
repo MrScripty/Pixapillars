@@ -11,9 +11,10 @@ namespace Pixapillars.Scenes;
 /// </summary>
 public static class UsdWriter
 {
-    /// <summary>The prim that a file of a 3D model consists of.</summary>
     /// <summary>Smaller differences only come from calculating.</summary>
     private const float Nothing = 1e-5f;
+
+    /// <summary>The prim that a file of a 3D model consists of.</summary>
     private const string Model = "Model";
     private const float FloorEdge = 40;
 
@@ -32,7 +33,8 @@ public static class UsdWriter
         to.Write("}\n");
     }
 
-    public static void WriteScene(TextWriter to, UsdStage stage)
+    /// <summary>Writes a scene, and returns where each of its objects is, by its identifier or its group's, seen from the prim that has everything.</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<string>> WriteScene(TextWriter to, UsdStage stage)
     {
         var names = new Names();
         var root = names.For(stage.Name);
@@ -126,6 +128,7 @@ public static class UsdWriter
         }
 
         to.Write("    }\n}\n");
+        return paths.ToDictionary(pair => pair.Key, IReadOnlyList<string> (pair) => pair.Value.Select(path => path[(root.Length + 2)..]).ToArray(), StringComparer.Ordinal);
 
         void Remember(string id, string path)
         {

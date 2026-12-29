@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Pixapillars.Library;
+using Pixapillars.Scenes;
 using Pixapillars.Usd;
 
 namespace Pixapillars.Tests;
@@ -22,6 +24,7 @@ public static class UsdHelperTests
     private static IEnumerable<(string, Func<Task>)> With(string python) =>
     [
         ("the real OpenUSD: reads a scene with its objects, surfaces, lights and cameras", () => ReadsScene(python)),
+        ("the real OpenUSD: writes edits that are there when the layer is read", () => WritesEdits(python)),
         ("the real OpenUSD: says why a file can't be read", () => InFolderAsync(async folder =>
         {
             var file = Path.Combine(folder, "not.usda");
@@ -225,5 +228,49 @@ public static class UsdHelperTests
         Check.True(MathF.Abs(scene.Lights.Single().Strength - 1) < 1e-4f, "a light");
         Check.Equal((48f, 2f), (scene.Cameras.Single().Lens, scene.Cameras[0].Aspect), "a camera");
         Check.Equal("/Room/Hair", scene.Missing.Single().Path, "what can't be shown");
+    });
+
+    /// <summary>The whole way: a file becomes a scene, that is changed, and the layer becomes the changed scene again.</summary>
+    private static Task WritesEdits(string python) => InFolderAsync(async folder =>
+    {
+        var file = Path.Combine(folder, "a room.usda");
+        await File.WriteAllTextAsync(file, Room);
+        var sizes = new UsdArrival.Sizes(0.16f, 0.05f, 14);
+        async Task<(Scene Scene, UsdOrigin Origin, UsdFile File)> OpenAsync(string path, string name)
+        {
+            var target = Directory.CreateDirectory(Path.Combine(folder, name)).FullName;
+            await Helper(python).RunAsync(["read", path, target], null, default);
+            var read = await UsdFile.ReadAsync(target, default);
+            var assets = new UsdAssets(read.Models.Select(model => (PictureName?)new PictureName("wall", model.Key)).ToArray(), new Dictionary<string, PictureName>(), "white.png");
+            var (scene, origin) = UsdArrival.Make(new Scene("s", "Room", default), path, read, assets, sizes);
+            return (scene, origin, read);
+        }
+
+        var (scene, origin, _) = await OpenAsync(file, "out");
+        var board = scene.Pieces.Single(piece => piece.Lamp is null);
+        var changed = scene with
+        {
+            Pieces = scene.Pieces.Select(piece => piece.Id == board.Id
+                ? piece with { Placement = new Placement(new Triple(1, 2, 3), new Triple(0, 30, 0), 4), Look = new Look { Paint = "ffffff", Cover = 1 } }
+                : piece with { Lamp = piece.Lamp! with { Strength = 5 } }).ToArray(),
+            Light = scene.Light with { Sun = scene.Light.Sun * 2, SunTurn = 40, SunHeight = 50 },
+            Shots = scene.Shots.Select(shot => shot with { View = new Viewpoint(new Triple(0, 1, 0), 30, 10, 5, 70) { Blur = 0.5f } }).ToArray(),
+        };
+        var edits = new UsdEdits(changed, origin, sizes);
+        var description = Path.Combine(folder, "edits.json");
+        await File.WriteAllTextAsync(description, edits.Write([folder], UsdFresh.None));
+        var saved = UsdSaved.Read(await Helper(python).RunAsync(["write", description], null, default));
+        Check.Equal(Path.Combine(folder, "a room edits.usda"), saved.File, "beside the file");
+        Check.Equal(0, saved.Problems.Count + saved.Missed.Count, string.Join(' ', saved.Problems.Concat(saved.Missed.Select(note => note.Words))));
+        Check.Equal(Room, await File.ReadAllTextAsync(file), "the file itself");
+
+        var (again, _, after) = await OpenAsync(saved.File, "again");
+        var there = again.Pieces.Single(piece => piece.Prim == board.Prim).Placement;
+        Check.True((Places.Vector(there.Position) - new Vector3(1, 2, 3)).Length() < 1e-3f && MathF.Abs(there.Turn.Y - 30) < 0.01f && MathF.Abs(there.Size - 4) < 1e-3f, $"where it is: {there}");
+        Check.Equal(1f, after.Materials[after.Models.Single().Materials.Single()].Color!.Color!.Value.X, "its color");
+        Check.Equal(string.Join(' ', changed.Pieces.Where(piece => piece.Lamp is not null).Select(piece => piece.Lamp!.Strength)), string.Join(' ', again.Pieces.Where(piece => piece.Lamp is not null).Select(piece => MathF.Round(piece.Lamp!.Strength, 3))), "its lamps");
+        Check.True(origin.Sun is null || (MathF.Abs(again.Light.Sun - changed.Light.Sun) < 1e-3f && MathF.Abs(again.Light.SunTurn - 40) < 0.01f && MathF.Abs(again.Light.SunHeight - 50) < 0.01f), "its main light");
+        var view = again.Shots[0].View;
+        Check.True(MathF.Abs(view.Lens - 70) < 1e-3f && MathF.Abs(view.Turn - 30) < 0.01f && MathF.Abs(view.Distance - 5) < 1e-3f && MathF.Abs(view.Blur - 0.5f) < 1e-3f, $"its camera: {view}");
     });
 }
