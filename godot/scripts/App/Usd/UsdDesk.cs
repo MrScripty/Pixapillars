@@ -33,6 +33,7 @@ public sealed class UsdDesk
     private readonly Dictionary<string, UsdOrigin?> _known = new(StringComparer.Ordinal);
     private readonly Dictionary<string, UsdSaved> _saved = new(StringComparer.Ordinal);
     private CancellationTokenSource? _stop;
+    private Func<Task>? _then;
 
     public UsdDesk(Studio studio, string folder)
     {
@@ -122,8 +123,7 @@ public sealed class UsdDesk
 
         if (FindPython() is not { } python)
         {
-            Waiting = path;
-            Changed?.Invoke();
+            WaitFor(path, () => OpenAsync(path, project, byPart));
             return;
         }
 
@@ -153,10 +153,17 @@ public sealed class UsdDesk
         }, name);
     }
 
+    /// <summary>Offers to install OpenUSD, and does something with a file once it is there.</summary>
+    internal void WaitFor(string path, Func<Task> then)
+    {
+        (Waiting, _then) = (path, then);
+        Changed?.Invoke();
+    }
+
     /// <summary>Installs OpenUSD as the launcher does, and then opens what waited for it.</summary>
     public async Task InstallAsync()
     {
-        if (Step is not null || Waiting is not { } path)
+        if (Step is not null || Waiting is null || _then is not { } then)
         {
             return;
         }
@@ -193,7 +200,7 @@ public sealed class UsdDesk
         }, "OpenUSD");
         if (isThere)
         {
-            await OpenAsync(path);
+            await then();
         }
     }
 

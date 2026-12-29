@@ -297,6 +297,19 @@ public sealed partial class SceneRoom : Control
             return;
         }
 
+        if (paths.FirstOrDefault(MaterialFiles.CanBe) is { } materials)
+        {
+            ShowBelow(MaterialPage);
+            _ = _material.OpenAsync(materials);
+            return;
+        }
+
+        if (_material.IsOver(GetGlobalMousePosition()) && paths.Where(Textures.CanBe).ToArray() is { Length: > 0 } images)
+        {
+            _ = _material.AddImagesAsync(images);
+            return;
+        }
+
         var models = paths.Where(ModelFile.CanBe).ToArray();
         var sounds = paths.Where(ShotFiles.IsSound).ToArray();
         if (IsOnBoard && paths.Any(path => ShotFiles.IsPicture(path) || ShotFiles.IsClip(path)))
@@ -318,7 +331,7 @@ public sealed partial class SceneRoom : Control
         }
         else
         {
-            _studio.Say("Drop 3D models as GLB, glTF or FBX files here, a USD file to open it as a scene, a panorama to light the scene with, or sounds for the timeline.");
+            _studio.Say("Drop 3D models as GLB, glTF or FBX files here, a USD file to open it as a scene, a MaterialX file, a panorama to light the scene with, or sounds for the timeline.");
         }
     }
 

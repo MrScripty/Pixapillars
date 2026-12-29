@@ -17,6 +17,8 @@ public sealed class Textures(string folder)
 
     public static IReadOnlyList<string> Extensions { get; } = [".png", ".jpg", ".jpeg", ".webp", ".exr", ".hdr"];
 
+    public static bool CanBe(string path) => Extensions.Contains(Path.GetExtension(path).ToLowerInvariant());
+
     public string PathOf(string file) => Path.Combine(folder, file);
 
     /// <summary>Keeps a copy of an image and returns its name there.</summary>

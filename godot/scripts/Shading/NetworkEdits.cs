@@ -55,6 +55,13 @@ public static class NetworkEdits
         return (network with { Nodes = [.. network.Nodes, node] }, id);
     }
 
+    /// <summary>Adds a node for each of some images, one below the other.</summary>
+    public static (ShaderNetwork Network, IReadOnlyList<string> Ids)? AddImages(ShaderNetwork network, IReadOnlyList<string> files, float x, float y)
+    {
+        const float Step = 230;
+        return Paste(network, [.. files.Select((file, index) => new ShaderNode($"image_{index + 1}", "image", x, y + (index * Step)) { Type = Wire.Color, Inputs = [new NodeInput("file") { Image = file }] })], 0, 0);
+    }
+
     /// <summary>Copies nodes beside themselves, with the wires between them and those that come from others.</summary>
     public static (ShaderNetwork Network, IReadOnlyList<string> Ids)? Duplicate(ShaderNetwork network, IReadOnlySet<string> ids, float by) =>
         Paste(network, network.Nodes.Where(node => ids.Contains(node.Id)).ToArray(), by, by);

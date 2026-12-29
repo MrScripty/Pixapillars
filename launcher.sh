@@ -97,7 +97,7 @@ get_godot() {
 
 has_usd() {
     [[ -x "${USD_FOLDER}/bin/python" ]] && cmp --silent "${USD_WANTED}" "${USD_FOLDER}/installed.txt" \
-        && "${USD_FOLDER}/bin/python" -I -c 'import numpy, pxr.Usd' 2>/dev/null
+        && "${USD_FOLDER}/bin/python" -I -c 'import MaterialX, numpy, pxr.Usd' 2>/dev/null
 }
 
 get_usd() {

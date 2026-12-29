@@ -2,6 +2,7 @@
 
     python -I pixusd read FILE FOLDER [--parts] [--most NUMBER]
     python -I pixusd write EDITS
+    python -I pixusd material FILE FOLDER KINDS
 """
 
 import _thread
@@ -30,11 +31,15 @@ def main():
     read.add_argument("--most", type=int, default=480)
     write = commands.add_parser("write")
     write.add_argument("edits")
+    material = commands.add_parser("material")
+    material.add_argument("file")
+    material.add_argument("folder")
+    material.add_argument("kinds")
     chosen = parser.parse_args()
 
     from pxr import Tf, Usd
 
-    from pixusd import ENDING, VERSION, reader, writer
+    from pixusd import ENDING, VERSION, networks, reader, writer
 
     def wait_for_the_end():
         # The app holds this open. When it closes it or is gone itself, the work ends as if someone had pressed Ctrl+C, and cleans up.
@@ -53,7 +58,9 @@ def main():
             say(result=reader.read(chosen.file, chosen.folder, chosen.parts, max(1, chosen.most), progress))
         elif chosen.command == "write":
             say(result=writer.write(chosen.edits, progress))
-    except reader.Unreadable as error:
+        elif chosen.command == "material":
+            say(result=networks.read(chosen.file, chosen.folder, chosen.kinds))
+    except (reader.Unreadable, networks.Unknown) as error:
         say(error=str(error))
         return 2
     except RecursionError:
