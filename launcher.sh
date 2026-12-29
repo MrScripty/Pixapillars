@@ -137,6 +137,8 @@ run_tests() {
     require_dotnet
     use_crispen
     use_usd
+    PIXAPILLARS_GODOT="$(find_godot 2>/dev/null)" || printf 'Without Godot, the test of shaders is left out. ./launcher.sh --get-godot gets it.\n'
+    export PIXAPILLARS_GODOT
     dotnet run --project "${TEST_PROJ}"
     if [[ -n "${PIXAPILLARS_USD:-}" ]]; then
         "${PIXAPILLARS_USD}" -I -B -W error::ResourceWarning -m unittest discover --start-directory "${GODOT_PROJECT_DIR}/usd/tests" --buffer

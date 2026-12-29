@@ -149,7 +149,7 @@ public sealed record PictureAsset(Texture2D Texture, Vector2 Size, Mask? Opaque,
 /// Loads what a scene shows and shares it between the objects that show the
 /// same. Files are read off the main thread, a few at a time.
 /// </summary>
-public sealed class SceneAssets(GalleryStore store, Surrounds surrounds)
+public sealed class SceneAssets(GalleryStore store, Surrounds surrounds, Textures textures)
 {
     /// <summary>Small enough that the grain of a background doesn't stop the search for its edge.</summary>
     private const int SmallEdge = 320;
@@ -204,6 +204,9 @@ public sealed class SceneAssets(GalleryStore store, Surrounds surrounds)
     }
 
     public SurroundAsset? Surround(string file) => Get($"surround {file}", async () => await surrounds.ReadAsync(file)) as SurroundAsset;
+
+    /// <summary>An image that a material uses.</summary>
+    public Texture2D? Texture(string file) => Get($"texture {file}", async () => await textures.ReadAsync(file)) as Texture2D;
 
     /// <summary>Lets go of everything, also of what is still loading.</summary>
     public void Clear()

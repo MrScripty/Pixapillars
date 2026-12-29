@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Pixapillars.Agents;
 using Pixapillars.Scenes;
+using Pixapillars.Shading;
 using Pixapillars.Tracking;
 
 namespace Pixapillars.Tests;
@@ -378,6 +379,10 @@ public static class AgentTests
         scene = Apply(scene, "1", 0, """[{"look": {"object": "a", "clear": true, "gloss": 0.1}}, {"remove": {"object": "b"}}]""");
         Check.Equal(Look.Unset with { Gloss = 0.1f }, scene.Find("a")!.Look, "a look that starts again");
         Check.True(scene.Find("b") is null, "what was removed");
+        scene = Apply(scene, "1", 0, """[{"look": {"object": "a", "material": "marble"}}, {"look": {"material": "Wood"}}, {"look": {"group": "g", "material": "own"}}]""");
+        Check.Equal(("Marble", "Wood", ReadyMade.AsInFile), (scene.Find("a")!.Look.Material!.Name, scene.Look.Material!.Name, scene.GroupLooks["g"].Material), "materials by their names");
+        Check.True(Apply(scene, "1", 0, """[{"look": {"object": "a", "material": "none"}}]""").Find("a")!.Look.Material is null, "back to the wider one");
+        Refused(() => Apply(scene, "1", 0, """[{"look": {"material": "Cheese"}}]"""));
         return Task.CompletedTask;
     }
 

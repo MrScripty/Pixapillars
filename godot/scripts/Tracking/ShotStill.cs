@@ -92,6 +92,8 @@ public static class ShotStill
     /// <summary>The fingerprint of a shot that was taken out before.</summary>
     public static string Print(Scene alone)
     {
+        // Of a material only what can be seen counts, not what it is called or where its nodes are drawn.
+        alone = alone.WithLooks(look => look.Material is { } material ? look with { Material = material.Essence() } : look);
         var shot = alone.Shots[0];
 
         // Two objects can be the same in all but the lights that fall on them.

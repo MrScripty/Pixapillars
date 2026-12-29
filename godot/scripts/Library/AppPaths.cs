@@ -20,6 +20,12 @@ public sealed record AppPaths(string Root)
     /// <summary>Panoramas that light scenes.</summary>
     public string Surrounds => Path.Combine(Gallery, "surrounds");
 
+    /// <summary>Images that materials made of nodes use.</summary>
+    public string Textures => Path.Combine(Gallery, "textures");
+
+    /// <summary>Materials made of nodes that were kept to use again, in any project.</summary>
+    public string Materials => Path.Combine(Gallery, "materials");
+
     /// <summary>Still pictures of shots.</summary>
     public string Boards => Path.Combine(Gallery, "boards");
 
