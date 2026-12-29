@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from pxr import Gf, Sdf, UsdGeom, UsdShade  # noqa: E402
 
-from test_networks import KINDS  # noqa: E402
+from test_networks import KINDS, material  # noqa: E402
 from test_reader import PIXEL, Case  # noqa: E402
 
 TYPES = Sdf.ValueTypeNames
@@ -128,6 +128,33 @@ class StageNetworks(Case):
         self.assertEqual(first, self.read_nodes(stage).scene["materials"][0]["id"])
         UsdShade.Shader.Get(stage, "/World/Looks/Made/spots").CreateInput("pivot", TYPES.Float).Set(0.5)
         self.assertNotEqual(first, self.read_nodes(stage).scene["materials"][0]["id"])
+
+    def test_a_materialx_file(self):
+        os.mkdir(self.path("maps"))
+        for name, content in (("maps/wood.png", PIXEL), ("look.mtlx", material("""<image name="i" type="color3"><input name="file" type="filename" value="maps/wood.png" colorspace="srgb_texture"/></image>
+                <noise3d name="n" type="float"/><standard_surface name="s" type="surfaceshader"><input name="base_color" type="color3" nodename="i"/><input name="metalness" type="float" value="1"/>
+                <input name="specular_roughness" type="float" nodename="n"/></standard_surface>""").encode())):
+            with open(self.path(name), "wb") as file:
+                file.write(content)
+        for target, bound in (("/MaterialX", "/World/Looks/Materials/M"), ("/MaterialX/Materials", "/World/Looks/M"), (None, "/World/Looks/Materials/M")):
+            with self.subTest(target=target):
+                stage = self.stage(f"scene{bound.count('/')}{target is None}.usda")
+                references = stage.DefinePrim("/World/Looks").GetReferences()
+                references.AddReference("./look.mtlx", target) if target else references.AddReference("./look.mtlx")
+                cube = UsdGeom.Cube.Define(stage, "/World/Cube")
+                UsdShade.MaterialBindingAPI.Apply(cube.GetPrim()).GetPrim().CreateRelationship("material:binding").SetTargets([bound])
+                stage.Save()
+                with open(stage.GetRootLayer().realPath, "rb") as file:
+                    before = file.read()
+                read = self.read_nodes(stage)
+                found = read.scene["materials"][0]
+                self.assertEqual([], read.scene["missing"])
+                self.assertEqual({"surfacematerial", "standard_surface", "image", "noise3d"}, {node["kind"] for node in found["network"]["nodes"]})
+                self.assertEqual({"value": 1.0}, found["metal"])
+                self.assertIn("home", read.scene["models"][0]["surfaces"][0])
+                self.assertIn("image-1.png", os.listdir(read.folder))
+                with open(stage.GetRootLayer().realPath, "rb") as file:
+                    self.assertEqual(before, file.read())
 
 
 del Case

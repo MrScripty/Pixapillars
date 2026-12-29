@@ -717,6 +717,15 @@ FORMER = re.compile(r"ND_(swizzle|normalmap)(?:_(float|color3|color4|vector2|vec
 PLAIN_INPUTS = {"base", "base_color", "metalness", "specular_roughness", "normal", "emission", "emission_color"}
 
 
+def of_file(document, name, find, kinds, take, missing, where, change):
+    """The same as below, for a material that is in a MaterialX file which the stage refers to."""
+    node = document.getNode(name)
+    if node is None:
+        raise Unknown("It isn't in its file any more")
+    network = Network(kinds, lambda path, entry, _: take(find(path, entry), where), missing, where)
+    return _whole(network, network.of(node, name), kinds, change)
+
+
 def of_material(material, time, kinds, take, missing, where, change):
     """The network of a material of USD that is made of MaterialX's nodes, or None when it has none.
 
@@ -826,7 +835,10 @@ def of_material(material, time, kinds, take, missing, where, change):
         raise Unknown("Its surface isn't one of MaterialX")
     end = document.addMaterialNode("material_of_all", surface)
     network = Network(kinds, lambda path, entry, _: take(assets.get(entry.getNamePath()) or File(path, ""), where), missing, where, is_usd=True)
-    made = network.of(end, material.GetPrim().GetName())
+    return _whole(network, network.of(end, material.GetPrim().GetName()), kinds, change)
+
+
+def _whole(network, made, kinds, change):
     if network.needs_alpha:
         raise Unknown("Its holes come from an image")
     _place(made["nodes"], change)

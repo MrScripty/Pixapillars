@@ -8,7 +8,7 @@ import os
 import numpy as np
 from pxr import Ar, Sdf, Usd, UsdShade
 
-from . import networks
+from . import mtlx_files, networks
 from .missing import Missing
 
 LARGEST_TEXTURE = 400_000_000
@@ -81,6 +81,11 @@ class Textures:
         return None
 
 
+def _uses(found):
+    """What a material needs of the surfaces that have it."""
+    return {"measured": found["needs_points"], **({"places": found["places"]} if found["places"] else {})}
+
+
 def _whole(value):
     """A value, or None when it has something in it that isn't a number."""
     parts = value if hasattr(value, "__len__") and not isinstance(value, str) else [value]
@@ -91,6 +96,7 @@ class Materials:
     def __init__(self, textures, missing, time, kinds=None, change=None):
         """kinds are the nodes of the app. Without them, materials that are made of nodes are read as plain surfaces."""
         self.kinds = kinds
+        self.files = {}
         self.change = np.eye(4) if change is None else change
         self.textures = textures
         self.missing = missing
@@ -122,7 +128,13 @@ class Materials:
         if self.kinds:
             notes = Missing()
             try:
-                found = networks.of_material(material, self.time, self.kinds, self.textures.take, notes, path, self.change)
+                file = mtlx_files.source_of(material)
+                if file:
+                    if file[0] not in self.files:
+                        self.files[file[0]] = mtlx_files.open_asset(file[0])
+                    found = networks.of_file(self.files[file[0]], file[1], mtlx_files.finder(file[0]), self.kinds, self.textures.take, notes, path, self.change)
+                else:
+                    found = networks.of_material(material, self.time, self.kinds, self.textures.take, notes, path, self.change)
             except networks.Unknown as error:
                 self.missing.add(path, f"{error}, so it is shown with its plain values", "approximated")
             if found and not found["is_plain"]:
@@ -130,8 +142,10 @@ class Materials:
                     self.missing.add(note["path"], note["words"], note["kind"])
         if not found:
             return self._plainly(material)
-        if found["is_plain"]:
+        if found["is_plain"] and not file:
             return self._plainly(material, is_whole=True)
+        if file:
+            return {**self._of_surface(found["network"]), "path": path, "network": found["network"], "uses": _uses(found)}
         # What is missing of the plain surface isn't missing.
         told, self.missing = self.missing, Missing()
         try:
@@ -142,8 +156,17 @@ class Materials:
             if note["kind"] == "moving":
                 self.missing.add(note["path"], note["words"], note["kind"])
         result["network"] = found["network"]
-        result["uses"] = {"measured": found["needs_points"], **({"places": found["places"]} if found["places"] else {})}
+        result["uses"] = _uses(found)
         return result
+
+    @staticmethod
+    def _of_surface(network):
+        """The plain values of a surface, for where nodes can't be shown."""
+        surface = next((node for node in network["nodes"] if node["kind"] == "standard_surface"), {"inputs": []})
+        values = {entry["name"]: entry["value"] for entry in surface["inputs"] if entry.get("value")}
+        color = values.get("base_color", [0.8])
+        return {"name": network["name"], "color": {"value": color if len(color) == 3 else color[:1] * 3}, "roughness": {"value": values.get("specular_roughness", [0.2])[0]},
+                "metal": {"value": values.get("metalness", [0.0])[0]}}
 
     def _plainly(self, material, is_whole=False):
         path = str(material.GetPath())

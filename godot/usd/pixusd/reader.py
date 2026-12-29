@@ -9,7 +9,7 @@ import re
 import numpy as np
 from pxr import Kind, Sdf, Usd, UsdGeom, UsdLux, UsdShade, UsdUtils
 
-from . import VERSION, cameras, glb, lights, networks, places
+from . import VERSION, cameras, glb, lights, mtlx_files, networks, places
 from .geometry import Geometry, bound_box, is_solid, pose
 from .materials import Materials, Textures
 from .missing import Missing
@@ -115,6 +115,8 @@ def read(path, folder, by_part=False, most=480, say=lambda done, total, words: N
     change = places.to_app(UsdGeom.GetStageUpAxis(stage), meters)
     # What follows is only for looking and is never saved.
     stage.SetEditTarget(stage.GetSessionLayer())
+    if kinds:
+        mtlx_files.bring_in(stage, folder)
     for bones in pose(stage, time):
         missing.add(bones, "What bones move is shown in one pose", "moving")
 
