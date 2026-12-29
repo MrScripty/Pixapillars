@@ -34,6 +34,12 @@ def write(path, name, surfaces, materials):
             attributes["TEXCOORD_0"] = add(lists["places"], "VEC2", POINTS, FLOAT)
         if "colors" in lists:
             attributes["COLOR_0"] = add(lists["colors"], "VEC3", POINTS, FLOAT)
+        if "home" in lists:
+            # The app gets these as four numbers and four more.
+            for number, name in ((2, "home"), (4, "home_normals")):
+                values = np.concatenate([lists[name], np.zeros((len(lists[name]), 1), "<f4")], axis=1).astype("<f4")
+                attributes[f"TEXCOORD_{number}"] = add(values[:, :2], "VEC2", POINTS, FLOAT)
+                attributes[f"TEXCOORD_{number + 1}"] = add(values[:, 2:], "VEC2", POINTS, FLOAT)
         primitives.append({"attributes": attributes, "indices": add(lists["corners"], "SCALAR", CORNERS, WHOLE), "material": used.index(material)})
 
     document = {

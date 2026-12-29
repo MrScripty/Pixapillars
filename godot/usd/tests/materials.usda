@@ -1,0 +1,404 @@
+#usda 1.0
+(
+    defaultPrim = "Pixapillars"
+    doc = "Written by Pixapillars"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Scope "Pixapillars"
+{
+    def Scope "Materials"
+    {
+        def Material "Marble" (
+            prepend apiSchemas = ["MaterialXConfigAPI"]
+        )
+        {
+            token outputs:surface.connect = </Pixapillars/Materials/Marble/Surface.outputs:surface>
+            uniform string config:mtlx:version = "1.39"
+            token outputs:mtlx:surface.connect = </Pixapillars/Materials/Marble/MaterialX.outputs:surface>
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                token outputs:surface
+                color3f inputs:diffuseColor = (0.8, 0.75, 0.7)
+                float inputs:roughness = 0.25
+                float inputs:metallic = 0
+            }
+            def NodeGraph "MaterialX"
+            {
+                float3 inputs:object_shift = (0, 0, 0)
+                float3 inputs:object_x = (1, 0, 0)
+                float3 inputs:object_y = (0, 1, 0)
+                float3 inputs:object_z = (0, 0, 1)
+                token outputs:surface.connect = </Pixapillars/Materials/Marble/MaterialX/surface.outputs:out>
+                def Shader "position"
+                {
+                    uniform token info:id = "ND_position_vector3"
+                    string inputs:space = "object"
+                    float3 outputs:out
+                }
+                def Shader "dotproduct"
+                {
+                    uniform token info:id = "ND_dotproduct_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Marble/MaterialX/position.outputs:out>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Marble/MaterialX.inputs:object_x>
+                    float outputs:out
+                }
+                def Shader "dotproduct_2"
+                {
+                    uniform token info:id = "ND_dotproduct_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Marble/MaterialX/position.outputs:out>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Marble/MaterialX.inputs:object_y>
+                    float outputs:out
+                }
+                def Shader "dotproduct_3"
+                {
+                    uniform token info:id = "ND_dotproduct_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Marble/MaterialX/position.outputs:out>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Marble/MaterialX.inputs:object_z>
+                    float outputs:out
+                }
+                def Shader "combine3"
+                {
+                    uniform token info:id = "ND_combine3_vector3"
+                    float inputs:in1.connect = </Pixapillars/Materials/Marble/MaterialX/dotproduct.outputs:out>
+                    float inputs:in2.connect = </Pixapillars/Materials/Marble/MaterialX/dotproduct_2.outputs:out>
+                    float inputs:in3.connect = </Pixapillars/Materials/Marble/MaterialX/dotproduct_3.outputs:out>
+                    float3 outputs:out
+                }
+                def Shader "add"
+                {
+                    uniform token info:id = "ND_add_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Marble/MaterialX/combine3.outputs:out>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Marble/MaterialX.inputs:object_shift>
+                    float3 outputs:out
+                }
+                def Shader "scaled"
+                {
+                    uniform token info:id = "ND_multiply_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Marble/MaterialX/add.outputs:out>
+                    float3 inputs:in2 = (3, 3, 3)
+                    float3 outputs:out
+                }
+                def Shader "warp"
+                {
+                    uniform token info:id = "ND_fractal3d_vector3"
+                    float3 inputs:position.connect = </Pixapillars/Materials/Marble/MaterialX/scaled.outputs:out>
+                    float3 inputs:amplitude = (0.600000024, 0.600000024, 0.600000024)
+                    float3 outputs:out
+                }
+                def Shader "bent"
+                {
+                    uniform token info:id = "ND_add_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Marble/MaterialX/scaled.outputs:out>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Marble/MaterialX/warp.outputs:out>
+                    float3 outputs:out
+                }
+                def Shader "clouds"
+                {
+                    uniform token info:id = "ND_fractal3d_float"
+                    float3 inputs:position.connect = </Pixapillars/Materials/Marble/MaterialX/bent.outputs:out>
+                    float inputs:amplitude = 1.60000002
+                    int inputs:octaves = 6
+                    float outputs:out
+                }
+                def Shader "ridge"
+                {
+                    uniform token info:id = "ND_absval_float"
+                    float inputs:in.connect = </Pixapillars/Materials/Marble/MaterialX/clouds.outputs:out>
+                    float outputs:out
+                }
+                def Shader "sharp"
+                {
+                    uniform token info:id = "ND_subtract_float"
+                    float inputs:in1 = 1
+                    float inputs:in2.connect = </Pixapillars/Materials/Marble/MaterialX/ridge.outputs:out>
+                    float outputs:out
+                }
+                def Shader "veins"
+                {
+                    uniform token info:id = "ND_smoothstep_float"
+                    float inputs:in.connect = </Pixapillars/Materials/Marble/MaterialX/sharp.outputs:out>
+                    float inputs:low = 0.75
+                    float inputs:high = 1.01999998
+                    float outputs:out
+                }
+                def Shader "mix"
+                {
+                    uniform token info:id = "ND_mix_color3"
+                    color3f inputs:fg = (0.0900000036, 0.100000001, 0.129999995)
+                    color3f inputs:bg = (0.860000014, 0.850000024, 0.819999993)
+                    float inputs:mix.connect = </Pixapillars/Materials/Marble/MaterialX/veins.outputs:out>
+                    color3f outputs:out
+                }
+                def Shader "surface"
+                {
+                    uniform token info:id = "ND_standard_surface_surfaceshader"
+                    color3f inputs:base_color.connect = </Pixapillars/Materials/Marble/MaterialX/mix.outputs:out>
+                    float inputs:specular_roughness = 0.180000007
+                    float inputs:coat = 0.400000006
+                    token outputs:out
+                }
+            }
+        }
+        def Material "Snow_on_top" (
+            prepend apiSchemas = ["MaterialXConfigAPI"]
+        )
+        {
+            token outputs:surface.connect = </Pixapillars/Materials/Snow_on_top/Surface.outputs:surface>
+            uniform string config:mtlx:version = "1.39"
+            token outputs:mtlx:surface.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.outputs:surface>
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                token outputs:surface
+                color3f inputs:diffuseColor = (1, 1, 1)
+                color3f inputs:emissiveColor = (0.5, 0.5, 0.5)
+                float inputs:roughness = 0.5
+                float inputs:metallic = 0
+            }
+            def NodeGraph "MaterialX"
+            {
+                float3 inputs:object_shift = (0, 0, 0)
+                float3 inputs:object_x = (1, 0, 0)
+                float3 inputs:object_y = (0, 1, 0)
+                float3 inputs:object_z = (0, 0, 1)
+                float3 inputs:scene_x = (1, 0, 0)
+                float3 inputs:scene_y = (0, 1, 0)
+                float3 inputs:scene_z = (0, 0, 1)
+                token outputs:surface.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/surface.outputs:out>
+                def Shader "snow"
+                {
+                    uniform token info:id = "ND_standard_surface_surfaceshader"
+                    color3f inputs:base_color = (0.860000014, 0.889999986, 0.939999998)
+                    float inputs:specular_roughness = 0.699999988
+                    float inputs:subsurface = 0.300000012
+                    color3f inputs:emission_color = (0.430000007, 0.444999993, 0.469999999)
+                    float inputs:emission = 1
+                    token outputs:out
+                }
+                def Shader "Own_color" (
+                    customData = {
+                        string pixapillars_own = "color"
+                    }
+                )
+                {
+                    uniform token info:id = "ND_constant_color3"
+                    color3f inputs:value = (0.800000012, 0.800000012, 0.800000012)
+                    color3f outputs:out
+                }
+                def Shader "Own_roughness" (
+                    customData = {
+                        string pixapillars_own = "roughness"
+                    }
+                )
+                {
+                    uniform token info:id = "ND_constant_float"
+                    float inputs:value = 0.5
+                    float outputs:out
+                }
+                def Shader "Own_metalness" (
+                    customData = {
+                        string pixapillars_own = "metalness"
+                    }
+                )
+                {
+                    uniform token info:id = "ND_constant_float"
+                    float inputs:value = 0
+                    float outputs:out
+                }
+                def Shader "Own_normal" (
+                    customData = {
+                        string pixapillars_own = "normal"
+                    }
+                )
+                {
+                    uniform token info:id = "ND_normal_vector3"
+                    string inputs:space = "world"
+                    float3 outputs:out
+                }
+                def Shader "Own_glow" (
+                    customData = {
+                        string pixapillars_own = "glow"
+                    }
+                )
+                {
+                    uniform token info:id = "ND_constant_color3"
+                    color3f inputs:value = (0, 0, 0)
+                    color3f outputs:out
+                }
+                def Shader "Own_opacity" (
+                    customData = {
+                        string pixapillars_own = "opacity"
+                    }
+                )
+                {
+                    uniform token info:id = "ND_constant_color3"
+                    color3f inputs:value = (1, 1, 1)
+                    color3f outputs:out
+                }
+                def Shader "multiply"
+                {
+                    uniform token info:id = "ND_multiply_color3"
+                    color3f inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/Own_color.outputs:out>
+                    color3f inputs:in2 = (0.5, 0.5, 0.5)
+                    color3f outputs:out
+                }
+                def Shader "add"
+                {
+                    uniform token info:id = "ND_add_color3"
+                    color3f inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/Own_glow.outputs:out>
+                    color3f inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/multiply.outputs:out>
+                    color3f outputs:out
+                }
+                def Shader "Surface"
+                {
+                    uniform token info:id = "ND_standard_surface_surfaceshader"
+                    color3f inputs:base_color.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/Own_color.outputs:out>
+                    float inputs:specular_roughness.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/Own_roughness.outputs:out>
+                    float inputs:metalness.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/Own_metalness.outputs:out>
+                    float3 inputs:normal.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/Own_normal.outputs:out>
+                    color3f inputs:opacity.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/Own_opacity.outputs:out>
+                    color3f inputs:emission_color.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/add.outputs:out>
+                    float inputs:emission = 1
+                    token outputs:out
+                }
+                def Shader "normal"
+                {
+                    uniform token info:id = "ND_normal_vector3"
+                    string inputs:space = "world"
+                    float3 outputs:out
+                }
+                def Shader "dotproduct"
+                {
+                    uniform token info:id = "ND_dotproduct_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/normal.outputs:out>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.inputs:scene_x>
+                    float outputs:out
+                }
+                def Shader "dotproduct_2"
+                {
+                    uniform token info:id = "ND_dotproduct_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/normal.outputs:out>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.inputs:scene_y>
+                    float outputs:out
+                }
+                def Shader "dotproduct_3"
+                {
+                    uniform token info:id = "ND_dotproduct_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/normal.outputs:out>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.inputs:scene_z>
+                    float outputs:out
+                }
+                def Shader "combine3"
+                {
+                    uniform token info:id = "ND_combine3_vector3"
+                    float inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/dotproduct.outputs:out>
+                    float inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/dotproduct_2.outputs:out>
+                    float inputs:in3.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/dotproduct_3.outputs:out>
+                    float3 outputs:out
+                }
+                def Shader "normalize"
+                {
+                    uniform token info:id = "ND_normalize_vector3"
+                    float3 inputs:in.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/combine3.outputs:out>
+                    float3 outputs:out
+                }
+                def Shader "convert"
+                {
+                    uniform token info:id = "ND_convert_vector3_color3"
+                    float3 inputs:in.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/normalize.outputs:out>
+                    color3f outputs:out
+                }
+                def Shader "up"
+                {
+                    uniform token info:id = "ND_separate3_color3"
+                    color3f inputs:in.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/convert.outputs:out>
+                    float outputs:outr
+                    float outputs:outg
+                    float outputs:outb
+                }
+                def Shader "position"
+                {
+                    uniform token info:id = "ND_position_vector3"
+                    string inputs:space = "object"
+                    float3 outputs:out
+                }
+                def Shader "dotproduct_4"
+                {
+                    uniform token info:id = "ND_dotproduct_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/position.outputs:out>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.inputs:object_x>
+                    float outputs:out
+                }
+                def Shader "dotproduct_5"
+                {
+                    uniform token info:id = "ND_dotproduct_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/position.outputs:out>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.inputs:object_y>
+                    float outputs:out
+                }
+                def Shader "dotproduct_6"
+                {
+                    uniform token info:id = "ND_dotproduct_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/position.outputs:out>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.inputs:object_z>
+                    float outputs:out
+                }
+                def Shader "combine3_2"
+                {
+                    uniform token info:id = "ND_combine3_vector3"
+                    float inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/dotproduct_4.outputs:out>
+                    float inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/dotproduct_5.outputs:out>
+                    float inputs:in3.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/dotproduct_6.outputs:out>
+                    float3 outputs:out
+                }
+                def Shader "add_2"
+                {
+                    uniform token info:id = "ND_add_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/combine3_2.outputs:out>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.inputs:object_shift>
+                    float3 outputs:out
+                }
+                def Shader "scaled"
+                {
+                    uniform token info:id = "ND_multiply_vector3"
+                    float3 inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/add_2.outputs:out>
+                    float3 inputs:in2 = (8, 8, 8)
+                    float3 outputs:out
+                }
+                def Shader "edge"
+                {
+                    uniform token info:id = "ND_fractal3d_float"
+                    float3 inputs:position.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/scaled.outputs:out>
+                    float inputs:amplitude = 0.349999994
+                    float outputs:out
+                }
+                def Shader "rough"
+                {
+                    uniform token info:id = "ND_add_float"
+                    float inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/up.outputs:outg>
+                    float inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/edge.outputs:out>
+                    float outputs:out
+                }
+                def Shader "where"
+                {
+                    uniform token info:id = "ND_smoothstep_float"
+                    float inputs:in.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/rough.outputs:out>
+                    float inputs:low = 0.349999994
+                    float inputs:high = 0.600000024
+                    float outputs:out
+                }
+                def Shader "surface"
+                {
+                    uniform token info:id = "ND_mix_surfaceshader"
+                    token inputs:fg.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/snow.outputs:out>
+                    token inputs:bg.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/Surface.outputs:out>
+                    float inputs:mix.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/where.outputs:out>
+                    token outputs:out
+                }
+            }
+        }
+    }
+}

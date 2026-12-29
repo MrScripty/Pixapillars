@@ -6,6 +6,7 @@ using Godot;
 using Pixapillars.Generation;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
+using Pixapillars.Shading;
 using Pixapillars.Ui;
 using Pixapillars.Usd;
 
@@ -33,12 +34,13 @@ public sealed class UsdDesk
     private readonly Dictionary<string, UsdOrigin?> _known = new(StringComparer.Ordinal);
     private readonly Dictionary<string, UsdSaved> _saved = new(StringComparer.Ordinal);
     private CancellationTokenSource? _stop;
+    private Func<Task>? _then;
 
     public UsdDesk(Studio studio, string folder)
     {
         _studio = studio;
         _origins = Path.Combine(folder, "scenes");
-        _shelf = SurfaceShelf.Shared = new SurfaceShelf(folder);
+        _shelf = SurfaceShelf.Shared = new SurfaceShelf(folder, studio.Textures);
     }
 
     /// <summary>What it is at changed.</summary>
@@ -122,8 +124,7 @@ public sealed class UsdDesk
 
         if (FindPython() is not { } python)
         {
-            Waiting = path;
-            Changed?.Invoke();
+            WaitFor(path, () => OpenAsync(path, project, byPart));
             return;
         }
 
@@ -133,7 +134,9 @@ public sealed class UsdDesk
             var folder = Directory.CreateTempSubdirectory("pixapillars-usd-").FullName;
             try
             {
-                string[] arguments = ["read", path, folder, "--most", $"{Scene.MostPieces - 20}", .. byPart ? new[] { "--parts" } : []];
+                var kinds = Path.Combine(folder, "kinds.json");
+                await File.WriteAllTextAsync(kinds, NodeKinds.Describe(), cancellationToken);
+                string[] arguments = ["read", path, folder, "--kinds", kinds, "--most", $"{Scene.MostPieces - 20}", .. byPart ? new[] { "--parts" } : []];
                 await Helper(python).RunAsync(arguments, new Progress<UsdProgress>(step => Report($"Opening {name}", step.Words, step.Total > 1 ? (float)step.Done / step.Total / 2 : null)), cancellationToken);
                 var file = await UsdFile.ReadAsync(folder, cancellationToken);
                 if (file.Objects.Count == 0 && file.Lights.Count == 0 && file.Cameras.Count == 0)
@@ -153,10 +156,17 @@ public sealed class UsdDesk
         }, name);
     }
 
+    /// <summary>Offers to install OpenUSD, and does something with a file once it is there.</summary>
+    internal void WaitFor(string path, Func<Task> then)
+    {
+        (Waiting, _then) = (path, then);
+        Changed?.Invoke();
+    }
+
     /// <summary>Installs OpenUSD as the launcher does, and then opens what waited for it.</summary>
     public async Task InstallAsync()
     {
-        if (Step is not null || Waiting is not { } path)
+        if (Step is not null || Waiting is null || _then is not { } then)
         {
             return;
         }
@@ -193,7 +203,7 @@ public sealed class UsdDesk
         }, "OpenUSD");
         if (isThere)
         {
-            await OpenAsync(path);
+            await then();
         }
     }
 

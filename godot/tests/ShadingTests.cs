@@ -23,6 +23,8 @@ public static partial class ShadingTests
         ("what can't be done in a material is said", Says),
         ("one step of a material can be shown by itself", Steps),
         ("materials that follow each other build on each other", Stages),
+        ("a material from a file goes by where things are there", FromFile),
+        ("images of a material can be called anew", ImageNames),
         ("ready-made materials have only nodes and inputs that are known", ReadyOnes),
         ("nodes that are arranged don't cover each other", Arranges),
         ("a changed material changes wherever it is used", Everywhere),
@@ -345,6 +347,24 @@ public static partial class ShadingTests
         return Task.CompletedTask;
     }
 
+    private static Task FromFile()
+    {
+        var home = ShaderWriter.Write([Marble, Red], fromFile: true, hasHome: true).Text;
+        Check.True(home.Contains("#define FILE_HOME\n", StringComparison.Ordinal) && home.Contains("stage0(n_in_file(spot), own)", StringComparison.Ordinal), "its points are those of the file");
+        Check.True(home.Contains("stage1(spot, ", StringComparison.Ordinal), "one that was chosen here goes by the object");
+        Check.True(!ShaderWriter.Write([Marble]).Text.Contains("n_in_file(spot)", StringComparison.Ordinal), "only then");
+        Check.True(ShaderWriter.Write([Marble]).ForImages.Text.Contains("#define BAKE\n", StringComparison.Ordinal), "for images");
+        return Task.CompletedTask;
+    }
+
+    private static Task ImageNames()
+    {
+        var wood = Red.With("c", node => node with { Kind = "image", Inputs = [new NodeInput("file") { Image = "a.png" }] });
+        Check.Equal("b.png", wood.WithImages(new Dictionary<string, string?> { ["a.png"] = "b.png" }).Find("c")!.Find("file")!.Image, "another name");
+        Check.Equal(0, wood.WithImages(new Dictionary<string, string?> { ["a.png"] = null }).Find("c")!.Inputs.Count, "one that is gone");
+        return Task.CompletedTask;
+    }
+
     private static async Task InGodot(string godot)
     {
         await InFolder(async folder =>
@@ -364,6 +384,14 @@ public static partial class ShadingTests
                 Check.Equal(string.Empty, string.Join(" ", written.Notes), name);
                 await File.WriteAllTextAsync(Path.Combine(folder, $"{name}.gdshader"), written.Text.Replace("stage1(spot, stage0(spot, own))", "stage0(spot, stage1(spot, own))", StringComparison.Ordinal));
                 count++;
+            }
+
+            foreach (var material in ReadyMade.All)
+            {
+                // As it is in a file that the object came from, and drawn as images for one.
+                await File.WriteAllTextAsync(Path.Combine(folder, $"{material.Id}-file.gdshader"), ShaderWriter.Write([material, Red], fromFile: true, hasHome: true).Text);
+                await File.WriteAllTextAsync(Path.Combine(folder, $"{material.Id}-images.gdshader"), ShaderWriter.Write([material], hasBumps: true, hasExtras: true).ForImages.Text);
+                count += 2;
             }
 
             using var process = Process.Start(new ProcessStartInfo(godot, ["--headless", "--path", folder, "--script", "check.gd"]) { RedirectStandardOutput = true, RedirectStandardError = true })!;
@@ -411,7 +439,7 @@ public static partial class ShadingTests
         }
     }
 
-    private static string Shaders()
+    internal static string Shaders()
     {
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
         {

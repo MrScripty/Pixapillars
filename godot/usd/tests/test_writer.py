@@ -7,11 +7,12 @@ import os
 import unittest
 
 import numpy as np
+from test_networks import KINDS
 from test_reader import PIXEL, Case, cube
 
 from pxr import Gf, Kind, Sdf, Usd, UsdGeom, UsdLux, UsdShade, UsdUtils
 
-from pixusd import reader, writer
+from pixusd import places, reader, writer
 
 
 def moved(x=0.0, y=0.0, z=0.0, turn=0.0, size=1.0):
@@ -279,6 +280,74 @@ class Writing(Changing):
         self.assertEqual([], self.said["problems"])
         bound = UsdShade.MaterialBindingAPI(self.stage_after.GetPrimAtPath("/World/A")).ComputeBoundMaterial()[0]
         self.assertAlmostEqual(1.7, UsdShade.Shader(bound.GetPrim().GetChild("Surface")).GetInput("ior").Get(), 5)
+
+    def test_materials_made_of_nodes(self):
+        """The file with them is as the app writes it, which a test there makes sure of."""
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "materials.usda"), encoding="utf-8") as file:
+            made = file.read()
+        home = moved(-0.5, 0, 0) @ moved(size=0.25)
+
+        def look(name, has_own, **more):
+            return {"look": {"material": {"file": "materials.usda", "path": f"/Pixapillars/Materials/{name}", "own": has_own, "home": home.reshape(-1).tolist()}, **more}}
+
+        for up, meters in (("Y", 1.0), ("Z", 0.01)):
+            stage = self.stage(f"nodes{up}.usda", up, meters)
+            with open(self.path("wood.png"), "wb") as file:
+                file.write(PIXEL)
+            wood = self.material(stage, "Wood", "./wood.png", metallic=0.2)
+            image = next(UsdShade.Shader(prim) for prim in wood.GetPrim().GetChildren() if UsdShade.Shader(prim).GetIdAttr().Get() == "UsdUVTexture")
+            turn = UsdShade.Shader.Define(stage, wood.GetPath().AppendChild("Turn"))
+            turn.CreateIdAttr("UsdTransform2d")
+            turn.CreateInput("scale", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(3, 2))
+            turn.CreateInput("rotation", Sdf.ValueTypeNames.Float).Set(30)
+            image.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(turn.CreateOutput("result", Sdf.ValueTypeNames.Float2))
+            for name in ("A", "B", "C", "D"):
+                cube(stage, f"/World/{name}").AddTranslateOp().Set(Gf.Vec3d(0, 0, 300))
+            for name in ("A", "B"):
+                UsdShade.MaterialBindingAPI.Apply(stage.GetPrimAtPath(f"/World/{name}")).Bind(wood)
+            UsdGeom.Gprim(stage.GetPrimAtPath("/World/C")).CreateDisplayColorAttr([Gf.Vec3f(0, 1, 0)])
+            after = self.edit(self.saved(stage), {
+                "/World/A": look("Marble", False), "/World/B": look("Snow_on_top", True, glow=0.5), "/World/C": look("Snow_on_top", True),
+                "/World/D": {"by": moved(5, 0, 0), **look("Marble", False)},
+            }, files={"materials.usda": made})
+            self.assertEqual([], self.said["problems"])
+            self.assertEqual([], self.said["missed"])
+
+            def bound(name):
+                prim = self.stage_after.GetPrimAtPath(f"/World/{name}")
+                return UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()[0], places.matrix(UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(0))
+
+            change = places.to_app(up, meters)
+            for name in "ABCD":
+                material, world = bound(name)
+                surface = material.ComputeSurfaceSource("mtlx")[0]
+                self.assertTrue(surface.GetIdAttr().Get().startswith("ND_"), name)
+                self.assertEqual("UsdPreviewSurface", material.ComputeSurfaceSource()[0].GetIdAttr().Get())
+                graph = UsdShade.NodeGraph(material.GetPrim().GetChild("MaterialX"))
+                point = np.array([10.0, 20.0, 30.0, 1.0])
+                told = [np.dot(point[:3], graph.GetInput(f"object_{axis}").Get()) for axis in "xyz"] + np.array(graph.GetInput("object_shift").Get())
+                self.assertNear((point @ world @ change @ home)[:3], told, 1e-3, name)
+                if name in "BC":
+                    up_there = np.array([0.0, 1.0, 0.0]) @ np.linalg.inv(change[:3, :3]) * meters
+                    self.assertNear([0, 1, 0], [np.dot(up_there, graph.GetInput(f"scene_{axis}").Get()) / meters for axis in "xyz"], 1e-3, "up in the scene")
+            self.assertNotEqual(bound("A")[0].GetPath(), bound("D")[0].GetPath(), "it stands elsewhere")
+
+            nodes = {prim.GetName(): UsdShade.Shader(prim) for prim in bound("B")[0].GetPrim().GetChild("MaterialX").GetChildren()}
+            self.assertTrue(nodes["Own_color_image"].GetInput("file").Get().resolvedPath.endswith("wood.png"))
+            self.assertEqual("srgb_texture", nodes["Own_color_image"].GetInput("file").GetAttr().GetColorSpace())
+            self.assertNotIn("Own_color", nodes)
+            self.assertNear([3, 2], nodes["Own_color_image_sized"].GetInput("in2").Get())
+            self.assertAlmostEqual(-30, nodes["Own_color_image_turned"].GetInput("amount").Get())
+            self.assertAlmostEqual(0.2, nodes["Own_metalness"].GetInput("value").Get(), 5)
+            plain = [entry for entry in after.scene["materials"] if entry["path"] == str(bound("B")[0].GetPath())][0]
+            self.assertIn("image", plain["color"], "programs without nodes show what it has of its own")
+            green = [prim for prim in bound("C")[0].GetPrim().GetChild("MaterialX").GetChildren() if prim.GetName() == "Own_color"][0]
+            self.assertNear([0, 1, 0], UsdShade.Shader(green).GetInput("value").Get())
+
+            again = self.read_file(self.said["file"], kinds=KINDS)
+            kinds = {entry["path"]: {node["kind"] for node in entry.get("network", {"nodes": []})["nodes"]} for entry in again.scene["materials"]}
+            self.assertIn("fractal3d", kinds[str(bound("A")[0].GetPath())])
+            self.assertTrue({"image", "mix_surface"} <= kinds[str(bound("B")[0].GetPath())])
 
     def test_faces_with_their_own_materials_keep_them_apart(self):
         stage = self.stage()

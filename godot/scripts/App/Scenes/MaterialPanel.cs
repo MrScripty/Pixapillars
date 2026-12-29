@@ -24,6 +24,8 @@ public sealed partial class MaterialPanel : PanelContainer
     private readonly UiButton _add = new("Add node", "plus") { TooltipText = "Adds a node (Shift+A)" };
     private readonly UiButton _fit = UiButton.OfIcon("fit", "Show all nodes (Home)");
     private readonly UiButton _keep = new("Keep") { TooltipText = "Keeps this material to use it in other scenes" };
+    private readonly UiButton _open = new("Open a MaterialX file…", "folder");
+    private readonly FilePicker _materialFiles = new("Open a MaterialX file", ("MaterialX files", [MaterialFiles.Extension]));
     private readonly UiButton _more = UiButton.OfIcon("more", "More for this material");
     private readonly Label _notes = Layouts.Text(string.Empty, 13, Palette.Safelight);
     private readonly Control _empty;
@@ -59,6 +61,8 @@ public sealed partial class MaterialPanel : PanelContainer
         _keep.Pressed += () => _ = KeepAsync();
         _more.Pressed += OpenMore;
         _new.Pressed += StartNew;
+        _open.Pressed += _materialFiles.Ask;
+        _materialFiles.Chosen += paths => _ = OpenAsync(paths[0]);
         _files.Chosen += paths => _ = UseImageAsync(paths[0], _wanted);
         SetUpGraph();
 
@@ -66,11 +70,11 @@ public sealed partial class MaterialPanel : PanelContainer
         _work = new HBoxContainer { CustomMinimumSize = new Vector2(0, 330) }.Gap(0).With(_graph.Grow(vertical: true), Layouts.Pad(_preview, 12, 0, 14, 0));
         _empty = Layouts.Pad(new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center }.Gap(12).With(
             Layouts.Paragraph("Select a 3D object that has a material made of nodes, or start one here. It begins with the object as it is.", 14),
-            new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center }.With(_new)), 40, 20, 40, 20).Grow();
+            new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center }.Gap(10).With(_new, _open)), 40, 20, 40, 20).Grow();
         ((Label)_empty.GetChild(0).GetChild(0)).HorizontalAlignment = HorizontalAlignment.Center;
         _empty.CustomMinimumSize = new Vector2(0, 160);
         grip.Dragged += by => _work.CustomMinimumSize = new Vector2(0, Math.Clamp(_work.Size.Y - by, LeastHeight, Math.Min(MostHeight, GetViewportRect().Size.Y * 0.7f)));
-        var bar = new HBoxContainer().Gap(8).With(_choice, _add, _fit, _notes.Grow(), _keep, _more, _files);
+        var bar = new HBoxContainer().Gap(8).With(_choice, _add, _fit, _notes.Grow(), _keep, _more, _files, _materialFiles);
         AddChild(new VBoxContainer().Gap(0).With(grip, Layouts.Pad(bar, 14, 0, 14, 8), _work, _empty));
         _graph.AddChild(_spot);
 
@@ -286,7 +290,7 @@ public sealed partial class MaterialPanel : PanelContainer
         }
 
         Wire(network);
-        var notes = NetworkShaders.Write(network, false, false).Notes;
+        var notes = NetworkShaders.Write(null, network, false, false, false).Notes;
         _notes.Text = notes.Count > 1 ? $"{notes[0]} And {notes.Count - 1} more." : notes.FirstOrDefault() ?? string.Empty;
         _notes.TooltipText = string.Join("\n", notes);
         ShowPreview();
@@ -526,6 +530,8 @@ public sealed partial class MaterialPanel : PanelContainer
                 _framed = false;
             }),
         };
+        entries.Add(("Open a MaterialX file…", "up", _materialFiles.Ask));
+        entries.Add(("Save as a MaterialX file", "folder", () => _ = _studio.MaterialFiles.WriteAsync(network)));
         if (_desk.Selected.Any(piece => piece.Kind == PieceKind.Shape))
         {
             entries.Add(("Own copy for the selected", "copy", () => Separate(network)));
@@ -545,6 +551,44 @@ public sealed partial class MaterialPanel : PanelContainer
         var copy = network with { Id = Guid.NewGuid().ToString("N"), Name = _desk.FreeMaterialName(network.Name) };
         _id = copy.Id;
         _desk.ChangeLook(Reach.Object, look => look with { Material = copy });
+    }
+
+    /// <summary>Gives the material of a file to the selected objects.</summary>
+    public Task OpenAsync(string path) => _studio.MaterialFiles.OpenAsync(path, found =>
+    {
+        if (_desk.Scene is null || !_desk.Selected.Any(piece => piece.Kind == PieceKind.Shape))
+        {
+            return false;
+        }
+
+        var network = found with { Name = _desk.FreeMaterialName(found.Name) };
+        (_id, _framed) = (network.Id, false);
+        _desk.ChangeLook(Reach.Object, look => look with { Material = network });
+        return true;
+    });
+
+    /// <summary>Makes nodes of images that were dropped here.</summary>
+    public async Task AddImagesAsync(IReadOnlyList<string> paths)
+    {
+        var place = ((_graph.ScrollOffset + _graph.GetLocalMousePosition()) / _graph.Zoom).Round();
+        var material = _shown?.Id;
+        try
+        {
+            var files = new List<string>();
+            foreach (var path in paths)
+            {
+                files.Add(await _studio.Textures.AddAsync(path));
+            }
+
+            if (_shown?.Id == material)
+            {
+                Put(network => NetworkEdits.AddImages(network, files, place.X, place.Y));
+            }
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            _studio.Say(error.Message);
+        }
     }
 
     private void AskForName()

@@ -445,7 +445,19 @@ public partial class PopoverLayer : Control
         Fit();
         _shown = Motion.Reduced ? 1 : 0;
         Apply();
+        _scroll.ScrollVertical = 0;
         (focus ?? content.GetChildren().OfType<Button>().FirstOrDefault(button => !button.Disabled))?.GrabFocus(true);
+        if (focus is not null)
+        {
+            // Once its rows have their places.
+            Callable.From(() =>
+            {
+                if (IsInstanceValid(focus) && _scroll.IsAncestorOf(focus))
+                {
+                    _scroll.EnsureControlVisible(focus);
+                }
+            }).CallDeferred();
+        }
     }
 
     /// <summary>
@@ -495,9 +507,15 @@ public partial class PopoverLayer : Control
 
     public override void _GuiInput(InputEvent @event)
     {
-        if (@event is InputEventMouseButton { Pressed: true })
+        if (@event is InputEventMouseButton { Pressed: true } button)
         {
-            Close();
+            // Turning the wheel at the end of the list goes on to here.
+            var isWheel = button.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown or MouseButton.WheelLeft or MouseButton.WheelRight;
+            if (!isWheel || !_panel.GetRect().HasPoint(button.Position))
+            {
+                Close();
+            }
+
             AcceptEvent();
         }
     }

@@ -6,6 +6,7 @@ What isn't mentioned in the layer stays as the file has it, also what the app ca
 import hashlib
 import json
 import os
+import re
 import shutil
 import time
 import uuid
@@ -13,7 +14,7 @@ import uuid
 import numpy as np
 from pxr import Ar, Gf, Kind, Sdf, Usd, UsdGeom, UsdLux, UsdSkel, UsdValidation
 
-from . import ENDING, VERSION, cameras, lights, looks, places
+from . import ENDING, VERSION, cameras, lights, looks, networks, places
 from .reader import INSIDE, Unreadable, first_line, open_stage, time_of
 from .sharing import Sharing
 
@@ -491,11 +492,17 @@ class _Writer:
         stage = Usd.Stage.Open(self.path, Usd.Stage.LoadAll)
         validators = UsdValidation.ValidationRegistry().GetOrLoadAllValidators()
         old = {self._name(error) for error in UsdValidation.ValidationContext(validators).Validate(self.before)}
-        found = UsdValidation.ValidationContext(validators).Validate(stage)
+        found = [error for error in UsdValidation.ValidationContext(validators).Validate(stage) if not self._is_known(error)]
         fresh = [error for error in found if self._name(error) not in old]
         # A layer is named by its temporary file until it is whole.
         words = [first_line(error.GetMessage()).replace(os.path.basename(self.path), "the new file") for error in fresh]
         return {"problems": sorted(set(words))[:20], "old": len(found) - len(fresh), "checks": len(validators)}
+
+    @staticmethod
+    def _is_known(error):
+        """OpenUSD can't look up the nodes of MaterialX here, so that is done with MaterialX itself."""
+        words = re.search(r"'(ND_\w+)'", error.GetMessage()) if error.GetName() == "MissingShaderIdInRegistry" else None
+        return bool(words) and networks.library().getNodeDef(words[1]) is not None
 
     def _name(self, error):
         name = error.GetIdentifier() if hasattr(error, "GetIdentifier") else error.GetName()

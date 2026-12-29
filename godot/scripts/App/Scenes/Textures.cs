@@ -17,11 +17,15 @@ public sealed class Textures(string folder)
 
     public static IReadOnlyList<string> Extensions { get; } = [".png", ".jpg", ".jpeg", ".webp", ".exr", ".hdr"];
 
+    public static bool CanBe(string path) => Extensions.Contains(Path.GetExtension(path).ToLowerInvariant());
+
     public string PathOf(string file) => Path.Combine(folder, file);
 
     /// <summary>Keeps a copy of an image and returns its name there.</summary>
+    /// <param name="path">The image.</param>
+    /// <param name="called">What it was called before, when that is another name.</param>
     /// <exception cref="InvalidDataException">The file isn't an image that can be shown.</exception>
-    public Task<string> AddAsync(string path) => Task.Run(async () =>
+    public Task<string> AddAsync(string path, string? called = null) => Task.Run(async () =>
     {
         var extension = Path.GetExtension(path).ToLowerInvariant();
         if (!Extensions.Contains(extension) || new FileInfo(path) is not { Exists: true, Length: <= LargestFile and > 0 })
@@ -37,7 +41,7 @@ public sealed class Textures(string folder)
 
         await using var stream = File.OpenRead(path);
         var sum = Convert.ToHexString(await SHA256.HashDataAsync(stream).ConfigureAwait(false))[..12].ToLowerInvariant();
-        var name = AssetExport.SafeName(Path.GetFileNameWithoutExtension(path));
+        var name = AssetExport.SafeName(Path.GetFileNameWithoutExtension(called ?? path));
         var file = $"{name[..Math.Min(name.Length, 80)]}-{sum}{extension}";
         if (!File.Exists(PathOf(file)))
         {

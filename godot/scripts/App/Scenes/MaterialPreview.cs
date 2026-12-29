@@ -55,7 +55,7 @@ public sealed partial class MaterialPreview : VBoxContainer
     public void Show(ShaderNetwork network, ShaderNode? node)
     {
         var shown = node is null || node.Kind == NodeKinds.Material ? network : ShaderWriter.Showing(network, node.Id);
-        _written = NetworkShaders.Write(shown, false, false);
+        _written = NetworkShaders.Write(null, shown, false, false, false);
         _material.Shader = NetworkShaders.Of(_written);
         _material.SetShaderParameter("net_home", Home);
         foreach (var value in _written.Values)

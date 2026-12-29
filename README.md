@@ -33,8 +33,8 @@ You need:
 - Godot 4.6.2 with .NET support. `./launcher.sh --get-godot` downloads it into `redistributable/`, or name your own in `GODOT`.
 - A graphics card with Vulkan.
 - For videos and sounds, FFmpeg.
-- To open and edit USD files, OpenUSD: `./launcher.sh --get-usd` installs it into `redistributable/`, from PyPI and checked against
-  known sums. It needs Python 3.12 or later. Pixapillars also offers that when you open the first USD file. Everything else works without it.
+- To open and edit USD and MaterialX files, OpenUSD and MaterialX: `./launcher.sh --get-usd` installs them into `redistributable/`, from PyPI and
+  checked against known sums. It needs Python 3.12 or later. Pixapillars also offers that when you open the first USD file. Everything else works without it.
 - For color grading, [Crispen](https://github.com/MrScripty/Crispen): `cargo build --release -p crispen-rpc` in its folder.
   Pixapillars finds it in `../../creative-media/Crispen`, on the `PATH`, or where `PIXAPILLARS_CRISPEN` says. Everything
   else works without it.
@@ -149,7 +149,10 @@ The images of the project's groups, or those on the wall, are at the bottom: cli
   mixes and layered surfaces. Drag wires between the dots, let one go over nothing to choose what comes next, and drag numbers;
   the scene follows at once. The ball shows the selected node, or the whole material when none is. **New material** begins with the
   object as it is. Changing a ready-made material makes your own of it. **Keep** makes a material available in every scene.
-  Nodes marked ≈ are simplified in Pixapillars; hold the mouse over the mark to read how.
+  Nodes marked ≈ are simplified in Pixapillars; hold the mouse over the mark to read how. Images that you drop on the nodes become nodes.
+- **MaterialX files** (`.mtlx`) open in there too, under **More**, or by dropping them on the window: their materials are kept and can be
+  used in every scene. **Save as a MaterialX file** writes a material with its images into `gallery/exports/Materials/`. What a file has that
+  can't be shown is listed, and nodes that aren't known stay in the material. An object's own colors are gray in such a file, since it knows no object.
 - **Rule**, in the Look panel, gives a look to every object that meets certain conditions, also to those you add later. A
   condition looks for words, such as "teapot", in names, groups, prompts and labels, or at the kind of object. **Add condition**
   adds up to nine more. All of them have to be met or any of them, and each can ask that the words are not there, as in "rim, but
@@ -323,7 +326,8 @@ In the view a large lamp is a small one with blurred shadows until the view rest
 Shiny objects show a large lamp as a soft highlight, not as a sharp reflection. Bounced light follows the diffuse light of a lamp, and ignores its shine.
 
 **Export scene as USD** writes the scene for Blender, Houdini or Katana into `gallery/exports/`: objects, materials, lights with
-what they fall on, and all cameras. A shot with its own light or looks gets a file of its own. Color grades,
+what they fall on, and all cameras. Materials made of nodes are in it twice: as MaterialX nodes, and as images for programs that don't know those,
+such as Blender. Where an object has no places for images, or uses them more than once, its mean color stands in. A shot with its own light or looks gets a file of its own. Color grades,
 images that bulbs, spots, discs and tubes shine with, falloff and half-transparent shadows aren't included, since USD has no words for them. Blender 5.0 shows the main light four times too strong; divide its strength by 4 there.
 
 #### USD files
@@ -341,10 +345,13 @@ What the file calls one whole is one object, however many parts it has. Up to 50
 **Save edits as a layer**, in there, writes a second file beside yours: `room.usdz` gets `room edits.usda`. It has only what you changed
 and takes the rest from your file, so whatever can't be shown here is still in it. Open the new file in Blender or another
 program to see both together, and keep the two in the same folder. It can say what was moved, turned, resized, hidden, renamed, painted or
-taken out, changed lights and cameras, and new objects, lamps and shots, whose files go into `room edits files`. Saving again replaces the
+taken out, changed lights and cameras, materials made of nodes, and new objects, lamps and shots, whose files go into `room edits files`. Saving again replaces the
 edits of that scene. If you or another program added something to them since, they stay and the new ones get another name. Things
 in the file that are made of what you changed, such as copies, stay as they were. If the folder can't be written to, the layer goes to `gallery/exports/`. OpenUSD
 then checks the result, and **USD** shows what it found and what couldn't be written.
+
+Materials made of nodes go into the layer as MaterialX nodes, together with what an object has of its own. Programs that don't know those nodes, such as
+Blender, show one mean color instead, or the object's own colors when the material builds on them.
 
 What USD has no words for stays in the scene here: color corrections, falloff, half-transparent shadows, images that lamps other than panels
 shine with, what moves in shots, light and looks that a single shot has for itself, and the backdrop.
@@ -354,7 +361,9 @@ These are the limits of what is shown:
 - What moves is shown in one pose, and of choices (variants) only the chosen one. Curves, points, volumes and NURBS aren't shown.
 - Groups of scattered copies are shown up to 20,000 parts or 4 million triangles each, and a file with more than 2 million parts isn't opened.
 - One far light and one light all around are shown. Glass doesn't bend light.
-- Materials are shown as far as they are made of USD's own preview surface. Those in MaterialX files are plain so far.
+- Materials are shown as USD's own preview surface has them, or as their MaterialX nodes do, also when those are in a `.mtlx` file. The surfaces
+  OpenPBR, glTF and Disney are shown as the nearest standard surface. Where images cut holes into a material of nodes, its plain surface is shown.
+  In **Export scene as USD** the nodes of such materials become images. In a layer they stay as they are.
 - Smooth surfaces (subdivision) are made of triangles once; Loop subdivision is shown without smoothing.
 - Cameras that are tilted sideways stand upright, and all shots have the proportions of the first.
 
@@ -457,6 +466,7 @@ has no Crispen and no graphics card, so run the tests on your own computer too, 
 
 Materials follow the names and formulas of [MaterialX](https://materialx.org). Their noise is ported from its libraries, which are under
 the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) and in part from Open Shading Language by Sony Pictures Imageworks; the
-notices are at the top of `godot/shaders/noise.gdshaderinc` and `network.gdshaderinc`.
+notices are at the top of `godot/shaders/noise.gdshaderinc` and `network.gdshaderinc`. MaterialX itself, which reads and checks the files, is
+downloaded and not part of this repository.
 
 The Figtree typeface is included under the [SIL Open Font License](godot/assets/fonts/OFL.txt).

@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Pixapillars.Shading;
 
 /// <summary>What an input has when nothing is set: something of the spot of the surface being drawn, not a number.</summary>
@@ -252,6 +254,21 @@ public static class NodeKinds
     private static readonly Dictionary<string, NodeKind> ByName = All.ToDictionary(kind => kind.Name, StringComparer.Ordinal);
 
     public static NodeKind? Find(string name) => ByName.GetValueOrDefault(name);
+
+    /// <summary>What there is, for the program that reads files, with types as MaterialX calls them.</summary>
+    public static string Describe() => JsonSerializer.Serialize(All.Select(kind => new
+    {
+        name = kind.Name,
+        types = kind.Types.Select(type => new { name = $"{type}", type = FileGraphs.TypeOf(type) }),
+        inputs = kind.Inputs.Select(slot => new
+        {
+            name = slot.Name,
+            type = slot.Type is { } type ? FileGraphs.TypeOf(type) : null,
+            given = slot.Given == Given.Nothing ? null : $"{slot.Given}",
+            use = slot.IsImage ? "image" : slot.Choices is not null ? "choice" : slot.IsWhole ? "whole" : "value",
+        }),
+        outputs = kind.Outputs.Select(output => new { name = output.Name, type = output.Type is { } type ? FileGraphs.TypeOf(type) : null }),
+    }));
 
     private static NodeKind One(string name, string label, string code) => new(name, label, "Math", Numbers, [new("in", "Value", null, 0)], [new("out", null, code)]);
 

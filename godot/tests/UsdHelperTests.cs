@@ -35,7 +35,7 @@ public static class UsdHelperTests
         })),
     ];
 
-    private static UsdHelper Helper(string python) => new(python, Path.Combine(Here(), "..", "usd", "pixusd"));
+    internal static UsdHelper Helper(string python) => new(python, Path.Combine(Here(), "..", "usd", "pixusd"));
 
     private static string Here([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
 

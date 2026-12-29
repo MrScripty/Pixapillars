@@ -13,7 +13,13 @@ public sealed record ShaderImage(string Name, string File, bool IsColor);
 
 /// <summary>A network as a shader for Godot. Networks that differ only in values have the same <see cref="Text"/>.</summary>
 /// <param name="Notes">What was passed over, for the user.</param>
-public sealed record WrittenShader(string Text, IReadOnlyList<ShaderValue> Values, IReadOnlyList<ShaderImage> Images, IReadOnlyList<string> Notes);
+public sealed record WrittenShader(string Text, IReadOnlyList<ShaderValue> Values, IReadOnlyList<ShaderImage> Images, IReadOnlyList<string> Notes)
+{
+    internal const string Start = "#define NETWORK\n";
+
+    /// <summary>The same for drawing the surface as images for files.</summary>
+    public WrittenShader ForImages => this with { Text = Text.Replace(Start, $"{Start}#define BAKE\n", StringComparison.Ordinal) };
+}
 
 /// <summary>Writes networks as shaders.</summary>
 public static class ShaderWriter
@@ -27,17 +33,19 @@ public static class ShaderWriter
     /// <param name="stages">Networks that follow each other. For each, the object's own surface is what the one before it made.</param>
     /// <param name="hasBumps">Whether the object has an image of its bumps.</param>
     /// <param name="hasExtras">Whether the object has holes, glass or light of its own.</param>
-    public static WrittenShader Write(IReadOnlyList<ShaderNetwork> stages, bool hasBumps = false, bool hasExtras = false)
+    /// <param name="fromFile">Whether the first of the networks came with the object.</param>
+    /// <param name="hasHome">Whether the object knows where its points are in its file. The network that came with it goes by that.</param>
+    public static WrittenShader Write(IReadOnlyList<ShaderNetwork> stages, bool hasBumps = false, bool hasExtras = false, bool fromFile = false, bool hasHome = false)
     {
-        var writers = stages.Select((stage, index) => new Stage(stage, index, stages.Count)).ToArray();
+        var writers = stages.Select((stage, index) => new Stage(stage, index, fromFile && index == 0)).ToArray();
         var images = 0;
         foreach (var writer in writers)
         {
             images = writer.Run(images);
         }
 
-        var text = new StringBuilder("shader_type spatial;\nrender_mode cull_disabled;\n#define NETWORK\n");
-        foreach (var (name, isOn) in new[] { ("BUMPS", hasBumps), ("EXTRAS", hasExtras || writers.Any(writer => writer.IsOpen)), ("BRUSHED", writers.Any(writer => writer.IsBrushed)) })
+        var text = new StringBuilder("shader_type spatial;\nrender_mode cull_disabled;\n").Append(WrittenShader.Start);
+        foreach (var (name, isOn) in new[] { ("BUMPS", hasBumps), ("EXTRAS", hasExtras || writers.Any(writer => writer.IsOpen)), ("BRUSHED", writers.Any(writer => writer.IsBrushed)), ("FILE_HOME", fromFile && hasHome) })
         {
             if (isOn)
             {
@@ -51,7 +59,7 @@ public static class ShaderWriter
             text.Append(writer.Uniforms).Append(CultureInfo.InvariantCulture, $"\nMade stage{writer.Index}(Spot spot, Made own) {{\n").Append(writer.Lines).Append("}\n\n");
         }
 
-        text.Append("Made network(Spot spot, Made own) {\n\treturn ").Append(writers.Aggregate("own", (inner, writer) => $"stage{writer.Index}(spot, {inner})"))
+        text.Append("Made network(Spot spot, Made own) {\n\treturn ").Append(writers.Aggregate("own", (inner, writer) => $"stage{writer.Index}({(fromFile && writer.Index == 0 ? "n_in_file(spot)" : "spot")}, {inner})"))
             .Append(";\n}\n\n#include \"res://shaders/shape.gdshaderinc\"\n");
         return new WrittenShader(text.ToString(), [.. writers.SelectMany(writer => writer.Values)], [.. writers.SelectMany(writer => writer.Images)], [.. writers.SelectMany(writer => writer.Notes).Distinct()]);
     }
@@ -102,7 +110,7 @@ public static class ShaderWriter
         _ => throw new ArgumentOutOfRangeException(nameof(from)),
     };
 
-    private sealed class Stage(ShaderNetwork network, int index, int count)
+    private sealed class Stage(ShaderNetwork network, int index, bool isFromFile)
     {
         private readonly Dictionary<string, ShaderNode> _nodes = network.Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
         private readonly Dictionary<string, int> _numbers = new(StringComparer.Ordinal);
@@ -279,6 +287,6 @@ public static class ShaderWriter
             return $"n{number.ToString(CultureInfo.InvariantCulture)}";
         }
 
-        private string NameFor(ShaderNode node) => (node.Label ?? NodeKinds.Find(node.Kind)?.Label ?? node.Kind) + (count > 1 && index == 0 ? " (from the file)" : string.Empty);
+        private string NameFor(ShaderNode node) => (node.Label ?? NodeKinds.Find(node.Kind)?.Label ?? node.Kind) + (isFromFile ? " (from the file)" : string.Empty);
     }
 }

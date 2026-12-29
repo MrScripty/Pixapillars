@@ -134,6 +134,14 @@ public sealed record ShaderNetwork(string Id, string Name, IReadOnlyList<ShaderN
             : node).ToArray(),
     };
 
+    /// <summary>The network with images that are called something else, or are gone when that is null.</summary>
+    public ShaderNetwork WithImages(IReadOnlyDictionary<string, string?> names) => this with
+    {
+        Nodes = Nodes.Select(node => node.Inputs.All(input => input.Image is null)
+            ? node
+            : node with { Inputs = node.Inputs.Select(input => input.Image is { } image ? input with { Image = names[image] } : input).Where(input => input is not { Image: null, From: null, Value: null }).ToArray() }).ToArray(),
+    };
+
     /// <summary>Whether what one node makes already depends on another, so that a wire back to it would go in a circle.</summary>
     public bool Needs(string node, string other)
     {
