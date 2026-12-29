@@ -110,7 +110,7 @@ public static class ShotTests
         // A mix counts from the lamp itself, since the rule is asked again afterwards.
         var notes = MixNotes.Of(scene);
         Check.Equal("4, 2, 30, 2", string.Join(", ", notes.Lights.Where(light => light.Lamp is not null).Select(light => $"{light.Strength:0.#}")), "notes");
-        var (mixed, count, _) = notes.Apply(scene, LightMix.Usual.With("Rim left", _ => new LightGain(0.5f, LightGain.White, false)), new HashSet<string>());
+        var (mixed, count, _) = notes.Apply(scene, LightMix.Usual.With("Rim left", _ => new LightGain(0.5f, LightGain.White, false)));
         Check.Equal((1, 3f), (count, mixed.Lit().Find("Rim left")!.Lamp!.Strength), "half of what was seen");
         return Task.CompletedTask;
 

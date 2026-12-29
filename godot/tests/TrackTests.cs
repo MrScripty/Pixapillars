@@ -261,6 +261,11 @@ public static class TrackTests
             Pieces = [.. scene.Pieces, LampPiece("m") with { Lamp = Lamp.Default with { Picture = new PictureName("w", "thrown") } }, LampPiece("n") with { Lamp = Lamp.Default with { Strength = 0, Picture = new PictureName("w", "off") } }],
         };
         Check.Equal("behind far near thrown", string.Join(' ', ShotUses.Of(around, scene.Shots[0]).Select(use => use.Picture.Image).Order(StringComparer.Ordinal)), "the backdrop and what lamps shine with");
+        around = around with { Shots = around.Shots.Select((shot, index) => index == 0 ? shot.WithOwnLight(around, true) : shot).ToArray() };
+        var other = ShotUses.WithLights(around, picture => picture.Image == "far" ? picture : picture with { Image = picture.Image + "2" });
+        Check.Equal("a: near, b: far, c: hidden", string.Join(", ", other.Pieces.Where(piece => piece.Picture is not null).OrderBy(piece => piece.Id, StringComparer.Ordinal).Select(piece => $"{piece.Id}: {piece.Picture!.Image}")), "objects keep theirs");
+        Check.Equal("behind2 behind2 off2 off2 thrown2 thrown2", string.Join(' ', ShotUses.ByLights(other).Select(picture => picture.Image).Order(StringComparer.Ordinal)), "in the scene and in the shot with its own light");
+        Check.True(other.IsValid, "valid");
         Check.Equal(0, ShotUses.Of(scene, scene.Shots[0] with { Shows = ShotContent.Paper }).Count, "paper");
         return Task.CompletedTask;
     }

@@ -133,7 +133,7 @@ public sealed class Tracker(Studio studio, TrackStore store)
     public IReadOnlyList<TrackedAsset> AssetsOf(Project project)
     {
         var used = PicturesOf(project);
-        return project.Images.Concat(project.Scenes.SelectMany(scene => scene.Pieces).Select(piece => piece.Picture is { } name ? studio.Desk.Find(name) : null).OfType<GalleryImage>())
+        return project.Images.Concat(project.Scenes.SelectMany(ShotUses.In).Distinct().Select(studio.Desk.Find).OfType<GalleryImage>())
             .Select(ShotUses.KeyOf).Distinct()
             .Select(key => VersionsOf(key) is { Count: > 0 } versions ? new TrackedAsset(key, versions, versions.LastOrDefault(image => used.Contains(image.Id)) ?? versions[^1]) : null)
             .OfType<TrackedAsset>().ToArray();
@@ -276,7 +276,7 @@ public sealed class Tracker(Studio studio, TrackStore store)
         }
     }
 
-    /// <summary>Shows one version of an asset wherever the scenes of a project use another. Returns how many objects changed.</summary>
+    /// <summary>Shows one version of an asset wherever the scenes of a project use another. Returns in how many places.</summary>
     public int UseVersion(Project project, GalleryImage image)
     {
         var key = ShotUses.KeyOf(image);
@@ -291,6 +291,12 @@ public sealed class Tracker(Studio studio, TrackStore store)
                 ChangeScene(project, scene.Id, now => others.Aggregate(now, (all, piece) => image.Guide is { } guide && piece.Block?.Key == guide.Asset
                     ? Guiding.Show(all, piece.Id, name, guide)
                     : all.With(other => other.Id == piece.Id, other => other with { Picture = name })));
+            }
+
+            if (ShotUses.ByLights(scene).Count(picture => picture != name && KeyOf(picture) == key) is > 0 and var lights)
+            {
+                count += lights;
+                ChangeScene(project, scene.Id, now => ShotUses.WithLights(now, picture => KeyOf(picture) == key ? name : picture));
             }
         }
 
@@ -426,7 +432,7 @@ public sealed class Tracker(Studio studio, TrackStore store)
     }
 
     private HashSet<string> PicturesOf(Project project) => project.Groups.SelectMany(group => group.Members.Select(member => member.ImageId))
-        .Concat(project.Scenes.SelectMany(scene => scene.Pieces).Select(piece => piece.Picture?.Image).OfType<string>()).ToHashSet(StringComparer.Ordinal);
+        .Concat(project.Scenes.SelectMany(ShotUses.In).Select(picture => picture.Image)).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Draws the picture of a version, or waits for it when that is under way.</summary>
     private async Task DrawAsync(Project project, ShotVersion version, Scene alone)

@@ -99,23 +99,25 @@ public static class SceneTests
     {
         var notes = MixNotes.Of(Lit with { OpenShot = "s" });
         var mix = LightMix.Usual.With("Main light", gain => gain with { Brightness = 0.5f, Color = "8080ff" }).With("Key", gain => gain with { Brightness = 3 }).With("Surroundings", gain => gain with { IsOff = true });
-        var none = new HashSet<string>();
-        var (scene, count, left) = notes.Apply(Lit, mix, none);
+        var (scene, count, left) = notes.Apply(Lit, mix);
         Check.Equal((3, 0), (count, left.Count), "all of them");
         Check.Equal((1f, "8080ff", 0f, 15f, "ff8000"), (scene.Light.Sun, scene.Light.SunColor, scene.Light.Surroundings, scene.Find("l")!.Lamp!.Strength, scene.Find("l")!.Lamp!.Color), "what they are now");
-        Check.Equal(scene.Light, notes.Apply(scene, mix, none).Scene.Light, "twice is once");
-        Check.Equal(15f, notes.Apply(scene, LightMix.Usual, none).Scene.Find("l")!.Lamp!.Strength, "what isn't mixed is left alone");
-        Check.Equal(5f, notes.Apply(scene, LightMix.Usual, new HashSet<string> { "Key" }).Scene.Find("l")!.Lamp!.Strength, "what an earlier mix changed goes back");
+        Check.Equal(scene.Light, notes.Apply(scene, mix).Scene.Light, "twice is once");
+        Check.Equal(15f, notes.Apply(scene, LightMix.Usual).Scene.Find("l")!.Lamp!.Strength, "what isn't mixed is left alone");
+        Check.Equal(5f, notes.Apply(scene, LightMix.Usual, mix).Scene.Find("l")!.Lamp!.Strength, "what an earlier mix changed goes back");
+        Check.Equal(Lit.Light, notes.Apply(scene, LightMix.Usual, mix).Scene.Light, "exactly");
+        var touched = scene.With(piece => piece.Id == "l", piece => piece with { Lamp = piece.Lamp! with { Strength = 7 } });
+        Check.Equal((2, 7f), notes.Apply(touched, LightMix.Usual, mix) is var back ? (back.Count, back.Scene.Find("l")!.Lamp!.Strength) : default, "but not what the user changed since");
 
         // Together they give the same light: ff8000 is 1 and 0.216, and the filter lets through 0.216 of its red.
-        var filtered = notes.Apply(Lit, LightMix.Usual.With("Key", gain => gain with { Color = "80ff00" }), none).Scene.Find("l")!.Lamp!;
+        var filtered = notes.Apply(Lit, LightMix.Usual.With("Key", gain => gain with { Color = "80ff00" })).Scene.Find("l")!.Lamp!;
         Check.Equal(("ffff00", 1.08f), (filtered.Color, MathF.Round(filtered.Strength, 2)), "a color as bright as it can be");
 
-        var much = notes.Apply(Lit with { Light = Lit.Light }, LightMix.Usual.With("Surroundings", gain => gain with { Brightness = 4 }).With("Background and glow", gain => gain with { Brightness = 2 }), none);
+        var much = notes.Apply(Lit with { Light = Lit.Light }, LightMix.Usual.With("Surroundings", gain => gain with { Brightness = 4 }).With("Background and glow", gain => gain with { Brightness = 2 }));
         Check.Equal((1, 1, 4f), (much.Count, much.Left.Count, much.Scene.Light.Surroundings), "what is behind can't be changed");
-        Check.Equal(40f, (notes with { Lights = [notes.Lights[1] with { Strength = 30 }] }).Apply(Lit, mix, none).Scene.Find("l")!.Lamp!.Strength, "no brighter than a lamp can be");
-        Check.Equal(0, notes.Apply(Lit with { Shots = [] }, mix, none).Count, "without its shot");
-        Check.Equal(0, notes.Apply(Lit with { Pieces = [] }, LightMix.Usual.With("Key", gain => gain with { Brightness = 3 }), none).Count, "without the lamp");
+        Check.Equal(40f, (notes with { Lights = [notes.Lights[1] with { Strength = 30 }] }).Apply(Lit, mix).Scene.Find("l")!.Lamp!.Strength, "no brighter than a lamp can be");
+        Check.Equal(0, notes.Apply(Lit with { Shots = [] }, mix).Count, "without its shot");
+        Check.Equal(0, notes.Apply(Lit with { Pieces = [] }, LightMix.Usual.With("Key", gain => gain with { Brightness = 3 })).Count, "without the lamp");
         return Task.CompletedTask;
     }
 
@@ -124,7 +126,7 @@ public static class SceneTests
         var own = Lit with { OpenShot = "s" };
         own = own with { Shots = own.Shots.Select(shot => shot.Id == "s" ? shot.WithOwnLight(own.Seen, true) : shot).ToArray() };
         var notes = MixNotes.Of(own.Seen);
-        var changed = notes.Apply(own with { OpenShot = "t" }, LightMix.Usual.With("Main light", gain => gain with { Brightness = 2 }), new HashSet<string>()).Scene;
+        var changed = notes.Apply(own with { OpenShot = "t" }, LightMix.Usual.With("Main light", gain => gain with { Brightness = 2 })).Scene;
         Check.Equal((2f, 4f, "t"), (changed.Light.Sun, changed.In(changed.FindShot("s")!).Light.Sun, changed.OpenShot!), "a shot with its own light keeps it to itself");
         return Task.CompletedTask;
     }

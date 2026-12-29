@@ -23,6 +23,7 @@ public sealed partial class MixStage : Node
     // It is a child of the other, and so is drawn first.
     private readonly LightFitter _light = new();
     private readonly TextureRect _sheet;
+    private Texture2DArray? _lights;
     private string? _path;
     private ExrPicture? _picture;
     private Vector2I _small;
@@ -63,7 +64,7 @@ public sealed partial class MixStage : Node
                 return false;
             }
 
-            var lights = new Texture2DArray();
+            var lights = _lights = new Texture2DArray();
             lights.CreateFromImages(new Godot.Collections.Array<Image>(images));
             foreach (var image in images)
             {
@@ -92,6 +93,8 @@ public sealed partial class MixStage : Node
         (_path, _picture, Notes) = (null, null, null);
         _light.Take(null);
         _light.Take(null, 0);
+        _lights?.Dispose();
+        _lights = null;
         _light.Size = _paper.Size = new Vector2I(2, 2);
     }
 

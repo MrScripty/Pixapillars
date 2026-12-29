@@ -53,6 +53,11 @@ public static class PassTests
         }
 
         Check.True(LightPictures.Sum(file, picture, ["Key", "Fill"], [(0, 0, 0), (0, 0, 0)]).All(value => value == 0), "all off");
+
+        // Files from elsewhere can have anything in them.
+        using var odd = File(4, 1, [.. "RGB".Select(color => Channel($"Light Key.{color}", ExrKind.Float, [float.NaN, float.PositiveInfinity, -3, 2], 4))]);
+        odd.Position = 0;
+        Check.Equal("0 65504 0 2", string.Join(' ', LightPictures.Sum(odd, ExrFile.Read(odd), ["Key"], [(1, 1, 1)]).Where((_, index) => index % 3 == 0)), "what light can't be");
         return Task.CompletedTask;
     }
 

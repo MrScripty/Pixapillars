@@ -8,6 +8,7 @@ uniform int bleed = 0;
 const float CAP = 32.0;
 
 void fragment() {
-	vec3 light = texelFetch(TEXTURE, ivec2(FRAGCOORD.xy) + ivec2(bleed), 0).rgb;
+	// It can be infinite, and infinity times zero would spoil the pixel for good.
+	vec3 light = min(texelFetch(TEXTURE, ivec2(FRAGCOORD.xy) + ivec2(bleed), 0).rgb, vec3(65504.0));
 	COLOR = vec4(light * min(1.0, CAP / max(0.001, max(light.r, max(light.g, light.b)))), weight);
 }

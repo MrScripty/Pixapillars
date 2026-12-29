@@ -701,8 +701,8 @@ public sealed partial class SceneStage : SubViewport
     /// </summary>
     private void MakeShadowRoom(Scene scene)
     {
-        // A lamp that shines around needs two. The engine doesn't fill all places, so there should be some to spare.
-        var places = scene.Pieces.Where(piece => piece is { Hidden: false, Lamp: { Strength: > 0, Shadow: null or > 0 } }).Sum(piece => piece.Lamp!.ShinesAround ? 2 : 1);
+        // A lamp that shines around needs two. One that throws an image needs them also without shadows. The engine doesn't fill all places, so there should be some to spare.
+        var places = scene.Pieces.Where(piece => piece is { Hidden: false, Lamp: { Strength: > 0 } lamp } && (lamp.Shadow != 0 || (lamp.Picture is not null && !lamp.IsWide))).Sum(piece => piece.Lamp!.ShinesAround ? 2 : 1);
         var (edge, first, second, third, fourth) = places switch
         {
             <= 60 => (4096, PositionalShadowAtlasQuadrantSubdiv.Subdiv4, PositionalShadowAtlasQuadrantSubdiv.Subdiv4, PositionalShadowAtlasQuadrantSubdiv.Subdiv16, PositionalShadowAtlasQuadrantSubdiv.Subdiv64),

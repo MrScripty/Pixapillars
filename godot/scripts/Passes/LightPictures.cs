@@ -24,7 +24,7 @@ public static class LightPictures
                 var factor = each[channel];
                 foreach (var value in values)
                 {
-                    sum[into] += value * factor;
+                    sum[into] += Sound(value) * factor;
                     into += 3;
                 }
             }, cancel);
@@ -47,7 +47,7 @@ public static class LightPictures
             {
                 for (var x = 0; x < values.Length; x++)
                 {
-                    sum[columns[x] * 3] += values[x];
+                    sum[columns[x] * 3] += Sound(values[x]);
                 }
             }
         }, cancel);
@@ -71,6 +71,9 @@ public static class LightPictures
             return System.Runtime.InteropServices.MemoryMarshal.AsBytes(pixels.AsSpan()).ToArray();
         }).ToArray();
     }
+
+    /// <summary>A file from elsewhere can have anything in it.</summary>
+    private static float Sound(float value) => float.IsNaN(value) ? 0 : Math.Clamp(value, 0, (float)Half.MaxValue);
 
     /// <summary>How often each number below a limit is there.</summary>
     private static int[] CountBy(this IEnumerable<int> numbers, int limit)

@@ -130,7 +130,7 @@ public sealed class RenderWork(Studio studio, SceneRenderer renderer)
                 project,
                 shots.Select(shot => (shot.Name.Length == 0 ? scene.Name : $"{scene.Name} {shot.Name}", shot.Scene, shot.IsCovered)).ToArray(),
                 choices.RenderEdge,
-                index => Tell(shots.Length == 1 ? "Rendering" : $"Rendering {shots[index].Name}, {index + 1} of {shots.Length}"),
+                (index, part) => Tell(string.Join(", ", new[] { shots.Length == 1 ? "Rendering" : $"Rendering {shots[index].Name}, {index + 1} of {shots.Length}", part }.OfType<string>())),
                 stop.Token);
             _pictures.AddRange(renders.Select(path => new RenderedPicture(path, null)));
             if (renders.Count > 0)
@@ -170,7 +170,7 @@ public sealed class RenderWork(Studio studio, SceneRenderer renderer)
     /// <summary>Saves a picture with other lights beside the one it was made from. Returns whether that worked.</summary>
     public async Task<bool> KeepMixAsync(RenderedPicture from, Godot.Image picture, Grading.Grade grade)
     {
-        if (Doing is not null || studio.Desk.Project is not { } project)
+        if (Doing is not null)
         {
             return false;
         }
@@ -178,7 +178,7 @@ public sealed class RenderWork(Studio studio, SceneRenderer renderer)
         Tell("Saving the image");
         try
         {
-            if (await renderer.KeepAsync(project, $"{Path.GetFileNameWithoutExtension(from.Before)} mix", picture, grade, studio.Closing) is not { } path)
+            if (await renderer.KeepAsync(Path.GetDirectoryName(from.Before)!, $"{Path.GetFileNameWithoutExtension(from.Before)} mix", picture, grade, studio.Closing) is not { } path)
             {
                 return false;
             }

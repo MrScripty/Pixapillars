@@ -16,6 +16,7 @@ public sealed partial class MixPanel : VBoxContainer
     private readonly UiButton _reset = new("Reset all", "undo", ButtonKind.Quiet);
     private readonly List<Row> _lights = [];
     private LightMix _mix = LightMix.Usual;
+    private bool _wasApplied;
 
     public MixPanel(PopoverLayer popovers)
     {
@@ -45,6 +46,16 @@ public sealed partial class MixPanel : VBoxContainer
     public bool CanSave
     {
         set => _save.Disabled = !value;
+    }
+
+    /// <summary>Whether a mix was given to the scene, so that it can also be taken back.</summary>
+    public bool WasApplied
+    {
+        set
+        {
+            _wasApplied = value;
+            _apply.Disabled = _mix.IsUsual && !value;
+        }
     }
 
     /// <summary>Shows lights to mix.</summary>
@@ -87,7 +98,7 @@ public sealed partial class MixPanel : VBoxContainer
     {
         _mix = mix;
         _reset.Disabled = mix.IsUsual;
-        _apply.Disabled = mix.IsUsual;
+        _apply.Disabled = mix.IsUsual && !_wasApplied;
         foreach (var row in _lights)
         {
             row.Take(mix);
