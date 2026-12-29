@@ -27,6 +27,7 @@ public sealed partial class LookPanel : VBoxContainer
     private readonly RuleLightFields _light;
     private readonly VBoxContainer _controls = new VBoxContainer().Gap(12);
     private readonly SliderSet<Look> _sliders;
+    private readonly MaterialFields _material;
     private readonly ColorField _paint;
     private readonly ValueSlider _cover;
     private readonly UiButton _paste = new("Paste");
@@ -43,7 +44,9 @@ public sealed partial class LookPanel : VBoxContainer
         _paint.Cleared += () => desk.ChangeLook(Reach, look => look with { Paint = null, Cover = null });
         _cover = Slider("Paint cover", "How much of the paint covers its own colors.", (0, 1), look => look.Cover, (look, value) => look with { Cover = value });
 
-        var start = new UiButton("Materials", "chevron") { TooltipText = "Start from a ready-made look" };
+        _material = new MaterialFields(desk, popovers, () => Reach);
+        _material.NodesAsked += () => NodesAsked?.Invoke();
+        var start = new UiButton("Ready-made looks", "chevron") { TooltipText = "Start from a ready-made look, which lies over the material" };
         start.Pressed += () => OpenPresets(start);
         var copy = new UiButton("Copy");
         copy.TooltipText = "Copy this look to use it on something else";
@@ -60,6 +63,7 @@ public sealed partial class LookPanel : VBoxContainer
         _rule = new RuleFields(desk, popovers);
         _light = new RuleLightFields(desk, popovers);
         _controls.With(
+            _material,
             start,
             _paint,
             _cover,
@@ -73,6 +77,9 @@ public sealed partial class LookPanel : VBoxContainer
         desk.Changed += Refresh;
         VisibilityChanged += Refresh;
     }
+
+    /// <summary>The user wants to see the nodes of the material.</summary>
+    public event Action? NodesAsked;
 
     private Reach Reach => (Reach)_reach.Selected;
 
@@ -108,6 +115,7 @@ public sealed partial class LookPanel : VBoxContainer
             : _light.Visible ? LightRule : Explanations[_reach.Selected];
         var (own, wider) = (_desk.OwnLook(Reach), _desk.WiderLook(Reach));
         _sliders.Show(own, wider);
+        _material.Refresh(own, wider);
         var applies = own.Over(wider);
         _paint.Value = applies.Paint ?? "ffffff";
         _paint.CanReset = own.Paint is not null;
@@ -165,7 +173,7 @@ public sealed partial class LookPanel : VBoxContainer
             row.Pressed += () =>
             {
                 _popovers.Close();
-                _desk.ChangeLook(Reach, before => look with { Grade = look.Grade ?? before.Grade });
+                _desk.ChangeLook(Reach, before => look with { Grade = look.Grade ?? before.Grade, Material = look.Material ?? before.Material });
             };
             return row;
         }

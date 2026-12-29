@@ -1,6 +1,7 @@
 using Godot;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
+using Pixapillars.Shading;
 using Pixapillars.Tracking;
 using Pixapillars.Usd;
 
@@ -390,7 +391,7 @@ public sealed partial class SceneStage : SubViewport
         AimSun(_scene.Light, sample);
         PlaceLamps(sample);
         AimCamera(sample);
-        foreach (var material in _bodies.Values.SelectMany(body => body.Materials).Where(material => material.Shader == RichShapeShader.Value || material.Shader == RichBumpyShapeShader.Value))
+        foreach (var material in _bodies.Values.SelectMany(body => body.Surfaces).Where(surface => surface.IsRich || surface.Material.Shader != surface.Plain).Select(surface => surface.Material))
         {
             material.SetShaderParameter("moment", (float)sample);
         }
@@ -756,12 +757,22 @@ public sealed partial class SceneStage : SubViewport
         }
 
         body.Root.Visible = body.Solid is not null && !piece.Hidden && (_alone is null || piece.Kind == PieceKind.Lamp || _alone.Contains(piece.Id));
+        var placement = piece.Placement;
         if (!body.Root.Visible)
         {
+            if (body is { Solid: not null, Surfaces.Count: > 0 })
+            {
+                // Files get hidden objects too, and ask here what these look like.
+                body.Root.Transform = PlaceOf(placement, body.Box);
+                foreach (var surface in body.Surfaces)
+                {
+                    Dress(surface, _plain ? null : scene.LookOf(piece, _source!.TextOf).Material);
+                }
+            }
+
             return;
         }
 
-        var placement = piece.Placement;
         body.Root.Transform = PlaceOf(placement, body.Box);
 
         if (body.Light is { } light && piece.Lamp is { } lamp)
@@ -779,6 +790,11 @@ public sealed partial class SceneStage : SubViewport
         }
 
         var look = _plain ? Look.Unset : scene.LookOf(piece, _source!.TextOf);
+        foreach (var surface in body.Surfaces)
+        {
+            Dress(surface, look.Material);
+        }
+
         foreach (var material in body.Materials)
         {
             ShowLook(material, look);
@@ -872,6 +888,53 @@ public sealed partial class SceneStage : SubViewport
         }
     }
 
+    /// <summary>From where a point is in a file to where it is for materials: from the middle of the object's foot, with its longest edge as 1.</summary>
+    internal static Transform3D HomeOf(Aabb box) =>
+        new Transform3D(Basis.FromScale(Vector3.One / Math.Max(box.Size.X, Math.Max(box.Size.Y, box.Size.Z))), Vector3.Zero)
+        * new Transform3D(Basis.Identity, new Vector3(-box.GetCenter().X, -box.Position.Y, -box.GetCenter().Z));
+
+    /// <summary>Shows a surface with a material made of nodes, or with none as its file has it.</summary>
+    private void Dress(Surface surface, ShaderNetwork? network)
+    {
+        if (network is null && surface.OfFile is null)
+        {
+            Give(surface, surface.Plain);
+            return;
+        }
+
+        if (surface.Written is null || surface.Dressed != network)
+        {
+            surface.Dressed = network;
+            surface.Written = NetworkShaders.Write(surface.OfFile, network, surface.IsBumpy, surface.IsRich, surface.HasHome);
+            surface.Made = NetworkShaders.Of(surface.Written);
+            surface.Shown.Clear();
+            foreach (var value in surface.Written.Values)
+            {
+                surface.Material.SetShaderParameter(value.Name, NetworkShaders.Of(value));
+            }
+        }
+
+        Give(surface, surface.Made!);
+        foreach (var image in surface.Written!.Images)
+        {
+            var texture = _assets.Texture(image.File);
+            if (!surface.Shown.TryGetValue(image.Name, out var before) || before != texture)
+            {
+                surface.Shown[image.Name] = texture;
+                surface.Material.SetShaderParameter(image.Name, texture ?? default(Variant));
+            }
+        }
+
+        // The engine makes the whole material anew, even for the same shader.
+        static void Give(Surface surface, Shader shader)
+        {
+            if (surface.Material.Shader != shader)
+            {
+                surface.Material.Shader = shader;
+            }
+        }
+    }
+
     private void ShowLook(ShaderMaterial material, Look look)
     {
         material.SetShaderParameter("paint", new Color(look.Paint ?? "ffffff"));
@@ -903,7 +966,11 @@ public sealed partial class SceneStage : SubViewport
                     var part = new MeshInstance3D { Mesh = mesh, Transform = place };
                     for (var surface = 0; surface < mesh.GetSurfaceCount(); surface++)
                     {
-                        var material = From(mesh.SurfaceGetMaterial(surface) as BaseMaterial3D);
+                        var made = mesh.SurfaceGetMaterial(surface) as BaseMaterial3D;
+                        var material = From(made);
+                        material.SetShaderParameter("net_home", new Projection(HomeOf(shape.Box) * place));
+                        material.SetShaderParameter("is_loose", ShapeStage.IsLoose(mesh));
+                        body.Surfaces.Add(new Surface(material, material.Shader, made is { NormalEnabled: true }, IsRich(made)) { OfFile = SurfaceShelf.Shared?.NetworkOf(made), HasHome = HasHome(mesh, surface) });
                         body.Materials.Add(material);
                         part.SetSurfaceOverrideMaterial(surface, material);
                     }
@@ -1012,8 +1079,11 @@ public sealed partial class SceneStage : SubViewport
     internal static bool IsRich(BaseMaterial3D? made) =>
         made?.ResourceName.StartsWith(UsdModel.MaterialPrefix, StringComparison.Ordinal) == true && (made.EmissionEnabled || !made.TextureRepeat || made.Transparency != BaseMaterial3D.TransparencyEnum.Disabled);
 
+    /// <summary>Whether the points of a surface know where they were in the file.</summary>
+    internal static bool HasHome(Mesh mesh, int surface) => mesh is ArrayMesh array && array.SurfaceGetFormat(surface).HasFlag(Mesh.ArrayFormat.FormatCustom0 | Mesh.ArrayFormat.FormatCustom1);
+
     /// <summary>The material of a file, in a form that looks can change.</summary>
-    private static ShaderMaterial From(BaseMaterial3D? made)
+    internal static ShaderMaterial From(BaseMaterial3D? made)
     {
         var isRich = IsRich(made);
         var isBumpy = made is { NormalEnabled: true };
@@ -1197,6 +1267,34 @@ public sealed partial class SceneStage : SubViewport
         _optics.DofBlurNearTransition = view.Distance * 0.35f;
     }
 
+    /// <summary>One surface of a 3D model.</summary>
+    private sealed class Surface(ShaderMaterial material, Shader plain, bool isBumpy, bool isRich)
+    {
+        public ShaderMaterial Material { get; } = material;
+
+        /// <summary>The shader for it as its file has it.</summary>
+        public Shader Plain { get; } = plain;
+
+        public bool IsBumpy { get; } = isBumpy;
+
+        public bool IsRich { get; } = isRich;
+
+        /// <summary>The nodes that its file has for it.</summary>
+        public ShaderNetwork? OfFile { get; init; }
+
+        /// <summary>Whether it knows where its points are in its file.</summary>
+        public bool HasHome { get; init; }
+
+        public ShaderNetwork? Dressed { get; set; }
+
+        public WrittenShader? Written { get; set; }
+
+        public Shader? Made { get; set; }
+
+        /// <summary>The images that it has now, by their names in the shader.</summary>
+        public Dictionary<string, Texture2D?> Shown { get; } = new(StringComparer.Ordinal);
+    }
+
     /// <summary>What stands for one object. It is empty until its file is loaded.</summary>
     private sealed class Body(PieceKind kind, string? key)
     {
@@ -1207,6 +1305,9 @@ public sealed partial class SceneStage : SubViewport
         public Node3D Root { get; } = new();
 
         public List<ShaderMaterial> Materials { get; } = [];
+
+        /// <summary>The same for a 3D model, with what they are without a material made of nodes.</summary>
+        public List<Surface> Surfaces { get; } = [];
 
         public Aabb Box { get; set; }
 

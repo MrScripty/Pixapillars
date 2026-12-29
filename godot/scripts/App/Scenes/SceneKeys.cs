@@ -71,6 +71,17 @@ public static class SceneKeys
             ("I", "Set a key at this moment"),
             ("D", "Draw on the open shot"),
         ]),
+        ("Nodes of a material, while the mouse is over them",
+        [
+            ("N", "Show the nodes, or what was there before"),
+            ("Shift+A", "Add a node; so does letting go of a wire over nothing"),
+            ("Drag a wire off a dot", "Take it off, or put it on another dot"),
+            ("X or Delete", "Delete"),
+            ("Ctrl+D   Ctrl+C   Ctrl+V", "Duplicate, copy, paste"),
+            ("Ctrl+A   Esc", "Select all, nothing"),
+            ("Home or F", "Show all"),
+            ("Wheel, middle drag", "Zoom, move"),
+        ]),
         ("Other",
         [
             ("C", "Hold to compare without looks"),

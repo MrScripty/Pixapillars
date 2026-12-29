@@ -14,7 +14,14 @@ namespace Pixapillars.Usd;
 public sealed record UsdFresh(string? Folder, string? Objects, IReadOnlyDictionary<string, IReadOnlyList<string>> Paths, IReadOnlyDictionary<PictureName, string> Pictures, string? Around)
 {
     public static UsdFresh None { get; } = new(null, null, new Dictionary<string, IReadOnlyList<string>>(), new Dictionary<PictureName, string>(), null);
+
+    /// <summary>The materials made of nodes that objects of the file have now, by the object.</summary>
+    public IReadOnlyDictionary<string, UsdFreshMaterial> Materials { get; init; } = new Dictionary<string, UsdFreshMaterial>();
 }
+
+/// <summary>A material made of nodes in a file beside the layer.</summary>
+/// <param name="HasOwn">Whether it builds on what the object has of its own.</param>
+public sealed record UsdFreshMaterial(string File, string Path, bool HasOwn);
 
 /// <summary>
 /// What a scene has other than the USD file that it came from. The helper
@@ -80,6 +87,9 @@ public sealed class UsdEdits
 
     public bool HasNewObjects { get; }
 
+    /// <summary>The objects of the file that have a material made of nodes now, with their looks.</summary>
+    public IEnumerable<(Piece Piece, Look Look)> Materials => _byPrim.Values.Where(piece => piece.Lamp is null && _looks[piece.Id].Material is not null).Select(piece => (piece, _looks[piece.Id]));
+
     /// <summary>The images that changed lamps shine with.</summary>
     public IEnumerable<PictureName> Pictures => _newLamps.Select(piece => piece.Lamp!)
         .Concat(_byPrim.Where(pair => pair.Value.Lamp is { } lamp && lamp.Picture != Original(pair.Key).Lamp!.Picture).Select(pair => pair.Value.Lamp!))
@@ -140,9 +150,27 @@ public sealed class UsdEdits
                 {
                     entry["light"] = light;
                 }
-                else if (piece.Lamp is null && LookOf(_looks[piece.Id]) is { Count: > 0 } look)
+                else if (piece.Lamp is null)
                 {
-                    entry["look"] = look;
+                    var look = LookOf(_looks[piece.Id]);
+                    if (fresh.Materials.GetValueOrDefault(piece.Id) is { } material)
+                    {
+                        var isPlaced = Matrix4x4.Invert(Places.Of(piece.Placement, original.Low, original.High), out var back);
+                        look["material"] = new JsonObject
+                        {
+                            ["file"] = material.File,
+                            ["path"] = material.Path,
+                            ["own"] = material.HasOwn,
+
+                            // From where a point is in the scene to where it is for nodes.
+                            ["home"] = Rows((isPlaced ? back : Matrix4x4.Identity) * Places.Home(original.Low, original.High)),
+                        };
+                    }
+
+                    if (look.Count > 0)
+                    {
+                        entry["look"] = look;
+                    }
                 }
             }
 
@@ -548,7 +576,7 @@ public sealed class UsdEdits
         (int Count, string One, string Many)[] all =
         [
             (kept.Count(pair => pair.Now.Placement != pair.Original.Placement), "moved", "moved"),
-            (kept.Count(pair => pair.Now.Lamp is null && LookOf(_looks[pair.Now.Id]).Count > 0), "with another look", "with another look"),
+            (kept.Count(pair => pair.Now.Lamp is null && (_looks[pair.Now.Id].Material is not null || LookOf(_looks[pair.Now.Id]).Count > 0)), "with another look", "with another look"),
             (kept.Count(pair => pair.Now.Hidden != pair.Original.Hidden), "hidden or shown", "hidden or shown"),
             (kept.Count(pair => pair.Now.Name != pair.Original.Name), "renamed", "renamed"),
             (pairs.Length - kept.Length, "taken out", "taken out"),

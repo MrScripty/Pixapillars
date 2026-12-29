@@ -6,14 +6,16 @@ What isn't mentioned in the layer stays as the file has it, also what the app ca
 import hashlib
 import json
 import os
+import re
 import shutil
+import tempfile
 import time
 import uuid
 
 import numpy as np
 from pxr import Ar, Gf, Kind, Sdf, Usd, UsdGeom, UsdLux, UsdSkel, UsdValidation
 
-from . import ENDING, VERSION, cameras, lights, looks, places
+from . import ENDING, VERSION, cameras, lights, looks, mtlx_files, networks, places
 from .reader import INSIDE, Unreadable, first_line, open_stage, time_of
 from .sharing import Sharing
 
@@ -39,18 +41,25 @@ class Missed:
             self.list.append(entry)
 
 
-def write(description, say=lambda done, total, words: None):
+def write(description, say=lambda done, total, words: None, kinds=None):
     """Writes the layer that a description in JSON asks for."""
     with open(description, encoding="utf-8") as file:
         edits = json.load(file)
     if edits.get("version") != VERSION:
         raise Unreadable("This was written by another version of the app.")
     before = open_stage(edits["source"])
+    with tempfile.TemporaryDirectory(prefix="pixapillars-") as own:
+        # Materials that are in files of MaterialX are found by that. The layer only says where the file is that refers to them.
+        mtlx_files.bring_in(before, own)
+        return _written(edits, before, os.path.dirname(os.path.abspath(description)), say, kinds)
+
+
+def _written(edits, before, own, say, kinds):
     problem = None
     for folder in edits["folders"]:
         try:
             os.makedirs(folder, exist_ok=True)
-            return _Writer(edits, before, os.path.abspath(folder), os.path.dirname(os.path.abspath(description)), say).write()
+            return _Writer(edits, before, os.path.abspath(folder), own, say, kinds).write()
         except (PermissionError, FileExistsError, NotADirectoryError) as error:
             problem = error
         except OSError as error:
@@ -83,7 +92,8 @@ def _sums(folder):
 
 
 class _Writer:
-    def __init__(self, edits, before, folder, own, say):
+    def __init__(self, edits, before, folder, own, say, kinds=None):
+        self.kinds = networks.Kinds(kinds) if kinds else None
         self.edits = edits
         self.before = before
         self.folder = folder
@@ -491,11 +501,17 @@ class _Writer:
         stage = Usd.Stage.Open(self.path, Usd.Stage.LoadAll)
         validators = UsdValidation.ValidationRegistry().GetOrLoadAllValidators()
         old = {self._name(error) for error in UsdValidation.ValidationContext(validators).Validate(self.before)}
-        found = UsdValidation.ValidationContext(validators).Validate(stage)
+        found = [error for error in UsdValidation.ValidationContext(validators).Validate(stage) if not self._is_known(error)]
         fresh = [error for error in found if self._name(error) not in old]
         # A layer is named by its temporary file until it is whole.
         words = [first_line(error.GetMessage()).replace(os.path.basename(self.path), "the new file") for error in fresh]
         return {"problems": sorted(set(words))[:20], "old": len(found) - len(fresh), "checks": len(validators)}
+
+    @staticmethod
+    def _is_known(error):
+        """OpenUSD can't look up the nodes of MaterialX here, so that is done with MaterialX itself."""
+        words = re.search(r"'(ND_\w+)'", error.GetMessage()) if error.GetName() == "MissingShaderIdInRegistry" else None
+        return bool(words) and networks.library().getNodeDef(words[1]) is not None
 
     def _name(self, error):
         name = error.GetIdentifier() if hasattr(error, "GetIdentifier") else error.GetName()

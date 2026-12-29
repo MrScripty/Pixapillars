@@ -27,6 +27,8 @@ public static class TestRunner
             .Concat(UsdArrivalTests.All)
             .Concat(UsdEditsTests.All)
             .Concat(PassTests.All)
+            .Concat(ShadingTests.All)
+            .Concat(MaterialFileTests.All)
             .Concat(GradingTests.All)
             .Concat(ReadingTests.All)
             .Concat(LayoutTests.All)

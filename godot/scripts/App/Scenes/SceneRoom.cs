@@ -19,6 +19,7 @@ public sealed partial class SceneRoom : Control
     /// <summary>A hierarchy needs more room than groups.</summary>
     private const float TreeWidth = 272;
     private const int ShotPage = 4;
+    private const int MaterialPage = 2;
     private const int PlaceScene = 0;
     private const int PlaceGuide = 1;
     private const int PlaceBoard = 2;
@@ -55,10 +56,11 @@ public sealed partial class SceneRoom : Control
     private readonly ScrollContainer[] _pages;
     private readonly Segmented _tabs = new("Settings", ("Object", null), ("Look", null), ("Light", null), ("Color", "Color grading"), ("Shot", "The open shot"), ("Render", "Size, shots and finishing")) { Selected = 0 };
     private readonly Segmented _place = new("Work on", ("Scene", "The scene with its objects"), ("Guide", "Paint assets into the scene and have them made in place (Ctrl+G)"), ("Board", "The shots as pictures (Ctrl+B)"), ("Review", "Pin notes to shots and objects (Ctrl+R)")) { Selected = 0 };
-    private readonly Segmented _bottom = new("Below the scene", ("Images", "The images of the project, to put in the scene"), ("Timeline", "The shots over time (T)"));
+    private readonly Segmented _bottom = new("Below the scene", ("Images", "The images of the project, to put in the scene"), ("Timeline", "The shots over time (T)"), ("Material", "The nodes of a material (N)"));
     private readonly ScenePlayer _player;
     private readonly ShotPictures _shotPictures;
     private readonly TimelinePanel _timeline;
+    private readonly MaterialPanel _material;
     private readonly BoardView _board;
     private readonly BoardExport _boardExport;
     private readonly ShotPanel _shot;
@@ -71,6 +73,7 @@ public sealed partial class SceneRoom : Control
     private readonly Control _list;
     private readonly Label _placeTitle = Layouts.Text(string.Empty, 15, font: Fonts.Strong);
     private bool _framesAll;
+    private bool _showsMaterial;
     private bool _wasBrushing;
 
     public SceneRoom(Studio studio, PopoverLayer popovers, StillMaker stills, VersionPictures versions, CompareView compare)
@@ -96,6 +99,7 @@ public sealed partial class SceneRoom : Control
         }
 
         _timeline = new TimelinePanel(studio, _player, _shotPictures, popovers);
+        _material = new MaterialPanel(studio, _assets, popovers) { Visible = false };
         _board = new BoardView(studio, _shotPictures, popovers).Grow(vertical: true);
         var work = new SceneWork(studio, _assets, _renderer);
         var track = new ShotTrackFields(studio, popovers, versions);
@@ -112,10 +116,12 @@ public sealed partial class SceneRoom : Control
         _review.CompareAsked += version => CompareVersions(compare, version);
         _reviewPage = Page(_review);
         _canvas.Cover(_review.Pins);
+        var look = new LookPanel(_desk, popovers);
+        look.NodesAsked += () => ShowBelow(MaterialPage);
         _pages =
         [
             Page(new ObjectPanel(studio, _canvas, popovers, new ImageFields(studio, popovers, work), new RedrawField(studio, guide, work))),
-            Page(new LookPanel(_desk, popovers)),
+            Page(look),
             Page(_light),
             Page(new GradePanel(_desk, studio.Grader)),
             Page(_shot),
@@ -161,7 +167,7 @@ public sealed partial class SceneRoom : Control
         var bar = Bar();
         _list = left;
         _onlyScene = [_tool, _floor, _alone, _compare, _camera, left, _canvas, below];
-        AddChild(new VBoxContainer().Gap(0).With(bar, new HBoxContainer().Gap(0).With(left, middle, right).Grow(vertical: true), _timeline).Fill());
+        AddChild(new VBoxContainer().Gap(0).With(bar, new HBoxContainer().Gap(0).With(left, middle, right).Grow(vertical: true), _timeline, _material).Fill());
 
         var sketch = new SketchBar(_desk) { Position = new Vector2(14, 12) };
         _canvas.AddChild(sketch);
@@ -175,7 +181,7 @@ public sealed partial class SceneRoom : Control
             }
         };
         _place.Chosen += ShowPlace;
-        _bottom.Chosen += index => ShowTimeline(index == 1);
+        _bottom.Chosen += ShowBelow;
         _board.ProjectAsked += () => ProjectAsked?.Invoke(_desk.Project!);
         _board.SceneAsked += () => ShowPlace(PlaceScene);
         _board.ExportAsked += asPdf => _ = _boardExport.ExportAsync(asPdf);
@@ -291,6 +297,19 @@ public sealed partial class SceneRoom : Control
             return;
         }
 
+        if (paths.FirstOrDefault(MaterialFiles.CanBe) is { } materials)
+        {
+            ShowBelow(MaterialPage);
+            _ = _material.OpenAsync(materials);
+            return;
+        }
+
+        if (_material.IsOver(GetGlobalMousePosition()) && paths.Where(Textures.CanBe).ToArray() is { Length: > 0 } images)
+        {
+            _ = _material.AddImagesAsync(images);
+            return;
+        }
+
         var models = paths.Where(ModelFile.CanBe).ToArray();
         var sounds = paths.Where(ShotFiles.IsSound).ToArray();
         if (IsOnBoard && paths.Any(path => ShotFiles.IsPicture(path) || ShotFiles.IsClip(path)))
@@ -299,7 +318,7 @@ public sealed partial class SceneRoom : Control
         }
         else if (sounds.Length > 0)
         {
-            ShowTimeline(true);
+            ShowBelow(1);
             _ = _timeline.AddSoundsAsync(sounds);
         }
         else if (models.Length > 0)
@@ -312,7 +331,7 @@ public sealed partial class SceneRoom : Control
         }
         else
         {
-            _studio.Say("Drop 3D models as GLB, glTF or FBX files here, a USD file to open it as a scene, a panorama to light the scene with, or sounds for the timeline.");
+            _studio.Say("Drop 3D models as GLB, glTF or FBX files here, a USD file to open it as a scene, a MaterialX file, a panorama to light the scene with, or sounds for the timeline.");
         }
     }
 
@@ -377,11 +396,20 @@ public sealed partial class SceneRoom : Control
         }
     }
 
+    private void ShowBelow(int page)
+    {
+        _showsMaterial = page == MaterialPage;
+        ShowTimeline(page == MaterialPage ? _studio.Preferences.ShowsTimeline : page == 1);
+    }
+
     private void ShowTimeline(bool shows)
     {
-        _bottom.Selected = shows ? 1 : 0;
-        _timeline.Visible = shows || IsOnBoard;
-        _trayBox.Visible = !shows && !IsOnBoard;
+        // The nodes are only shown while the scene is worked on. Then what was there before comes back.
+        var nodes = _showsMaterial && _place.Selected == PlaceScene;
+        _bottom.Selected = nodes ? MaterialPage : shows ? 1 : 0;
+        _material.Visible = nodes;
+        _timeline.Visible = (shows && !nodes) || IsOnBoard;
+        _trayBox.Visible = !shows && !nodes && !IsOnBoard;
         if (shows != _studio.Preferences.ShowsTimeline)
         {
             _studio.ChangePreferences(preferences => preferences with { ShowsTimeline = shows });
@@ -418,6 +446,25 @@ public sealed partial class SceneRoom : Control
             : _desk.IsGuiding ? "Turn the wheel over an asset to see its versions, beside it or with Ctrl to zoom. Drag moves it. Ctrl+Z goes back."
             : isSelected ? "G move, R turn, S size, Shift+D duplicate, X take out. The middle mouse button turns the camera."
             : "Click an object, or drag a box around several. The middle mouse button turns the camera.";
+    }
+
+    /// <summary>Keys belong to what the mouse is over: the scene, or the nodes of a material.</summary>
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is not InputEventMouseMotion { ButtonMask: 0 } motion || !_material.IsVisibleInTree() || _canvas.IsBusy || _popovers.IsOpen
+            || MaterialPanel.IsTyping(GetViewport().GuiGetFocusOwner()))
+        {
+            return;
+        }
+
+        if (_material.IsOver(motion.GlobalPosition) && !_material.HasKeys)
+        {
+            _material.TakeKeys();
+        }
+        else if (_material.HasKeys && _canvas.GetGlobalRect().HasPoint(motion.GlobalPosition))
+        {
+            _canvas.GrabFocus(true);
+        }
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -463,7 +510,10 @@ public sealed partial class SceneRoom : Control
             case var _ when IsOnBoard || IsReviewing:
                 return;
             case Key.T when key is { CtrlPressed: false, AltPressed: false, Echo: false }:
-                ShowTimeline(!_studio.Preferences.ShowsTimeline);
+                ShowBelow(_bottom.Selected == 1 ? 0 : 1);
+                break;
+            case Key.N when _place.Selected == PlaceScene && key is { CtrlPressed: false, AltPressed: false, Echo: false }:
+                ShowBelow(_showsMaterial ? (_studio.Preferences.ShowsTimeline ? 1 : 0) : MaterialPage);
                 break;
             case Key.I when key is { CtrlPressed: false, AltPressed: false, Echo: false }:
                 _timeline.Key();

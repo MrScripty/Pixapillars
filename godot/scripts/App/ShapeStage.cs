@@ -1,4 +1,5 @@
 using Godot;
+using Pixapillars.Library;
 using Pixapillars.Tracking;
 using Pixapillars.Ui;
 
@@ -66,17 +67,40 @@ public sealed partial class ShapeStage : SubViewport
         });
     }
 
+    /// <summary>Has the engine find out how images lie on surfaces, where a file doesn't say it.</summary>
+    private const uint MakesTangents = 8;
+    private static readonly StringName LooseName = "is_loose";
+
+    /// <summary>Whether a mesh doesn't know how images lie on it.</summary>
+    public static bool IsLoose(Mesh mesh) => mesh.HasMeta(LooseName);
+
     /// <summary>Reads a GLB off the main thread. Returns null when the file is gone or can't be read.</summary>
     public static async Task<Node3D?> ReadAsync(string path)
     {
         var document = new GltfDocument();
         var state = new GltfState();
-        if (!await ReadAsync(path, () => document.AppendFromBuffer(File.ReadAllBytes(path), string.Empty, state)) || Bare(document.GenerateScene(state)) is not { } model)
+        var shelf = SurfaceShelf.Shared;
+        var (isMissing, isNeeded) = (false, false);
+        if (!await ReadAsync(path, () =>
+            {
+                var glb = File.ReadAllBytes(path);
+                (isMissing, isNeeded) = Glb.Tangents(glb, name => shelf?.IsBumpy(name) == true);
+                return document.AppendFromBuffer(glb, string.Empty, state, isNeeded ? MakesTangents : 0);
+            }) || Bare(document.GenerateScene(state)) is not { } model)
         {
             return null;
         }
 
-        if (SurfaceShelf.Shared is { } shelf)
+        if (isMissing && !isNeeded)
+        {
+            // Finding it out for all points takes long, so shaders that want to know do it by themselves.
+            foreach (var part in model.FindChildren("*", nameof(MeshInstance3D), recursive: true, owned: false).OfType<MeshInstance3D>())
+            {
+                part.Mesh.SetMeta(LooseName, true);
+            }
+        }
+
+        if (shelf is not null)
         {
             await shelf.DressAsync(model);
         }
@@ -90,7 +114,7 @@ public sealed partial class ShapeStage : SubViewport
         var isFbx = Path.GetExtension(path).Equals(".fbx", StringComparison.OrdinalIgnoreCase);
         var document = isFbx ? new FbxDocument() : new GltfDocument();
         var state = isFbx ? new FbxState() : new GltfState();
-        return await ReadAsync(path, () => document.AppendFromFile(path, state, basePath: Path.GetDirectoryName(path)!)) ? Bare(document.GenerateScene(state)) : null;
+        return await ReadAsync(path, () => document.AppendFromFile(path, state, MakesTangents, Path.GetDirectoryName(path)!)) ? Bare(document.GenerateScene(state)) : null;
     }
 
     private static Task<bool> ReadAsync(string path, Func<Error> read) => Task.Run(() =>

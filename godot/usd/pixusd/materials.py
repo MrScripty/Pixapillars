@@ -5,7 +5,11 @@ import json
 import math
 import os
 
+import numpy as np
 from pxr import Ar, Sdf, Usd, UsdShade
+
+from . import mtlx_files, networks
+from .missing import Missing
 
 LARGEST_TEXTURE = 400_000_000
 MOST_STEPS = 32
@@ -77,6 +81,11 @@ class Textures:
         return None
 
 
+def _uses(found):
+    """What a material needs of the surfaces that have it."""
+    return {"measured": found["needs_points"], **({"places": found["places"]} if found["places"] else {})}
+
+
 def _whole(value):
     """A value, or None when it has something in it that isn't a number."""
     parts = value if hasattr(value, "__len__") and not isinstance(value, str) else [value]
@@ -84,7 +93,11 @@ def _whole(value):
 
 
 class Materials:
-    def __init__(self, textures, missing, time):
+    def __init__(self, textures, missing, time, kinds=None, change=None):
+        """kinds are the nodes of the app. Without them, materials that are made of nodes are read as plain surfaces."""
+        self.kinds = kinds
+        self.files = {}
+        self.change = np.eye(4) if change is None else change
         self.textures = textures
         self.missing = missing
         self.time = time
@@ -102,11 +115,60 @@ class Materials:
     def _add(self, material):
         """Two materials that look the same have the same id, whatever they are called and wherever their images are."""
         look = {name: {**part, "image": self.textures.sums[part["image"]]} if isinstance(part, dict) and "image" in part else part
-                for name, part in material.items() if name not in ("path", "name")}
+                for name, part in material.items() if name not in ("path", "name", "network")}
+        if "network" in material:
+            look["network"] = [{**node, "inputs": [{**entry, "image": self.textures.sums[entry["image"]]} if "image" in entry else entry for entry in node["inputs"]]}
+                               for node in material["network"]["nodes"]]
         material["id"] = hashlib.sha256(json.dumps([LOOK, look], sort_keys=True).encode()).hexdigest()[:32]
         self.list.append(material)
 
     def _read(self, material):
+        """What a material is as a plain surface, and the nodes it is made of when it is more than that."""
+        path, found = str(material.GetPath()), None
+        if self.kinds:
+            notes = Missing()
+            try:
+                file = mtlx_files.source_of(material)
+                if file:
+                    if file[0] not in self.files:
+                        self.files[file[0]] = mtlx_files.open_asset(file[0])
+                    found = networks.of_file(self.files[file[0]], file[1], mtlx_files.finder(file[0]), self.kinds, self.textures.take, notes, path, self.change)
+                else:
+                    found = networks.of_material(material, self.time, self.kinds, self.textures.take, notes, path, self.change)
+            except Exception as error:
+                self.missing.add(path, f"{networks.reason(error)}, so it is shown with its plain values", "approximated")
+            if found and not found["is_plain"]:
+                for note in notes.list:
+                    self.missing.add(note["path"], note["words"], note["kind"])
+        if not found:
+            return self._plainly(material)
+        if found["is_plain"] and not file:
+            return self._plainly(material, is_whole=True)
+        if file:
+            return {**self.of_surface(found["network"]), "path": path, "network": found["network"], "uses": _uses(found)}
+        # What is missing of the plain surface isn't missing.
+        told, self.missing = self.missing, Missing()
+        try:
+            result = self._plainly(material)
+        finally:
+            said, self.missing = self.missing, told
+        for note in said.list:
+            if note["kind"] == "moving":
+                self.missing.add(note["path"], note["words"], note["kind"])
+        result["network"] = found["network"]
+        result["uses"] = _uses(found)
+        return result
+
+    @staticmethod
+    def of_surface(network):
+        """The plain values of a surface, for where nodes can't be shown."""
+        surface = next((node for node in network["nodes"] if node["kind"] == "standard_surface"), {"inputs": []})
+        values = {entry["name"]: entry["value"] for entry in surface["inputs"] if entry.get("value")}
+        color = values.get("base_color", [0.8])
+        return {"name": network["name"], "color": {"value": color if len(color) == 3 else color[:1] * 3}, "roughness": {"value": values.get("specular_roughness", [0.2])[0]},
+                "metal": {"value": values.get("metalness", [0.0])[0]}}
+
+    def _plainly(self, material, is_whole=False):
         path = str(material.GetPath())
         result = {"path": path, "name": material.GetPrim().GetName()}
         shader, _, _ = material.ComputeSurfaceSource()
@@ -123,7 +185,8 @@ class Materials:
             names, usual = {name: name for name in (*PREVIEW, "normal")}, PREVIEW
         elif kind in MATERIALX:
             names, usual = MATERIALX[kind], {**PREVIEW, **USUAL.get(kind, {})}
-            self.missing.add(path, "This MaterialX surface is shown with its plain values and images", "approximated")
+            if not is_whole:
+                self.missing.add(path, "This MaterialX surface is shown with its plain values and images", "approximated")
         else:
             self.missing.add(path, f"The surface {kind or 'of this material'} can't be shown; it is gray", "gone")
             return {**result, "color": {"value": [0.5, 0.5, 0.5]}, "roughness": {"value": 0.6}}
@@ -153,7 +216,7 @@ class Materials:
 
     def _weigh(self, shader, kind, result):
         """Colors that come with a strength of their own."""
-        strengths = {"ND_standard_surface_surfaceshader": ("base", 0.8, "emission", 0.0), "ND_open_pbr_surface_surfaceshader": ("base_weight", 1.0, "emission_luminance", 0.0)}
+        strengths = {"ND_standard_surface_surfaceshader": ("base", 1.0, "emission", 0.0), "ND_open_pbr_surface_surfaceshader": ("base_weight", 1.0, "emission_luminance", 0.0)}
         if kind in strengths:
             base, usual, glow, none = strengths[kind]
             for name, weight in (("color", self._plain(shader, base, usual)), ("glow", self._plain(shader, glow, none) / (1000 if "luminance" in glow else 1))):

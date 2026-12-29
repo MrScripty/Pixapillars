@@ -4,6 +4,7 @@ using Pixapillars.Library;
 using Pixapillars.Pumas;
 using Pixapillars.Reading;
 using Pixapillars.Scenes;
+using Pixapillars.Shading;
 using Pixapillars.Tracking;
 
 namespace Pixapillars.App;
@@ -67,9 +68,12 @@ public sealed class Studio : IRunSink, IDisposable
         Grader = new Grader(CrispenClient.Find(), _closing.Token);
         (Renders, Exports) = (paths.Renders, paths.Exports);
         Surrounds = new Surrounds(paths.Surrounds);
+        Textures = new Textures(paths.Textures);
+        Materials = new MaterialShelf(paths.Materials);
         ShotFiles = new ShotFiles(paths);
         Imports = new Imports(this);
         Usd = new UsdDesk(this, paths.Usd);
+        MaterialFiles = new MaterialFiles(this);
         Agents = new AgentDesk(this, paths.Root);
         _preferencesStore = new PreferencesStore(paths.Preferences);
         (Preferences, PreferencesWereSetAside) = _preferencesStore.Load();
@@ -127,8 +131,17 @@ public sealed class Studio : IRunSink, IDisposable
     /// <summary>Opens USD files as scenes.</summary>
     public UsdDesk Usd { get; }
 
+    /// <summary>Materials from and for other programs.</summary>
+    public MaterialFiles MaterialFiles { get; }
+
     /// <summary>The panoramas that scenes can be lit with.</summary>
     public Surrounds Surrounds { get; }
+
+    /// <summary>The images that materials made of nodes use.</summary>
+    public Textures Textures { get; }
+
+    /// <summary>Materials made of nodes that were kept to use again.</summary>
+    public MaterialShelf Materials { get; }
 
     /// <summary>The pictures, videos and sounds of shots.</summary>
     public ShotFiles ShotFiles { get; }

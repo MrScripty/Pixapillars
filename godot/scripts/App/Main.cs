@@ -51,6 +51,10 @@ public partial class Main : Control
         {
             await _studio.Usd.OpenAsync(usd);
         }
+        else if (OS.GetCmdlineUserArgs().FirstOrDefault(MaterialFiles.CanBe) is { } materials)
+        {
+            await _studio.MaterialFiles.OpenAsync(materials);
+        }
     }
 
     public override void _Process(double delta)
@@ -334,10 +338,16 @@ public partial class Main : Control
             return;
         }
 
+        if (paths.FirstOrDefault(MaterialFiles.CanBe) is { } materials)
+        {
+            await _studio.MaterialFiles.OpenAsync(materials);
+            return;
+        }
+
         var models = paths.Where(ModelFile.CanBe).ToArray();
         if (models.Length == 0)
         {
-            _studio.Say("3D models can be dropped here as GLB, glTF or FBX files, and scenes as USD files.");
+            _studio.Say("3D models can be dropped here as GLB, glTF or FBX files, scenes as USD files, and materials as MaterialX files.");
         }
         else if (await _studio.Imports.AddAsync(models) is { Count: > 0 } added && !_viewer.IsOpen && !_room.IsOpen)
         {

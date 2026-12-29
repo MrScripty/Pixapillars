@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Pixapillars.Scenes;
+using Pixapillars.Shading;
 using Pixapillars.Tracking;
 
 namespace Pixapillars.Agents;
@@ -21,8 +22,14 @@ public static class SceneOrders
     private const float NewSize = 1;
     private const string ObjectAbout = "Its id or name";
 
+    /// <summary>What agents call the material that an object's file has.</summary>
+    public const string OwnMaterial = "own";
+
+    private const string NoMaterial = "none";
+
     private static readonly Field[] LookFields =
     [
+        new("material", new Words(ShaderNetwork.LongestName, $"What it is made of, for 3D models: a material that get_shot names, or one of {string.Join(", ", ReadyMade.All.Select(material => material.Name))}. {OwnMaterial} is what its file has, and {NoMaterial} leaves it to a wider look. All else in a look comes on top")),
         new("paint", new Paint("A color to paint it with")),
         new("cover", new Amount(0, 1, "How much of the paint covers its own colors")),
         new("gloss", new Amount(-1, 1, "Smoother above 0, rougher below")),
@@ -415,11 +422,19 @@ public static class SceneOrders
 
         private static Scene Change(Scene scene, Shot shot) => scene with { Shots = scene.Shots.Select(other => other.Id == shot.Id ? shot : other).ToArray() };
 
-        private static Look Of(Look look, JsonElement what)
+        private Look Of(Look look, JsonElement what)
         {
             look = what.Truth("clear") == true ? Scenes.Look.Unset : look;
             return look with
             {
+                Material = what.Text("material") switch
+                {
+                    null => look.Material,
+                    NoMaterial => null,
+                    OwnMaterial => ReadyMade.AsInFile,
+                    { } name => Scene.Materials.Concat(ReadyMade.All).FirstOrDefault(material => material.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                        ?? throw new AgentException($"There is no material \"{name}\". get_shot tells what is in use, and the tool's description names the others."),
+                },
                 Paint = what.Text("paint")?.ToLowerInvariant() ?? look.Paint,
                 Cover = what.Number("cover") ?? look.Cover,
                 Gloss = what.Number("gloss") ?? look.Gloss,

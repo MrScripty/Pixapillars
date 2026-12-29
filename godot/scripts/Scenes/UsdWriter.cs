@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Text;
+using Pixapillars.Shading;
 
 namespace Pixapillars.Scenes;
 
@@ -61,7 +62,7 @@ public static class UsdWriter
             Remember(LightLink.Floor, $"/{root}/Objects/{floor}");
         }
 
-        var materials = new Dictionary<(UsdSurface, Look), string>();
+        var materials = new Dictionary<(UsdSurface, Look, UsdNodes?), string>();
         var inMaterials = new Names();
         to.Write("    def Scope \"Objects\"\n    {\n");
         for (var index = 0; index < prims.Length; index++)
@@ -72,7 +73,7 @@ public static class UsdWriter
             foreach (var (mesh, surface) in item.Surfaces)
             {
                 // The color correction of a look can't be written, so looks that differ only there share a material.
-                var key = (surface, item.Look with { Grade = null });
+                var key = (surface, item.Look with { Grade = null }, item.Nodes.GetValueOrDefault(mesh));
                 if (!materials.TryGetValue(key, out var material))
                 {
                     materials[key] = material = inMaterials.For($"{item.Name} {mesh}");
@@ -87,7 +88,7 @@ public static class UsdWriter
         if (floor is not null)
         {
             const float Half = FloorEdge / 2;
-            var key = (new UsdSurface { Tint = stage.Floor!.Value, Roughness = 0.9f }, Look.Unset);
+            var key = (new UsdSurface { Tint = stage.Floor!.Value, Roughness = 0.9f }, Look.Unset, (UsdNodes?)null);
             materials[key] = inMaterials.For("Floor");
             WriteMesh(
                 to,
@@ -97,9 +98,9 @@ public static class UsdWriter
         }
 
         to.Write("    }\n    def Scope \"Materials\"\n    {\n");
-        foreach (var ((surface, look), name) in materials)
+        foreach (var ((surface, look, nodes), name) in materials)
         {
-            WriteMaterial(to, $"/{root}/Materials/{name}", name, surface, look);
+            WriteMaterial(to, $"/{root}/Materials/{name}", name, surface, look, nodes);
         }
 
         to.Write("    }\n    def Scope \"Lights\"\n    {\n");
@@ -139,6 +140,28 @@ public static class UsdWriter
 
             list.Add(path);
         }
+    }
+
+    /// <summary>
+    /// Writes materials made of nodes for objects of another file. What depends on the object is put in there. Returns for each its
+    /// path, and whether it builds on what the object has of its own.
+    /// </summary>
+    public static IReadOnlyList<(string Path, bool HasOwn)> WriteMaterials(TextWriter to, IReadOnlyList<(UsdSurface Mean, Look Look, ShaderNetwork Network)> materials)
+    {
+        const string Root = "Pixapillars";
+        Head(to, Root);
+        to.Write($"def Scope \"{Root}\"\n{{\n    def Scope \"Materials\"\n    {{\n");
+        var names = new Names();
+        var made = new List<(string, bool)>();
+        foreach (var (mean, look, network) in materials)
+        {
+            var name = names.For(network.Name);
+            WriteMaterial(to, $"/{Root}/Materials/{name}", name, mean, look, new UsdNodes(network, null, Matrix4x4.Identity));
+            made.Add(($"/{Root}/Materials/{name}", FileGraphs.Of(network, new FileObject { IsOwnLater = true }).Nodes.Any(node => node.Own is not (null or "normal"))));
+        }
+
+        to.Write("    }\n}\n");
+        return made;
     }
 
     /// <summary>A name that USD accepts: Latin letters, digits and underscores, not starting with a digit.</summary>
@@ -199,15 +222,21 @@ public static class UsdWriter
 
     private static bool IsOne(Vector3 scale) => Vector3.Abs(scale - Vector3.One) is var off && Math.Max(off.X, Math.Max(off.Y, off.Z)) <= Nothing;
 
-    private static void WriteMaterial(TextWriter to, string path, string name, UsdSurface surface, Look look)
+    private static void WriteMaterial(TextWriter to, string path, string name, UsdSurface surface, Look look, UsdNodes? nodes = null)
     {
+        var graph = nodes is null ? null : FileGraphs.Of(nodes.Network, new FileObject { Own = nodes.Own, IsOwnLater = nodes.Own is null, IsMeasured = true, IsTurned = nodes.Own is null, Look = look });
         var cover = look.Paint is null ? 0 : look.Cover ?? 1;
         var paint = look.Paint is null ? Vector3.Zero : Places.Linear(look.Paint) * cover;
         var tint = surface.Tint * (1 - cover);
         var glow = look.Glow ?? 0;
         var (gloss, metal) = (look.Gloss ?? 0, look.Metal ?? 0);
         const string Inside = "                ";
-        to.Write($"        def Material \"{name}\"\n        {{\n            token outputs:surface.connect = <{path}/Surface.outputs:surface>\n");
+        to.Write($"        def Material \"{name}\"{(graph is null ? string.Empty : UsdShadeWriter.Schema("        "))}\n        {{\n            token outputs:surface.connect = <{path}/Surface.outputs:surface>\n");
+        if (graph is not null)
+        {
+            UsdShadeWriter.WriteOutput(to, graph, path, "            ");
+        }
+
         to.Write($"            def Shader \"Surface\"\n            {{\n{Inside}uniform token info:id = \"UsdPreviewSurface\"\n{Inside}token outputs:surface\n");
 
         var hasColors = surface.Colors is not null;
@@ -260,9 +289,10 @@ public static class UsdWriter
             to.Write($"{Inside}normal3f inputs:normal.connect = <{path}/Bumps.outputs:rgb>\n");
         }
 
-        if (look.Varnish is > 0 and var varnish && !surface.IsUnlit)
+        var varnish = look.Varnish ?? 0;
+        if ((varnish > 0 || surface.Coat > 0) && !surface.IsUnlit)
         {
-            to.Write($"{Inside}float inputs:clearcoat = {Number(varnish)}\n{Inside}float inputs:clearcoatRoughness = {Number(Smoothest)}\n");
+            to.Write($"{Inside}float inputs:clearcoat = {Number(Math.Max(varnish, surface.Coat))}\n{Inside}float inputs:clearcoatRoughness = {Number(surface.Coat > varnish ? Math.Max(surface.CoatRoughness, Smoothest) : Smoothest)}\n");
         }
 
         to.Write("            }\n");
@@ -306,6 +336,26 @@ public static class UsdWriter
         if (hasPoints)
         {
             Reader("PointColors", "float3", "displayColor");
+        }
+
+        if (graph is not null)
+        {
+            var given = new Dictionary<string, IReadOnlyList<float>>(StringComparer.Ordinal);
+            foreach (var (space, matrix) in new[] { (FileGraph.InObject, nodes!.Home), (FileGraph.InScene, Matrix4x4.Identity) })
+            {
+                given[$"{space}_x"] = [matrix.M11, matrix.M21, matrix.M31];
+                given[$"{space}_y"] = [matrix.M12, matrix.M22, matrix.M32];
+                given[$"{space}_z"] = [matrix.M13, matrix.M23, matrix.M33];
+                given[$"{space}_shift"] = [matrix.M41, matrix.M42, matrix.M43];
+
+                // Which way a surface faces is stretched the other way round.
+                var facing = Matrix4x4.Transpose(Matrix4x4.Invert(matrix with { M41 = 0, M42 = 0, M43 = 0 }, out var back) ? back : Matrix4x4.Identity);
+                given[$"{space}_nx"] = [facing.M11, facing.M21, facing.M31];
+                given[$"{space}_ny"] = [facing.M12, facing.M22, facing.M32];
+                given[$"{space}_nz"] = [facing.M13, facing.M23, facing.M33];
+            }
+
+            UsdShadeWriter.Write(to, graph, path, "            ", given, file => $"./{file}");
         }
 
         to.Write("        }\n");

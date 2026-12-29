@@ -35,7 +35,7 @@ public static class UsdHelperTests
         })),
     ];
 
-    private static UsdHelper Helper(string python) => new(python, Path.Combine(Here(), "..", "usd", "pixusd"));
+    internal static UsdHelper Helper(string python) => new(python, Path.Combine(Here(), "..", "usd", "pixusd"));
 
     private static string Here([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
 
@@ -169,6 +169,11 @@ public static class UsdHelperTests
             Check.True(Whole.Contains(from, StringComparison.Ordinal), from);
             await Check.Throws<UsdException>(() => ReadAsync(Whole.Replace(from, to, StringComparison.Ordinal)), to);
         }
+
+        var strange = await ReadAsync(Whole.Replace("\"name\":\"Red\"", """"
+            "name":"Red","path":"/M","network":{"id":"a","name":"A","nodes":[{"id":"m","kind":"mix","inputs":[{"name":"mix","value":[1e20]}]}]}
+            """".Trim(), StringComparison.Ordinal));
+        Check.True(strange.Materials[0] is { Network: null, Color: not null } && strange.Missing.Single().Path == "/M", "strange nodes take nothing else with them");
 
         File.Delete(model);
         await Check.Throws<UsdException>(() => ReadAsync(Whole), "no shape");

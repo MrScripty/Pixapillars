@@ -419,6 +419,8 @@ public partial class PopoverLayer : Control
         AddChild(_panel);
     }
 
+    public bool IsOpen => _anchor is not null;
+
     public bool IsOpenFor(Control anchor) => _anchor == anchor;
 
     /// <summary>Shows content next to its anchor, as wide as that unless a width is given.</summary>
@@ -443,7 +445,19 @@ public partial class PopoverLayer : Control
         Fit();
         _shown = Motion.Reduced ? 1 : 0;
         Apply();
+        _scroll.ScrollVertical = 0;
         (focus ?? content.GetChildren().OfType<Button>().FirstOrDefault(button => !button.Disabled))?.GrabFocus(true);
+        if (focus is not null)
+        {
+            // Once its rows have their places.
+            Callable.From(() =>
+            {
+                if (IsInstanceValid(focus) && _scroll.IsAncestorOf(focus))
+                {
+                    _scroll.EnsureControlVisible(focus);
+                }
+            }).CallDeferred();
+        }
     }
 
     /// <summary>
@@ -453,7 +467,7 @@ public partial class PopoverLayer : Control
     private void Fit()
     {
         var wanted = Math.Min(_most, _content!.GetCombinedMinimumSize().Y);
-        if (wanted == _wanted)
+        if (wanted == _wanted || !IsInstanceValid(_anchor))
         {
             return;
         }
@@ -481,15 +495,27 @@ public partial class PopoverLayer : Control
         // While it fades, clicks belong to what is below.
         MouseFilter = MouseFilterEnum.Ignore;
         MouseBehaviorRecursive = MouseBehaviorRecursiveEnum.Disabled;
-        _anchor.GrabFocus(true);
+        var anchor = _anchor;
         _anchor = null;
+
+        // What it was opened from can be gone by now.
+        if (IsInstanceValid(anchor) && anchor.IsInsideTree())
+        {
+            anchor.GrabFocus(true);
+        }
     }
 
     public override void _GuiInput(InputEvent @event)
     {
-        if (@event is InputEventMouseButton { Pressed: true })
+        if (@event is InputEventMouseButton { Pressed: true } button)
         {
-            Close();
+            // Turning the wheel at the end of the list goes on to here.
+            var isWheel = button.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown or MouseButton.WheelLeft or MouseButton.WheelRight;
+            if (!isWheel || !_panel.GetRect().HasPoint(button.Position))
+            {
+                Close();
+            }
+
             AcceptEvent();
         }
     }

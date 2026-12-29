@@ -223,6 +223,9 @@ class Geometry:
 
     def _part(self, path, material, packed, is_left=False):
         points, normals, extra, corners = packed
+        if self.materials.list[material].get("uses", {}).get("measured"):
+            # Its patterns lie in the mesh's own space, which is lost when it becomes a part of an object.
+            extra = {**extra, "home": points.copy(), "home_normals": normals.copy()}
         return Part(path, material, points, normals, extra, corners[:, ::-1] if is_left else corners)
 
     def _divide(self, mesh, surface):

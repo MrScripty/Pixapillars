@@ -43,9 +43,9 @@ public sealed partial class UsdCard : MarginContainer
         }
         else if (waits)
         {
-            _title.Text = "USD files need OpenUSD";
+            _title.Text = MaterialFiles.CanBe(_usd.Waiting!) ? "MaterialX files need OpenUSD" : "USD files need OpenUSD";
             _detail.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            _detail.Text = "It is free and made by Pixar and others. It is downloaded once, about 60 MB, into the folder of Pixapillars.";
+            _detail.Text = "It is free and made by Pixar and others. It is downloaded once, about 70 MB, into the folder of Pixapillars.";
         }
 
         (_bar.Visible, _get.Visible) = (!waits, waits);
