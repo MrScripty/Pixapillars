@@ -176,9 +176,14 @@ public static class ClientTests
 
             JsonObject Model(string id, string type, string folder) => new()
             {
-                ["id"] = id, ["modelType"] = type, ["modelDir"] = folder, ["adapter"] = false, ["sizeBytes"] = 1,
+                ["id"] = id,
+                ["modelType"] = type,
+                ["modelDir"] = folder,
+                ["adapter"] = false,
+                ["sizeBytes"] = 1,
                 ["artifact"] = new JsonObject { ["state"] = "complete" },
-                ["inputModalities"] = new JsonArray(), ["outputModalities"] = new JsonArray(),
+                ["inputModalities"] = new JsonArray(),
+                ["outputModalities"] = new JsonArray(),
             };
             var flux = Model("diffusion/flux/x--flux-3-image-klein-gguf__files_1", "diffusion", Folder("flux", "flux-3-image-klein-Q8_0.gguf"));
             var encoder = Model("vlm/qwen", "vlm", Folder("qwen", "Qwen3VL-4B-Instruct-Q8_0.gguf"));
@@ -298,8 +303,13 @@ public static class ClientTests
 
                 return new JsonObject
                 {
-                    ["id"] = id, ["modelType"] = type, ["modelDir"] = folder, ["sizeBytes"] = 1000, ["artifact"] = new JsonObject { ["state"] = "complete" },
-                    ["inputModalities"] = new JsonArray(input), ["outputModalities"] = new JsonArray(output),
+                    ["id"] = id,
+                    ["modelType"] = type,
+                    ["modelDir"] = folder,
+                    ["sizeBytes"] = 1000,
+                    ["artifact"] = new JsonObject { ["state"] = "complete" },
+                    ["inputModalities"] = new JsonArray(input),
+                    ["outputModalities"] = new JsonArray(output),
                 };
             }
 

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Checks the layout, builds and tests. Budget: 1 minute (measured: about 15 seconds).
+# Whether the app starts is left to the pull request, which checks everything.
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+pushes=0
+while read -r ref tip _; do
+    [[ "${ref}" == refs/tags/* || "${tip}" =~ ^0+$ ]] && continue
+    pushes=1
+    [[ "${tip}" == "$(git rev-parse HEAD)" ]] || printf '[note] %s is not what is checked out, but the checks look at that.\n' "${ref}"
+done
+((pushes)) || exit 0
+git diff --quiet HEAD || printf '[note] The checks include changes that are not committed.\n'
+exec "${root}/tools/check.sh" push

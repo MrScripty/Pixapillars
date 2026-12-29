@@ -193,15 +193,15 @@ public sealed record Shot(string Id, string Name, Viewpoint View)
     {
         if (Light is { } light)
         {
+            scene = scene with { Light = light.Light };
             scene = scene.With(piece => light.Lamps.ContainsKey(piece.Id) && piece.Lamp is not null, piece =>
-                light.Lamps[piece.Id] is var state ? piece with { Lamp = state.Lamp, Placement = state.Placement, Hidden = state.Hidden } : piece)
-                with { Light = light.Light };
+                light.Lamps[piece.Id] is var state ? piece with { Lamp = state.Lamp, Placement = state.Placement, Hidden = state.Hidden } : piece);
         }
 
         if (Looks is { } looks)
         {
-            scene = scene.With(piece => looks.Own.ContainsKey(piece.Id), piece => piece with { Look = looks.Own[piece.Id] })
-                with { Look = looks.Look, GroupLooks = looks.GroupLooks, Rules = looks.Rules };
+            scene = scene with { Look = looks.Look, GroupLooks = looks.GroupLooks, Rules = looks.Rules };
+            scene = scene.With(piece => looks.Own.ContainsKey(piece.Id), piece => piece with { Look = looks.Own[piece.Id] });
         }
 
         return Grade is { } grade ? scene with { Grade = grade } : scene;
@@ -240,15 +240,16 @@ public sealed record Shot(string Id, string Name, Viewpoint View)
         if (Light is not null)
         {
             // A lamp added here is there for the other shots too, but switched off.
+            scene = scene with { Light = before.Light };
             scene = scene.With(piece => piece.Lamp is not null, piece => before.Find(piece.Id) is { } old
                 ? piece with { Lamp = old.Lamp, Placement = old.Placement, Hidden = old.Hidden }
-                : piece with { Hidden = true }) with { Light = before.Light };
+                : piece with { Hidden = true });
         }
 
         if (Looks is not null)
         {
-            scene = scene.With(_ => true, piece => before.Find(piece.Id) is { } old ? piece with { Look = old.Look } : piece)
-                with { Look = before.Look, GroupLooks = before.GroupLooks, Rules = before.Rules };
+            scene = scene with { Look = before.Look, GroupLooks = before.GroupLooks, Rules = before.Rules };
+            scene = scene.With(_ => true, piece => before.Find(piece.Id) is { } old ? piece with { Look = old.Look } : piece);
         }
 
         return Grade is null ? scene : scene with { Grade = before.Grade };

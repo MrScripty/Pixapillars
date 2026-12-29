@@ -28,3 +28,4 @@ bin/
 obj/
 exports/
 .launcher-state/
+redistributable/

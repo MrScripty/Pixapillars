@@ -1,0 +1,68 @@
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A pull request is checked as it will be once merged. The history is there to look at each commit.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore Godot and packages
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            redistributable
+            ~/.nuget/packages
+          key: ${{ runner.os }}-${{ hashFiles('launcher.sh', 'godot/**/*.csproj') }}
+      - name: Get Godot
+        run: ./launcher.sh --get-godot
+
+      - name: Check the commits
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          TIP: ${{ github.event.pull_request.head.sha }}
+        run: tools/check.sh commits "$BASE" "$TIP"
+      - name: Check the scripts
+        run: shellcheck launcher.sh tools/check.sh .githooks/*
+      - name: Check the layout of the code
+        run: tools/check.sh format
+      - name: Build
+        run: ./launcher.sh --build
+      - name: Test
+        run: ./launcher.sh --test
+      - name: Check that the app starts
+        run: ./launcher.sh --smoke
+
+      - name: Keep Godot and packages for later runs
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            redistributable
+            ~/.nuget/packages
+          key: ${{ steps.cache.outputs.cache-primary-key }}
