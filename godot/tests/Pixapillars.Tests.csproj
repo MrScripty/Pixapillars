@@ -18,6 +18,7 @@
     <Compile Include="../scripts/Crawl/**/*.cs" LinkBase="Crawl" />
     <Compile Include="../scripts/Scenes/**/*.cs" LinkBase="Scenes" />
     <Compile Include="../scripts/Grading/**/*.cs" LinkBase="Grading" />
+    <Compile Include="../scripts/Tracking/**/*.cs" LinkBase="Tracking" />
     <Content Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

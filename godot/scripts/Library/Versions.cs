@@ -7,18 +7,19 @@ public static class Versions
     public static IReadOnlyList<GalleryImage> Of(GalleryImage image)
     {
         var wall = image.Wall;
-        var root = Root(image);
-        return wall.Images.Where(other => Root(other) == root).OrderBy(other => other.Number).ToArray();
+        var root = First(image).Id;
+        return wall.Images.Where(other => First(other).Id == root).OrderBy(other => other.Number).ToArray();
+    }
 
-        string Root(GalleryImage from)
+    /// <summary>The image it all began with, as far as it is still there.</summary>
+    public static GalleryImage First(GalleryImage image)
+    {
+        // An image can't be changed from a newer one, so this ends.
+        while (image.Change is { } change && image.Wall.Find(change.Of) is { } before && before.Number < image.Number)
         {
-            // An image can't be changed from a newer one, so this ends.
-            while (from.Change is { } change && wall.Find(change.Of) is { } before && before.Number < from.Number)
-            {
-                from = before;
-            }
-
-            return from.Id;
+            image = before;
         }
+
+        return image;
     }
 }

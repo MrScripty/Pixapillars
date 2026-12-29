@@ -8,6 +8,9 @@ public sealed record AppPaths(string Root)
 
     public string Projects => Path.Combine(Gallery, "projects");
 
+    /// <summary>Statuses, versions and notes, in a folder for each project.</summary>
+    public string Tracking => Path.Combine(Gallery, "tracking");
+
     /// <summary>Copies of projects' files for other programs.</summary>
     public string Exports => Path.Combine(Gallery, "exports");
 
