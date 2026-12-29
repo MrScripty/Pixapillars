@@ -15,7 +15,7 @@ public sealed class Textures(string folder)
     private const int Largest = 4096;
     private const long LargestFile = 200_000_000;
 
-    public static IReadOnlyList<string> Extensions { get; } = [".png", ".jpg", ".jpeg", ".webp", ".exr", ".hdr"];
+    public static IReadOnlyList<string> Extensions { get; } = [".png", ".jpg", ".jpeg", ".webp", ".exr", ".hdr", ".tga", ".bmp"];
 
     public static bool CanBe(string path) => Extensions.Contains(Path.GetExtension(path).ToLowerInvariant());
 
@@ -30,7 +30,7 @@ public sealed class Textures(string folder)
         var extension = Path.GetExtension(path).ToLowerInvariant();
         if (!Extensions.Contains(extension) || new FileInfo(path) is not { Exists: true, Length: <= LargestFile and > 0 })
         {
-            throw new InvalidDataException("This file can't be used. A texture is a PNG, JPG, WebP, EXR or HDR image.");
+            throw new InvalidDataException("This file can't be used. A texture is a PNG, JPG, WebP, EXR, HDR, TGA or BMP image.");
         }
 
         using var image = Image.LoadFromFile(path);

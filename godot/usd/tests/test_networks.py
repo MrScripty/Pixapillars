@@ -6,6 +6,8 @@ import sys
 import tempfile
 import unittest
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from pixusd import networks  # noqa: E402
@@ -40,6 +42,11 @@ KINDS = [
     kind("texcoord", [], [("out", "vector2")], []),
     kind("separate3", [("in", "color3", "value")], [("outr", "float"), ("outg", "float"), ("outb", "float")], []),
     kind("magnitude", [("in", None, "value")], [("out", "float")], ALL[1:3]),
+    kind("mix", [("fg", None, "value"), ("bg", None, "value"), ("mix", "float", "value")]),
+    kind("add", [("in1", None, "value"), ("in2", None, "value")]),
+    kind("ifgreater", [("value1", "float", "value"), ("value2", "float", "value"), ("in1", None, "value"), ("in2", None, "value")]),
+    kind("separate2", [("in", "vector2", "value")], [("outx", "float"), ("outy", "float")], []),
+    kind("facingratio", [("normal", "vector3", "value"), ("invert", "float", "choice")], [("out", "float")], []),
     kind("mix_surface", [("fg", "surfaceshader", "value"), ("bg", "surfaceshader", "value"), ("mix", "float", "value")], [("out", "surfaceshader")], []),
 ]
 
@@ -65,6 +72,69 @@ class Networks(unittest.TestCase):
         self.notes = [note["words"] for note in self.result["missing"]]
         self.nodes = {node["id"]: node for node in self.result["materials"][0]["nodes"]} if self.result["materials"] else {}
         return self.nodes
+
+    def note_of(self, words):
+        self.assertTrue(any(words in note for note in self.notes), self.notes)
+
+    def test_one_number_of_several_stays_one(self):
+        self.read(material("""<texcoord name="t" type="vector2"/><separate2 name="p" type="multioutput"><input name="in" type="vector2" nodename="t"/></separate2>
+            <convert name="c" type="color3"><input name="in" type="float" nodename="p" output="outx"/></convert>
+            <standard_surface name="s" type="surfaceshader"><input name="base_color" type="color3" nodename="c"/></standard_surface>"""))
+        wire = self.surface()["inputs"][0]
+        self.assertEqual("outx", wire["output"], "not the whole place")
+        self.read(material("""<texcoord name="t" type="vector2"/><separate2 name="p" type="multioutput" pixapillars_between="true"><input name="in" type="vector2" nodename="t"/></separate2>
+            <standard_surface name="s" type="surfaceshader"><input name="metalness" type="float" nodename="p" output="outx"/></standard_surface>"""))
+        self.assertEqual("t", self.surface()["inputs"][0]["from"], "the app does this by itself")
+
+    def test_a_mix_with_an_amount_for_each_part(self):
+        self.read(material("""<mix name="x" type="color3"><input name="fg" type="color3" value="1, 1, 1"/><input name="bg" type="color3" value="0, 0, 1"/><input name="mix" type="color3" value="1, 0, 0.5"/></mix>
+            <standard_surface name="s" type="surfaceshader"><input name="base_color" type="color3" nodename="x"/></standard_surface>"""))
+        nodes = {node["id"]: node for node in self.nodes.values()}
+
+        def made(entry):
+            if entry.get("value"):
+                return np.array(entry["value"] * (3 if len(entry["value"]) == 1 else 1))
+            node = nodes[entry["from"]]
+            one, two = (made(next(given for given in node["inputs"] if given["name"] == name)) for name in ("in1", "in2"))
+            return {"add": one + two, "multiply": one * two, "subtract": one - two}[node["kind"]]
+
+        self.assertTrue(np.allclose([1, 0, 1], made(self.surface()["inputs"][0])))
+
+    def test_opacity_of_gltf_counts_only_when_it_says_so(self):
+        for mode, expected in (("", 1.0), ("""<input name="alpha_mode" type="integer" value="2"/>""", 0.3), ("""<input name="alpha_mode" type="integer" value="1"/>""", 0.0)):
+            self.read(material(f"""<gltf_pbr name="s" type="surfaceshader"><input name="alpha" type="float" value="0.3"/>{mode}</gltf_pbr>"""))
+            found = [entry["value"] for entry in self.surface()["inputs"] if entry["name"] == "opacity"]
+            self.assertEqual(expected, found[0][0] if found else 1.0, mode)
+
+    def test_a_preview_surface_has_no_direction_of_its_own(self):
+        self.read(material("""<UsdPreviewSurface name="s" type="surfaceshader"><input name="diffuseColor" type="color3" value="1, 0, 0"/></UsdPreviewSurface>"""))
+        self.assertNotIn("normal", [entry["name"] for entry in self.surface()["inputs"]])
+        self.read(material("""<normal name="n" type="vector3"/><UsdPreviewSurface name="s" type="surfaceshader"><input name="normal" type="vector3" nodename="n"/></UsdPreviewSurface>"""))
+        wire = next(entry for entry in self.surface()["inputs"] if entry["name"] == "normal")
+        self.assertEqual("normalmap", self.nodes[wire["from"]]["kind"], "it is seen from the surface")
+
+    def test_what_the_app_would_refuse_is_made_whole(self):
+        self.read(material("""<multiply name="a" type="float"><input name="in1" type="float" value="1e20"/></multiply><nonsense name="b" type="color3"><input name="my.input name" type="float" value="1"/></nonsense>
+            <standard_surface name="s" type="surfaceshader"><input name="metalness" type="float" nodename="a"/><input name="base_color" type="color3" nodename="b"/></standard_surface>"""))
+        self.assertEqual([1e9], self.nodes["a"]["inputs"][0]["value"])
+        self.assertEqual("my_input_name", self.nodes["b"]["inputs"][0]["name"])
+
+    def test_one_bad_material_leaves_the_others(self):
+        self.read(material("""<image name="i" type="color3"><input name="file" type="filename" value="1e300"/></image><constant name="c" type="color3"><input name="value" type="color3" value="1e300, 0, 0" colorspace="srgb_texture"/></constant>
+            <standard_surface name="t" type="surfaceshader"><input name="base_color" type="color3" nodename="c"/></standard_surface>
+            <surfacematerial name="Bad" type="material"><input name="surfaceshader" type="surfaceshader" nodename="t"/></surfacematerial>
+            <standard_surface name="s" type="surfaceshader"/>"""))
+        self.assertEqual(["M"], [found["name"] for found in self.result["materials"]])
+        self.note_of("can't be read")
+
+    def test_a_file_includes_only_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkfifo(os.path.join(folder, "pipe.mtlx"))
+            path = os.path.join(folder, "a.mtlx")
+            with open(path, "w", encoding="utf-8") as file:
+                file.write('<?xml version="1.0"?><materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="pipe.mtlx"/></materialx>')
+            with self.assertRaises(networks.Unknown):
+                networks.open_file(path)
 
     def surface(self):
         return next(node for node in self.nodes.values() if node["kind"] == "standard_surface")

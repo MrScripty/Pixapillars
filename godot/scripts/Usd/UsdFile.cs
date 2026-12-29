@@ -177,6 +177,17 @@ public sealed record UsdFile
                 throw new UsdException("The program that reads USD doesn't fit this app. Run ./launcher.sh --get-usd again.");
             }
 
+            // One material with something strange in it is no reason to refuse the rest.
+            var odd = (file.Materials ?? []).Where(material => material?.Network is { IsValid: false }).ToHashSet();
+            if (odd.Count > 0)
+            {
+                file = file with
+                {
+                    Materials = file.Materials!.Select(material => odd.Contains(material) ? material with { Network = null } : material).ToArray(),
+                    Missing = [.. file.Missing ?? [], .. odd.Select(material => new UsdNote(material.Path ?? "/", "Its nodes can't be used here, so it is shown with its plain values", "approximated"))],
+                };
+            }
+
             return file.IsWhole(folder) ? file : throw new UsdException("What was read from this file isn't whole.");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)

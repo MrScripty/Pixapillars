@@ -51,6 +51,33 @@ public static class Glb
     /// <exception cref="InvalidDataException">The file isn't a GLB this app can read.</exception>
     public static JsonObject Describe(ReadOnlySpan<byte> glb) => Read(glb).Document;
 
+    /// <summary>
+    /// Whether it has an image of its bumps but doesn't say how that lies on a surface. The engine would make something up then.
+    /// </summary>
+    /// <param name="glb">The file. What isn't one needs nothing.</param>
+    /// <param name="isBumpy">Whether a material has such an image that isn't in this file, by its name.</param>
+    public static bool NeedsTangents(ReadOnlySpan<byte> glb, Func<string, bool> isBumpy)
+    {
+        const int Start = HeaderLength + ChunkHeaderLength;
+        if (glb.Length < Start || BinaryPrimitives.ReadUInt32LittleEndian(glb[(HeaderLength + 4)..]) != JsonChunk
+            || BinaryPrimitives.ReadUInt32LittleEndian(glb[HeaderLength..]) is var length && length > glb.Length - Start)
+        {
+            return false;
+        }
+
+        try
+        {
+            var document = JsonNode.Parse(glb.Slice(Start, (int)length));
+            var bumpy = (document?["materials"] as JsonArray ?? []).Select(material => material?["normalTexture"] is not null || (material?["name"]?.GetValue<string>() is { } name && isBumpy(name))).ToArray();
+            return bumpy.Contains(true) && (document?["meshes"] as JsonArray ?? []).SelectMany(mesh => mesh?["primitives"] as JsonArray ?? [])
+                .Any(part => part?["attributes"]?["TANGENT"] is null && part?["material"]?.GetValue<int>() is { } number && number >= 0 && number < bumpy.Length && bumpy[number]);
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException)
+        {
+            return false;
+        }
+    }
+
     private static (JsonObject Document, byte[] Binary) Read(ReadOnlySpan<byte> glb)
     {
         if (glb.Length < HeaderLength + ChunkHeaderLength

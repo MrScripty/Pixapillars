@@ -132,12 +132,23 @@ def Scope "Pixapillars"
                     float inputs:mix.connect = </Pixapillars/Materials/Marble/MaterialX/veins.outputs:out>
                     color3f outputs:out
                 }
+                def Shader "Own_normal" (
+                    customData = {
+                        string pixapillars_own = "normal"
+                    }
+                )
+                {
+                    uniform token info:id = "ND_normal_vector3"
+                    string inputs:space = "world"
+                    float3 outputs:out
+                }
                 def Shader "surface"
                 {
                     uniform token info:id = "ND_standard_surface_surfaceshader"
                     color3f inputs:base_color.connect = </Pixapillars/Materials/Marble/MaterialX/mix.outputs:out>
                     float inputs:specular_roughness = 0.180000007
                     float inputs:coat = 0.400000006
+                    float3 inputs:normal.connect = </Pixapillars/Materials/Marble/MaterialX/Own_normal.outputs:out>
                     token outputs:out
                 }
             }
@@ -164,16 +175,27 @@ def Scope "Pixapillars"
                 float3 inputs:object_x = (1, 0, 0)
                 float3 inputs:object_y = (0, 1, 0)
                 float3 inputs:object_z = (0, 0, 1)
-                float3 inputs:scene_x = (1, 0, 0)
-                float3 inputs:scene_y = (0, 1, 0)
-                float3 inputs:scene_z = (0, 0, 1)
+                float3 inputs:scene_nx = (1, 0, 0)
+                float3 inputs:scene_ny = (0, 1, 0)
+                float3 inputs:scene_nz = (0, 0, 1)
                 token outputs:surface.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/surface.outputs:out>
+                def Shader "Own_normal" (
+                    customData = {
+                        string pixapillars_own = "normal"
+                    }
+                )
+                {
+                    uniform token info:id = "ND_normal_vector3"
+                    string inputs:space = "world"
+                    float3 outputs:out
+                }
                 def Shader "snow"
                 {
                     uniform token info:id = "ND_standard_surface_surfaceshader"
                     color3f inputs:base_color = (0.860000014, 0.889999986, 0.939999998)
                     float inputs:specular_roughness = 0.699999988
                     float inputs:subsurface = 0.300000012
+                    float3 inputs:normal.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/Own_normal.outputs:out>
                     color3f inputs:emission_color = (0.430000007, 0.444999993, 0.469999999)
                     float inputs:emission = 1
                     token outputs:out
@@ -207,16 +229,6 @@ def Scope "Pixapillars"
                     uniform token info:id = "ND_constant_float"
                     float inputs:value = 0
                     float outputs:out
-                }
-                def Shader "Own_normal" (
-                    customData = {
-                        string pixapillars_own = "normal"
-                    }
-                )
-                {
-                    uniform token info:id = "ND_normal_vector3"
-                    string inputs:space = "world"
-                    float3 outputs:out
                 }
                 def Shader "Own_glow" (
                     customData = {
@@ -274,21 +286,21 @@ def Scope "Pixapillars"
                 {
                     uniform token info:id = "ND_dotproduct_vector3"
                     float3 inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/normal.outputs:out>
-                    float3 inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.inputs:scene_x>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.inputs:scene_nx>
                     float outputs:out
                 }
                 def Shader "dotproduct_2"
                 {
                     uniform token info:id = "ND_dotproduct_vector3"
                     float3 inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/normal.outputs:out>
-                    float3 inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.inputs:scene_y>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.inputs:scene_ny>
                     float outputs:out
                 }
                 def Shader "dotproduct_3"
                 {
                     uniform token info:id = "ND_dotproduct_vector3"
                     float3 inputs:in1.connect = </Pixapillars/Materials/Snow_on_top/MaterialX/normal.outputs:out>
-                    float3 inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.inputs:scene_z>
+                    float3 inputs:in2.connect = </Pixapillars/Materials/Snow_on_top/MaterialX.inputs:scene_nz>
                     float outputs:out
                 }
                 def Shader "combine3"

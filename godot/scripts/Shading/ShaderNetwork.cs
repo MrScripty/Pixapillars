@@ -48,7 +48,7 @@ public sealed record NodeInput(string Name)
     public bool Equals(NodeInput? other) => other is not null && (Name, From, Output, Image) == (other.Name, other.From, other.Output, other.Image)
         && (Value is null ? other.Value is null : other.Value is not null && Value.SequenceEqual(other.Value));
 
-    public override int GetHashCode() => HashCode.Combine(Name, From, Output, Image, Value?.Count, Value?[0]);
+    public override int GetHashCode() => HashCode.Combine(Name, From, Output, Image, Hash.Of(Value));
 }
 
 /// <summary>One step of a network.</summary>
@@ -82,7 +82,7 @@ public sealed record ShaderNode(string Id, string Kind, float X = 0, float Y = 0
 
     public bool Equals(ShaderNode? other) => other is not null && (Id, Kind, X, Y, Type, Label) == (other.Id, other.Kind, other.X, other.Y, other.Type, other.Label) && Inputs.SequenceEqual(other.Inputs);
 
-    public override int GetHashCode() => HashCode.Combine(Id, Kind, X, Y, Type, Label, Inputs.Count);
+    public override int GetHashCode() => HashCode.Combine(Id, Kind, X, Y, Type, Label, Hash.Of(Inputs));
 }
 
 /// <summary>
@@ -105,6 +105,13 @@ public sealed record ShaderNetwork(string Id, string Name, IReadOnlyList<ShaderN
     };
 
     private int _hash;
+
+    /// <summary>A copy is about to become something else, so it has to find out by itself what tells it from others.</summary>
+    private ShaderNetwork(ShaderNetwork other) => (Id, Name, Nodes) = (other.Id, other.Name, other.Nodes);
+
+    /// <summary>Whether it looks different where the object stands elsewhere or is seen from another side.</summary>
+    [JsonIgnore]
+    public bool DependsOnScene => Nodes.Any(node => node.Kind is "facingratio" || (node.Kind is "position" or "normal" && node.Find("space")?.Value is [>= 0.5f, ..]));
 
     /// <summary>
     /// Whether its form is right. A kind of node that isn't known, a wire from nowhere or one that goes around in a circle don't make it
@@ -238,5 +245,20 @@ public sealed record ShaderNetwork(string Id, string Name, IReadOnlyList<ShaderN
         }
 
         return _hash;
+    }
+}
+
+/// <summary>One number for all entries of a list, which lists don't have by themselves.</summary>
+internal static class Hash
+{
+    public static int Of<T>(IReadOnlyList<T>? entries)
+    {
+        var hash = default(HashCode);
+        foreach (var entry in entries ?? [])
+        {
+            hash.Add(entry);
+        }
+
+        return hash.ToHashCode();
     }
 }

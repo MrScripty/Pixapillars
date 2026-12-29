@@ -152,7 +152,8 @@ The images of the project's groups, or those on the wall, are at the bottom: cli
   Nodes marked ≈ are simplified in Pixapillars; hold the mouse over the mark to read how. Images that you drop on the nodes become nodes.
 - **MaterialX files** (`.mtlx`) open in there too, under **More**, or by dropping them on the window: their materials are kept and can be
   used in every scene. **Save as a MaterialX file** writes a material with its images into `gallery/exports/Materials/`. What a file has that
-  can't be shown is listed, and nodes that aren't known stay in the material. An object's own colors are gray in such a file, since it knows no object.
+  can't be shown is listed, and nodes that aren't known stay in the material, but aren't written into
+  files again. An object's own colors are gray in such a file, since it knows no object.
 - **Rule**, in the Look panel, gives a look to every object that meets certain conditions, also to those you add later. A
   condition looks for words, such as "teapot", in names, groups, prompts and labels, or at the kind of object. **Add condition**
   adds up to nine more. All of them have to be met or any of them, and each can ask that the words are not there, as in "rim, but
@@ -363,7 +364,8 @@ These are the limits of what is shown:
 - One far light and one light all around are shown. Glass doesn't bend light.
 - Materials are shown as USD's own preview surface has them, or as their MaterialX nodes do, also when those are in a `.mtlx` file. The surfaces
   OpenPBR, glTF and Disney are shown as the nearest standard surface. Where images cut holes into a material of nodes, its plain surface is shown.
-  In **Export scene as USD** the nodes of such materials become images. In a layer they stay as they are.
+  In **Export scene as USD** the nodes of such materials become images. In a layer they stay as they are,
+  until the look of an object is changed: then its plain surface is used, which is said after saving.
 - Smooth surfaces (subdivision) are made of triangles once; Loop subdivision is shown without smoothing.
 - Cameras that are tilted sideways stand upright, and all shots have the proportions of the first.
 

@@ -11,6 +11,10 @@ public sealed partial class SceneStage
     private static readonly StringName AslantName = "is_aslant";
     private static readonly Lazy<ShaderMaterial> Nothing = new(() => new ShaderMaterial { Shader = new Shader { Code = "shader_type spatial;\nrender_mode unshaded;\nvoid fragment() { discard; }\n" } });
 
+    /// <summary>Whether a surface of an object looks different elsewhere, or from another side.</summary>
+    internal bool DependsOnScene(Piece piece) => _bodies.TryGetValue(piece.Id, out var body)
+        && body.Surfaces.Any(surface => surface.OfFile is { DependsOnScene: true } || surface.Dressed is { DependsOnScene: true });
+
     /// <summary>
     /// Draws the surfaces of an object that are made of nodes, by their numbers. The object must be shown. What a look changes on top isn't in it.
     /// </summary>

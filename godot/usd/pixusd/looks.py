@@ -6,8 +6,10 @@ import os
 import numpy as np
 from pxr import Gf, Sdf, Tf, Usd, UsdGeom, UsdShade
 
+from . import mtlx_files, networks
 from .geometry import IN_COPIES, bound_material, is_solid
 from .materials import MATERIALX, Materials
+from .missing import Missing
 
 # As the shaders of the app have it: smoother than this, a sun is a blinding dot.
 SMOOTHEST = 0.14
@@ -50,6 +52,7 @@ class Looks:
         self.time = writer.time
         self.scope = None
         self.made = {}
+        self.layers = {}
 
     def write(self, entries):
         # All of them are looked at first, since materials that are bound later change what is found.
@@ -59,6 +62,9 @@ class Looks:
                 continue
             look = dict(entry["look"])
             nodes = look.pop("material", None)
+            if nodes and "object" in self._needed(nodes) and any(inner.IsA(UsdGeom.PointInstancer) for inner in
+                                                                 Usd.PrimRange(self.writer.before.GetPrimAtPath(entry["path"]), Usd.TraverseInstanceProxies())):
+                self.writer.missed.add(entry["path"], "A pattern that is measured on the object is the same on each of its scattered copies in other programs")
             kinds = {(key, self._rows(path, nodes) if nodes else None) for path, key in parts}
             made = {kind: self._of_nodes(kind[0], look, nodes, kind[1]) if nodes else self._material(kind[0], look) for kind in sorted(kinds, key=str)}
             if len(made) == 1 and self._is_whole(entry["path"], {path for path, _ in parts}):
@@ -154,16 +160,20 @@ class Looks:
             prim = prim.GetParent()
         world = self.writer._world(prim) @ self.writer.change if prim else self.writer.change
         home = np.array(nodes["home"], dtype=np.float64).reshape(4, 4)
+        measured = []
+        for space, matrix in (("object", world @ home), ("scene", self.writer.change)):
+            # Which way a surface faces is stretched the other way round.
+            facing = np.linalg.pinv(matrix[:3, :3]).T
+            measured.append((space, *(matrix[:3, column] for column in range(3)), matrix[3, :3], *(facing[:, column] for column in range(3))))
         # Rounded, so that what only differs by calculating is the same.
-        return tuple((space, *(tuple(float(f"{part:.7g}") for part in matrix.reshape(-1)[[column, 4 + column, 8 + column]]) for column in range(3)), tuple(float(f"{part:.7g}") for part in matrix[3, :3]))
-                     for space, matrix in (("object", world @ home), ("scene", self.writer.change)))
+        return tuple((space, *(tuple(float(f"{part:.7g}") for part in row) for row in rows)) for space, *rows in measured)
 
     def _of_nodes(self, source, look, nodes, rows):
         """A material that a file beside the layer has, told what it needs to know of a surface."""
         file = f"./{self.writer.files}/{nodes['file']}"
         within = Sdf.Path(nodes["path"]).AppendChild(GROUP)
-        needed = self._needed(nodes)
-        key = (nodes["path"], json.dumps(look, sort_keys=True), source if nodes["own"] else None, tuple(row for row in rows if row[0] in needed))
+        needed, asks = self._needed(nodes), nodes["own"] or self._asks(nodes)
+        key = (nodes["path"], json.dumps(look, sort_keys=True), source if asks else None, tuple(row for row in rows if row[0] in needed))
         if key in self.made:
             return self.made[key]
         if nodes["own"]:
@@ -180,24 +190,46 @@ class Looks:
             material = UsdShade.Material.Define(self.stage, self._new(Sdf.Path(nodes["path"]).name))
             material.GetPrim().GetReferences().AddReference(file, nodes["path"])
             graph = UsdShade.NodeGraph(self.stage.GetPrimAtPath(material.GetPath().AppendChild(GROUP)))
+            if asks:
+                self._put_in(graph, source)
         for space, *values in rows:
-            for name, value in zip(("x", "y", "z", "shift"), values):
+            for name, value in zip(("x", "y", "z", "shift", "nx", "ny", "nz"), values):
                 entry = graph.GetInput(f"{space}_{name}")
                 if entry:
                     entry.Set(Gf.Vec3f(*value))
         self.made[key] = material
         return material
 
+    def _group(self, nodes):
+        if nodes["file"] not in self.layers:
+            # What is in a layer is gone when nobody has the layer.
+            self.layers[nodes["file"]] = Sdf.Layer.FindOrOpen(os.path.join(self.writer.folder, self.writer.files, nodes["file"]))
+        return self.layers[nodes["file"]].GetPrimAtPath(Sdf.Path(nodes["path"]).AppendChild(GROUP))
+
+    def _asks(self, nodes):
+        """Whether a material has something in it that the object has of its own, if only its bumps."""
+        return any(OWN in node.customData for node in self._group(nodes).nameChildren)
+
     def _needed(self, nodes):
         """Whether a material asks where points are on the object, in the scene, or both."""
-        layer = Sdf.Layer.FindOrOpen(os.path.join(self.writer.folder, self.writer.files, nodes["file"]))
-        graph = layer.GetPrimAtPath(Sdf.Path(nodes["path"]).AppendChild(GROUP))
+        graph = self._group(nodes)
         return {space for space in ("object", "scene") if any(name.startswith(f"inputs:{space}_") for name in graph.attributes.keys())}
+
+    def _read(self, known):
+        """What the app shows of a material as a plain surface."""
+        file = mtlx_files.source_of(known)
+        if file and self.writer.kinds:
+            try:
+                found = networks.of_file(mtlx_files.open_asset(file[0]), file[1], mtlx_files.finder(file[0]), self.writer.kinds, _Images(self.writer).take, Missing(), "", self.writer.change)
+                return Materials.of_surface(found["network"])
+            except Exception:
+                self.writer.missed.add(known.GetPath(), "Its MaterialX file can't be read, so what it had before is gray")
+        return Materials(_Images(self.writer), _Quiet(), self.time)._read(known)
 
     def _put_in(self, graph, source):
         """Gives the nodes what the object has of its own: images, colors on points, or one color."""
         if isinstance(source, str):
-            read = Materials(_Images(self.writer), _Quiet(), self.time)._read(UsdShade.Material(self.writer.before.GetPrimAtPath(source)))
+            read = self._read(UsdShade.Material(self.writer.before.GetPrimAtPath(source)))
         else:
             read = {"color": {"value": list(source)}} if source != ("points",) else {}
         made = {}
@@ -206,14 +238,16 @@ class Looks:
             if part is None:
                 continue
             found = read.get({"metalness": "metal", "normal": "bumps"}.get(part, part))
-            if part == "color" and source == ("points",):
+            if part == "color" and (source == ("points",) or found and found.get("points")):
                 made[prim.GetPath()] = self._shader(graph, "PointColors", "ND_geompropvalue_color3", [("geomprop", Sdf.ValueTypeNames.String, "displayColor")], "out", Sdf.ValueTypeNames.Color3f)
             elif found and "image" in found:
-                made[prim.GetPath()] = self._image(graph, part, found)
-            elif found and part != "normal":
+                made[prim.GetPath()] = self._image(graph, part, found, read.get("cut", 0))
+            elif found and part != "normal" and "value" in found:
                 value = found["value"]
                 numbers = value if isinstance(value, list) else [value] * 3
                 is_one = part in ("roughness", "metalness")
+                if part == "opacity" and read.get("cut"):
+                    numbers = [float(number > read["cut"]) for number in numbers]
                 UsdShade.Shader(prim).GetInput("value").Set(float(numbers[0]) if is_one else Gf.Vec3f(*numbers))
         for prim in graph.GetPrim().GetChildren():
             for entry in UsdShade.Shader(prim).GetInputs():
@@ -223,7 +257,7 @@ class Looks:
         for path in made:
             self.stage.GetPrimAtPath(path).SetActive(False)
 
-    def _image(self, graph, part, found):
+    def _image(self, graph, part, found, cut=0):
         """An image of the file as nodes, with what it is multiplied by and shifted. Returns the path of what comes out."""
         types = Sdf.ValueTypeNames
         name, channel = f"Own_{part}_image", found["channel"]
@@ -258,6 +292,9 @@ class Looks:
         if sizes[1] != (0.0 if kind == types.Float else Gf.Vec3f(0)):
             one = self._shader(graph, f"{name}_shifted", f"ND_add_{ends}", [("in1", kind, one), ("in2", kind, sizes[1])], "out", kind)
         if part == "opacity":
+            if cut and kind == types.Float:
+                # Holes have sharp rims.
+                one = self._shader(graph, f"{name}_cut", "ND_ifgreater_float", [("value1", types.Float, one), ("value2", types.Float, float(cut)), ("in1", types.Float, 1.0), ("in2", types.Float, 0.0)], "out", types.Float)
             return self._shader(graph, f"{name}_all", "ND_convert_float_color3", [("in", types.Float, one)], "out", types.Color3f) if kind == types.Float else one
         return one
 
@@ -304,9 +341,11 @@ class Looks:
                 for output in material.GetSurfaceOutputs():
                     # Descriptions for certain programs would be shown instead of this one.
                     if output.GetBaseName() != "surface" or output.GetFullName() != "outputs:surface":
+                        if output.HasConnectedSource() and self._has_nodes(known):
+                            self.writer.missed.add(source, "Its look is written on its plain surface. Its nodes from MaterialX aren't used there")
                         output.GetAttr().SetConnections([])
             if not surface:
-                surface = self._anew(material, Materials(_Images(self.writer), _Quiet(), self.time), known)
+                surface = self._anew(material, known)
         else:
             surface = self._surface(material)
             if source == ("points",):
@@ -318,6 +357,11 @@ class Looks:
         self._apply(material, surface, look, source)
         return material
 
+    @staticmethod
+    def _has_nodes(material):
+        shader = material.ComputeSurfaceSource("mtlx")[0]
+        return bool(shader) and (shader.GetIdAttr().Get() or "").startswith("ND_")
+
     def _surface(self, material):
         surface = self._node(material, "Surface", "UsdPreviewSurface")
         material.CreateSurfaceOutput().ConnectToSource(surface.CreateOutput("surface", Sdf.ValueTypeNames.Token))
@@ -328,9 +372,9 @@ class Looks:
         node.CreateIdAttr(kind)
         return node
 
-    def _anew(self, material, materials, known):
+    def _anew(self, material, known):
         """A preview surface with what the app shows of another kind of material."""
-        read = materials._read(known)
+        read = self._read(known)
         surface = self._surface(material)
         shader = known.ComputeSurfaceSource()[0] or known.ComputeSurfaceSource("mtlx")[0]
         kind = shader.GetIdAttr().Get() if shader else None

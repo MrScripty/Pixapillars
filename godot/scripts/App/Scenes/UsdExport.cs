@@ -92,9 +92,11 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
                 string[] places = [Path.GetDirectoryName(origin.File)!, Path.Combine(studio.Exports, AssetExport.SafeName(project.Name))];
                 var description = Path.Combine(folder, "edits.json");
                 await File.WriteAllTextAsync(description, edits.Write(places, fresh), cancellationToken);
+                var kinds = Path.Combine(folder, "kinds.json");
+                await File.WriteAllTextAsync(kinds, NodeKinds.Describe(), cancellationToken);
                 var steps = new Progress<UsdProgress>(step => studio.Usd.Report(title, step.Words, step.Total > 1 ? (float)step.Done / step.Total : null));
-                var saved = UsdSaved.Read(await UsdDesk.Helper(python).RunAsync(["write", description], steps, cancellationToken));
-                result = saved with { Missed = [.. saved.Missed, .. lost.Select(name => new UsdNote("/", $"The files of {name} are gone", "left out"))] };
+                var saved = UsdSaved.Read(await UsdDesk.Helper(python).RunAsync(["write", description, "--kinds", kinds], steps, cancellationToken));
+                result = saved with { Missed = [.. saved.Missed, .. lost] };
             }
             finally
             {
@@ -111,7 +113,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
     }
 
     /// <summary>Writes the files of what the USD file doesn't have, and says whose files are gone.</summary>
-    private async Task<(UsdFresh Fresh, IReadOnlyList<string> Lost)> FreshAsync(UsdEdits edits, Scene whole, string folder, CancellationToken cancellationToken)
+    private async Task<(UsdFresh Fresh, IReadOnlyList<UsdNote> Lost)> FreshAsync(UsdEdits edits, Scene whole, string folder, CancellationToken cancellationToken)
     {
         const string Objects = "objects.usda";
         var pictures = edits.Pictures.ToArray();
@@ -156,7 +158,8 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
             }
         }
 
-        var lost = whole.Pieces.Where(piece => work.Lost.Contains(piece.Id)).Select(piece => piece.Name).ToArray();
+        var lost = whole.Pieces.Where(piece => work.Lost.Contains(piece.Id)).Select(piece => new UsdNote("/", $"The files of {piece.Name} are gone", "left out"))
+            .Concat(whole.Pieces.Where(piece => work.Bare.Contains(piece.Id)).Select(piece => new UsdNote("/", $"The material of {piece.Name} couldn't be drawn, so it keeps the one before", "left out"))).ToArray();
         return (new UsdFresh(Path.GetFileName(folder), edits.HasNewObjects ? Objects : null, paths, copies, around) { Materials = materials }, lost);
     }
 
@@ -176,6 +179,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
                 if (piece.Picture is not { } name || studio.Desk.Find(name) is not { } image || assets.Shape(image) is not { } shape
                     || (await stage.BakeAsync(piece, shape, canvas, cancellationToken, onlyMean: true)).Values.FirstOrDefault() is not { } mean)
                 {
+                    work.Bare.Add(piece.Id);
                     continue;
                 }
 
@@ -272,7 +276,24 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
     /// <summary>Adds the nodes that an object's material is made of, and the images of what they look like.</summary>
     private async Task<UsdObject> WithNodesAsync(Work work, Piece piece, ShapeAsset shape, UsdObject made, Aabb box)
     {
-        var baked = await stage.BakeAsync(piece, shape, canvas, studio.Closing);
+        // Many objects can be the same but for where they stand, and each takes a second.
+        var key = (piece.Picture is { } picture ? studio.Desk.Find(picture)?.Shape?.File is { } model ? $"{picture} {model}" : null : null, made.Look.Material);
+        var canShare = key.Item1 is not null && !stage.DependsOnScene(piece);
+        if (!canShare || !work.Baked.TryGetValue(key, out var baked))
+        {
+            var saved = new Dictionary<int, UsdSurface>();
+            foreach (var (number, drawn) in await stage.BakeAsync(piece, shape, canvas, studio.Closing))
+            {
+                saved[number] = await work.SaveAsync($"{piece.Name} {made.Surfaces[number].Item1}", drawn);
+            }
+
+            baked = saved;
+            if (canShare)
+            {
+                work.Baked[key] = baked;
+            }
+        }
+
         if (baked.Count == 0)
         {
             return made;
@@ -288,7 +309,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
                 continue;
             }
 
-            surfaces[number] = (mesh, await work.SaveAsync($"{piece.Name} {mesh}", found));
+            surfaces[number] = (mesh, found);
             if (made.Look.Material is { } network)
             {
                 nodes[mesh] = new UsdNodes(Named(work, network), own, Matrix(SceneStage.HomeOf(box)));
@@ -516,6 +537,12 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
         public Dictionary<string, Model> Models { get; } = new(StringComparer.Ordinal);
 
         public HashSet<string> Lost { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Objects whose materials couldn't be drawn.</summary>
+        public HashSet<string> Bare { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>The surfaces of objects that are made of nodes, for those that have the same.</summary>
+        public Dictionary<(string? Model, ShaderNetwork? Material), IReadOnlyDictionary<int, UsdSurface>> Baked { get; } = [];
 
         public bool HasGrades { get; set; }
 

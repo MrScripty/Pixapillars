@@ -1,4 +1,5 @@
 using Godot;
+using Pixapillars.Library;
 using Pixapillars.Tracking;
 using Pixapillars.Ui;
 
@@ -66,17 +67,21 @@ public sealed partial class ShapeStage : SubViewport
         });
     }
 
+    /// <summary>Has the engine find out how images lie on surfaces, where a file doesn't say it.</summary>
+    private const uint MakesTangents = 8;
+
     /// <summary>Reads a GLB off the main thread. Returns null when the file is gone or can't be read.</summary>
     public static async Task<Node3D?> ReadAsync(string path)
     {
         var document = new GltfDocument();
         var state = new GltfState();
-        if (!await ReadAsync(path, () => document.AppendFromBuffer(File.ReadAllBytes(path), string.Empty, state)) || Bare(document.GenerateScene(state)) is not { } model)
+        var shelf = SurfaceShelf.Shared;
+        if (!await ReadAsync(path, () => File.ReadAllBytes(path) is var glb ? document.AppendFromBuffer(glb, string.Empty, state, Glb.NeedsTangents(glb, name => shelf?.IsBumpy(name) == true) ? MakesTangents : 0) : Error.Failed) || Bare(document.GenerateScene(state)) is not { } model)
         {
             return null;
         }
 
-        if (SurfaceShelf.Shared is { } shelf)
+        if (shelf is not null)
         {
             await shelf.DressAsync(model);
         }
@@ -90,7 +95,7 @@ public sealed partial class ShapeStage : SubViewport
         var isFbx = Path.GetExtension(path).Equals(".fbx", StringComparison.OrdinalIgnoreCase);
         var document = isFbx ? new FbxDocument() : new GltfDocument();
         var state = isFbx ? new FbxState() : new GltfState();
-        return await ReadAsync(path, () => document.AppendFromFile(path, state, basePath: Path.GetDirectoryName(path)!)) ? Bare(document.GenerateScene(state)) : null;
+        return await ReadAsync(path, () => document.AppendFromFile(path, state, MakesTangents, Path.GetDirectoryName(path)!)) ? Bare(document.GenerateScene(state)) : null;
     }
 
     private static Task<bool> ReadAsync(string path, Func<Error> read) => Task.Run(() =>

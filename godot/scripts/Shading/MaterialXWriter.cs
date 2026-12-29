@@ -12,6 +12,9 @@ public static class MaterialXWriter
     /// <summary>What is written on nodes that stand for what an object has of its own. Other programs pass over it.</summary>
     internal const string OwnMark = "pixapillars_own";
 
+    /// <summary>What is written on nodes that say what the app does by itself between two others, so that it needn't show them.</summary>
+    private const string BetweenMark = "pixapillars_between";
+
     /// <summary>How far apart places are in the app that are one apart in the file.</summary>
     private const float Step = 280;
 
@@ -30,10 +33,23 @@ public static class MaterialXWriter
         // Programs expect patterns in a group of their own, and surfaces outside of it.
         var patterns = graph.Nodes.Where(node => !node.IsSurface).ToArray();
         var inside = patterns.Select(node => node.Name).ToHashSet(StringComparer.Ordinal);
-        var group = $"{graph.Name}_patterns";
+        var names = graph.Nodes.Select(node => node.Name).Append(graph.Name).ToHashSet(StringComparer.Ordinal);
+        var group = Free($"{graph.Name}_patterns");
         var wanted = graph.Nodes.Where(node => node.IsSurface).SelectMany(node => node.Inputs).Where(input => input.From is { } from && inside.Contains(from))
             .Select(input => (Node: input.From!, input.Output)).Distinct().ToArray();
-        string NameOf((string Node, string Output) made) => made.Output == "out" ? $"{made.Node}_out" : $"{made.Node}_{made.Output}";
+        var outputs = wanted.ToDictionary(made => made, made => Free($"{made.Node}_{made.Output}"));
+        string NameOf((string Node, string Output) made) => outputs[made];
+        string Free(string name)
+        {
+            var free = name;
+            for (var number = 2; !names.Add(free); number++)
+            {
+                free = $"{name}_{number}";
+            }
+
+            return free;
+        }
+
         if (patterns.Length > 0)
         {
             xml.WriteStartElement("nodegraph");
@@ -69,7 +85,7 @@ public static class MaterialXWriter
         xml.WriteStartElement("surfacematerial");
         xml.WriteAttributeString("name", graph.Name);
         xml.WriteAttributeString("type", "material");
-        xml.WriteAttributeString("uiname", name);
+        xml.WriteAttributeString("uiname", Clean(name));
         xml.WriteStartElement("input");
         xml.WriteAttributeString("name", "surfaceshader");
         xml.WriteAttributeString("type", FileGraph.SurfaceType);
@@ -94,8 +110,12 @@ public static class MaterialXWriter
                 xml.WriteAttributeString("ypos", Number(origin.Y / Step));
                 if (origin.Label is { } label)
                 {
-                    xml.WriteAttributeString("uiname", label);
+                    xml.WriteAttributeString("uiname", Clean(label));
                 }
+            }
+            else if (node.Category is "separate2" or "separate3" or "luminance")
+            {
+                xml.WriteAttributeString(BetweenMark, "true");
             }
 
             foreach (var input in node.Inputs)
@@ -135,6 +155,9 @@ public static class MaterialXWriter
             xml.WriteEndElement();
         }
     }
+
+    /// <summary>Text without what such files can't hold, such as half a sign.</summary>
+    private static string Clean(string text) => string.Concat(text.EnumerateRunes().Where(rune => rune.Value is '\t' or >= 0x20 and not 0xFFFE and not 0xFFFF));
 
     private static string Number(float value) => value.ToString("0.#########", CultureInfo.InvariantCulture);
 }

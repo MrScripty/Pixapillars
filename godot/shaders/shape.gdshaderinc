@@ -51,7 +51,7 @@ varying vec3 bake_normal;
 
 void vertex() {
 	net_point = (net_home * vec4(VERTEX, 1.0)).xyz;
-	net_normal = NORMAL;
+	net_normal = transpose(inverse(mat3(net_home))) * NORMAL;
 #ifdef FILE_HOME
 	file_point = CUSTOM0.xyz;
 	file_normal = CUSTOM1.xyz;
@@ -71,7 +71,12 @@ void fragment() {
 	}
 #ifdef EXTRAS
 	// Glass lets as many of the averaged pictures through as it should. That needs no order, and its shadow is right too.
+#ifdef SOLID
+	// Its file says that nothing shines through, whatever its images have there.
+	float opaque = 1.0;
+#else
 	float opaque = texture(colors, AT(colors)).a * tint.a;
+#endif
 #endif
 	vec4 made = texture(surface, AT(surface));
 	// Generated meshes have points where normals cancel out; such a pixel would spread over the picture.
@@ -87,6 +92,21 @@ void fragment() {
 	upward = normalize(upward - NORMAL * dot(upward, NORMAL));
 	TANGENT = along;
 	BINORMAL = upward;
+#elif defined(NETWORK)
+	// Many files don't say how images lie on them, and the engine has something of its own there then.
+	vec2 right = dFdx(UV);
+	vec2 down = dFdy(UV);
+	float turn = right.x * down.y - down.x * right.y;
+	if (turn != 0.0) {
+		vec3 along = (dFdx(VERTEX) * down.y - dFdy(VERTEX) * right.y) * sign(turn);
+		vec3 upward = (dFdx(VERTEX) * down.x - dFdy(VERTEX) * right.x) * sign(turn);
+		along -= NORMAL * dot(along, NORMAL);
+		upward -= NORMAL * dot(upward, NORMAL);
+		if (dot(along, along) > 0.0 && dot(upward, upward) > 0.0) {
+			TANGENT = normalize(along);
+			BINORMAL = normalize(upward);
+		}
+	}
 #endif
 #ifdef NETWORK
 	Spot spot;

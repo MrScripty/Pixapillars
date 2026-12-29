@@ -32,6 +32,7 @@ def main():
     read.add_argument("--kinds")
     write = commands.add_parser("write")
     write.add_argument("edits")
+    write.add_argument("--kinds")
     material = commands.add_parser("material")
     material.add_argument("file")
     material.add_argument("folder")
@@ -58,7 +59,7 @@ def main():
         elif chosen.command == "read":
             say(result=reader.read(chosen.file, chosen.folder, chosen.parts, max(1, chosen.most), progress, networks.described(chosen.kinds) if chosen.kinds else None))
         elif chosen.command == "write":
-            say(result=writer.write(chosen.edits, progress))
+            say(result=writer.write(chosen.edits, progress, networks.described(chosen.kinds) if chosen.kinds else None))
         elif chosen.command == "material":
             say(result=networks.read(chosen.file, chosen.folder, networks.described(chosen.kinds)))
     except (reader.Unreadable, networks.Unknown) as error:

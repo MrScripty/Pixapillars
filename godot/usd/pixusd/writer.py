@@ -8,13 +8,14 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import time
 import uuid
 
 import numpy as np
 from pxr import Ar, Gf, Kind, Sdf, Usd, UsdGeom, UsdLux, UsdSkel, UsdValidation
 
-from . import ENDING, VERSION, cameras, lights, looks, networks, places
+from . import ENDING, VERSION, cameras, lights, looks, mtlx_files, networks, places
 from .reader import INSIDE, Unreadable, first_line, open_stage, time_of
 from .sharing import Sharing
 
@@ -40,18 +41,25 @@ class Missed:
             self.list.append(entry)
 
 
-def write(description, say=lambda done, total, words: None):
+def write(description, say=lambda done, total, words: None, kinds=None):
     """Writes the layer that a description in JSON asks for."""
     with open(description, encoding="utf-8") as file:
         edits = json.load(file)
     if edits.get("version") != VERSION:
         raise Unreadable("This was written by another version of the app.")
     before = open_stage(edits["source"])
+    with tempfile.TemporaryDirectory(prefix="pixapillars-") as own:
+        # Materials that are in files of MaterialX are found by that. The layer only says where the file is that refers to them.
+        mtlx_files.bring_in(before, own)
+        return _written(edits, before, os.path.dirname(os.path.abspath(description)), say, kinds)
+
+
+def _written(edits, before, own, say, kinds):
     problem = None
     for folder in edits["folders"]:
         try:
             os.makedirs(folder, exist_ok=True)
-            return _Writer(edits, before, os.path.abspath(folder), os.path.dirname(os.path.abspath(description)), say).write()
+            return _Writer(edits, before, os.path.abspath(folder), own, say, kinds).write()
         except (PermissionError, FileExistsError, NotADirectoryError) as error:
             problem = error
         except OSError as error:
@@ -84,7 +92,8 @@ def _sums(folder):
 
 
 class _Writer:
-    def __init__(self, edits, before, folder, own, say):
+    def __init__(self, edits, before, folder, own, say, kinds=None):
+        self.kinds = networks.Kinds(kinds) if kinds else None
         self.edits = edits
         self.before = before
         self.folder = folder

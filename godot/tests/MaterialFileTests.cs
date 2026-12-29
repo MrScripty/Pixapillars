@@ -19,6 +19,9 @@ public static class MaterialFileTests
         ("what an object has of its own is part of its material in a file", Own),
         ("points are measured as in the app", Measured),
         ("nodes can be named in any way", Names),
+        ("directions are turned back to the file", TurnedBack),
+        ("varnish and a coat don't add up", Varnished),
+        ("what a file can't hold is left out and told", LeftOut),
         ("what was found in a file is read with care", Reads),
         ("images that are dropped on nodes become nodes", Dropped),
         .. UsdHelper.FindPython() is { } python
@@ -138,6 +141,54 @@ public static class MaterialFileTests
         UsdShadeWriter.Write(text, graph, "/World/Looks/A", "", FileGraph.Rows.ToDictionary(row => $"object_{row}", row => (IReadOnlyList<float>)[row == "x" ? 2 : 0, 0, 0]), image => image);
         Check.True(text.ToString().Contains("float3 inputs:object_x = (2, 0, 0)", StringComparison.Ordinal), "the values are on the material");
         Check.True(text.ToString().Contains("float3 inputs:in2.connect = </World/Looks/A/MaterialX.inputs:object_x>", StringComparison.Ordinal), "and used in it");
+        return Task.CompletedTask;
+    }
+
+    private static Task TurnedBack()
+    {
+        var faces = Node("n", "normal", null, Value("space", 1));
+        foreach (var target in new[] { Of(Node("s", NodeKinds.Surface, null, From("normal", "n")), faces), Of(Node("s", NodeKinds.Surface, null, From("metalness", "f")), Node("f", "facingratio", null, From("normal", "n")), faces) })
+        {
+            var graph = FileGraphs.Of(target, new FileObject { IsMeasured = true });
+            Same(["scene_nx", "scene_ny", "scene_nz", "scene_x", "scene_y", "scene_z"], graph.Nodes.SelectMany(node => node.Inputs).Select(input => input.Given).OfType<string>().Distinct().Order(StringComparer.Ordinal));
+            Check.True(!FileGraphs.Of(target, new FileObject()).Nodes.Any(node => node.Category == "normalize"), "only there");
+        }
+
+        // Bumps are in the measure of the file already.
+        var bent = FileGraphs.Of(Of(Node("s", NodeKinds.Surface, null, From("normal", "b")), Node("b", "bump", null, From("height", "h")), Node("h", "noise3d", Wire.Number)), new FileObject { IsMeasured = true });
+        Check.True(!bent.Nodes.SelectMany(node => node.Inputs).Any(input => input.Given?.StartsWith("scene", StringComparison.Ordinal) == true), "bumps stay");
+
+        // In a layer the bumps of the object are asked for where nothing else is wired.
+        var later = FileGraphs.Of(Of(Node("s", NodeKinds.Surface, null)), new FileObject { IsMeasured = true, IsOwnLater = true });
+        Check.True(later.Nodes.Any(node => node.Own == "normal"), "its own bumps");
+        return Task.CompletedTask;
+    }
+
+    private static Task Varnished()
+    {
+        foreach (var (coat, varnish, strength, roughness) in new[] { (0.4f, 0.5f, 0.5f, 0.14f), (0.6f, 0.5f, 0.6f, 0.3f) })
+        {
+            var graph = FileGraphs.Of(Of(Node("s", NodeKinds.Surface, null, Value("coat", coat), Value("coat_roughness", 0.3f))), new FileObject { Look = new Look { Varnish = varnish } });
+            Near([strength, roughness], [.. Input(Find(graph, graph.Surface), "coat").Numbers!, .. Input(Find(graph, graph.Surface), "coat_roughness").Numbers!]);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static Task LeftOut()
+    {
+        var network = Of(
+            Node("s", NodeKinds.Surface, null, From("base_color", "a"), From("specular_roughness", "b")),
+            Node("a", "noise3d", Wire.Color) with { Label = "noise" },
+            Node("b", "noise3d", Wire.Number) with { Label = "noise out" },
+            Node("c", "noise3d", Wire.Number));
+        Check.True(FileGraphs.Of(network, new FileObject()).Notes.Any(note => note.Contains("nothing uses", StringComparison.Ordinal)), "loose nodes");
+        var root = Xml(network with { Name = "Half \ud83d of \u0001 a sign" });
+        Check.Equal("Half \ufffd of  a sign", root.Element("surfacematerial")!.Attribute("uiname")!.Value, "its name");
+        var names = root.Element("nodegraph")!.Elements().Select(element => element.Attribute("name")!.Value).ToArray();
+        Check.Equal(names.Length, names.Distinct().Count(), $"names of nodes and outputs: {string.Join(' ', names)}");
+        var side = Xml(Of(Node("s", NodeKinds.Surface, null, From("base_color", "p")), Node("p", "triplanarprojection", Wire.Color, new NodeInput("filex") { Image = "a.png" })));
+        Check.Equal("1", side.Descendants("input").Single(input => input.Attribute("name")!.Value == "upaxis").Attribute("value")!.Value, "which way is up for images from three sides");
         return Task.CompletedTask;
     }
 

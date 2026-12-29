@@ -109,6 +109,20 @@ public sealed class SurfaceShelf(string folder, Textures textures)
         }
     }
 
+    /// <summary>Whether a material has an image of its bumps, by its name in a model. It is asked from other threads.</summary>
+    public bool IsBumpy(string name)
+    {
+        try
+        {
+            return name.StartsWith(UsdModel.MaterialPrefix, StringComparison.Ordinal) && name[UsdModel.MaterialPrefix.Length..] is var id && id.All(char.IsAsciiHexDigitLower)
+                && Path.Combine(Materials, $"{id}.json") is var path && File.Exists(path) && SurfaceFile.Read(File.ReadAllText(path)) is { Bumps: not null };
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The nodes of a material that this gave out, or null when it has none.</summary>
     public ShaderNetwork? NetworkOf(Material? material) =>
         material?.ResourceName is { } name && name.StartsWith(UsdModel.MaterialPrefix, StringComparison.Ordinal) ? _networks.GetValueOrDefault(name[UsdModel.MaterialPrefix.Length..]) : null;

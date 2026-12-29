@@ -190,6 +190,17 @@ public sealed partial class MaterialPanel : PanelContainer
         _graph.ConnectionToEmpty += (from, port, at) => OpenMenu(null, at, from: (CardOf(from), (int)port));
         _graph.ConnectionFromEmpty += (to, port, at) => OpenMenu(null, at, to: (CardOf(to), (int)port));
         _graph.EndNodeMove += Moved;
+
+        // These keys the graph takes for itself, and says what is wanted.
+        _graph.DeleteNodesRequest += _ => Delete();
+        _graph.DuplicateNodesRequest += Duplicate;
+        _graph.CopyNodesRequest += Copy;
+        _graph.PasteNodesRequest += Paste;
+        _graph.CutNodesRequest += () =>
+        {
+            Copy();
+            Delete();
+        };
         _graph.NodeSelected += _ => ShowPreview();
         _graph.NodeDeselected += _ => Callable.From(ShowPreview).CallDeferred();
         _graph.PopupRequest += at => OpenMenu(null, at);
@@ -213,7 +224,8 @@ public sealed partial class MaterialPanel : PanelContainer
             (_id, _picked) = (its?.Id ?? (piece?.Kind == PieceKind.Shape ? null : _id), picked);
         }
 
-        var materials = scene.Materials.Where(material => material.Id != ReadyMade.AsInFile.Id).ToArray();
+        // What other shots have for themselves can only be changed there.
+        var materials = (scene with { Shots = [] }).Materials.Where(material => material.Id != ReadyMade.AsInFile.Id).ToArray();
         var network = materials.FirstOrDefault(material => material.Id == _id) ?? (piece is null ? materials.FirstOrDefault() : null);
         if (network?.Id != _shown?.Id)
         {

@@ -19,6 +19,9 @@ from .missing import Missing
 MOST_NODES = 300
 DEEPEST = 60
 LARGEST_FILE = 32 << 20
+MOST_INCLUDED = 50
+# The app takes no larger numbers.
+LARGEST = 1e9
 SURFACE = "standard_surface"
 OURS = {"float": "Number", "vector2": "Place", "vector3": "Vector", "color3": "Color", "surfaceshader": "Surface"}
 # Types that the app doesn't have, and what comes close.
@@ -28,6 +31,8 @@ PLAIN = {"out": 0}
 PARTS = {"separate2": ("outx", "outy"), "separate3": ("outr", "outg", "outb")}
 # What the app writes on nodes that stand for what an object has of its own.
 OWN_MARK = "pixapillars_own"
+# And on those that say what it does by itself between two nodes.
+BETWEEN_MARK = "pixapillars_between"
 # The inputs that say what a node works with, when what comes out of it doesn't.
 MAIN = ("in", "in1", "in2")
 SPACES = {"model": 0, "object": 0, "world": 1}
@@ -90,8 +95,19 @@ def open_file(path):
     if os.path.getsize(path) > LARGEST_FILE:
         raise Unknown("The file is too large.")
     document = mx.createDocument()
+    options, count = mx.XmlReadOptions(), []
+
+    def include(inner, name, search, with_options):
+        found = search.find(name).asString() if isinstance(search, mx.FileSearchPath) else str(name)
+        count.append(name)
+        # Something else than a file, such as a pipe, could keep this waiting for ever.
+        if len(count) > MOST_INCLUDED or not os.path.isfile(found) or os.path.getsize(found) > LARGEST_FILE:
+            raise Unknown("It includes a file that can't be read")
+        mx.readFromXmlFile(inner, name, search, with_options)
+
+    options.readXIncludeFunction = include
     try:
-        mx.readFromXmlFile(document, path, mx.FileSearchPath(os.path.dirname(os.path.abspath(path))))
+        mx.readFromXmlFile(document, path, mx.FileSearchPath(os.path.dirname(os.path.abspath(path))), options)
     except Exception as error:
         raise Unknown(f"MaterialX can't read this file. {str(error).splitlines()[0][:200]}") from error
     document.setDataLibrary(library())
@@ -101,8 +117,10 @@ def open_file(path):
 def open_text(text):
     """A MaterialX file that is in another file, such as a package."""
     document = mx.createDocument()
+    options = mx.XmlReadOptions()
+    options.readXIncludeFunction = None
     try:
-        mx.readFromXmlString(document, text)
+        mx.readFromXmlString(document, text, mx.FileSearchPath(), options)
     except Exception as error:
         raise Unknown(f"MaterialX can't read this file. {str(error).splitlines()[0][:200]}") from error
     document.setDataLibrary(library())
@@ -118,7 +136,7 @@ class Kinds:
     def find(self, category, outputs, inputs):
         """The node of the app for one of MaterialX, with the type it works with, or None."""
         kind = self.known.get(category)
-        if not kind or category in (SURFACE, "surfacematerial", "own_surface"):
+        if not kind or category == "mix" and inputs.get("mix", "float") != "float" or category in (SURFACE, "surfacematerial", "own_surface"):
             return None
         fits = []
         for option in kind["types"] or [{"name": None, "type": None}]:
@@ -157,6 +175,8 @@ class Network:
         self.needs_alpha = False
         # Which of the places on an object its images use.
         self.places = "st"
+        self.has_places = False
+        self.placed = set()
         self.kinds = kinds
         self.take = take
         self.missing = missing
@@ -375,11 +395,11 @@ class Network:
             return self._bare_surface(node, spot, category)
         if types != near:
             self.note("Of colors with four parts only three are used")
-        if not node.hasAttribute("xpos") and category in ("separate2", "separate3"):
+        if node.hasAttribute(BETWEEN_MARK) and category in ("separate2", "separate3"):
             # The app does this by itself, and writes it where others need it: the first of several numbers, and how bright a color is.
             entry, around = node.getInput("in"), spot
             inner = self._node_of(entry, spot) if entry is not None and output in ("outx", "outr") else None
-            if inner and not inner[0].hasAttribute("xpos") and inner[0].getCategory() == "luminance" and inner[0].getInput("in") is not None:
+            if inner and inner[0].hasAttribute(BETWEEN_MARK) and inner[0].getCategory() == "luminance" and inner[0].getInput("in") is not None:
                 entry, around = inner[0].getInput("in"), inner[1]
             elif category == "separate3" and output == "outr":
                 entry = None
@@ -416,7 +436,7 @@ class Network:
             return None
         if "from" in term:
             return {"name": name, "from": term["from"], **({"output": term["output"]} if term.get("output") else {})}
-        return {"name": name, "value": term["value"]}
+        return {"name": name, "value": [min(LARGEST, max(-LARGEST, part)) for part in term["value"]]}
 
     def _plain(self, node, spot, name, works, near):
         """A node that the app has too."""
@@ -441,6 +461,10 @@ class Network:
                 made = self._input(entry.getName(), term)
                 if made:
                     inputs.append(made)
+        if name == "triplanarprojection":
+            upward = self._term(node.getInput("upaxis"), spot, "integer") if node.getInput("upaxis") else None
+            if not upward or upward.get("value") != [1.0]:
+                self.note("One side of an image that is projected from three sides lies turned here")
         # What MaterialX has as usual in inner nodes can come from outside, and some usual values differ here.
         if name in ("triplanarprojection", "ln") and not any(entry["name"] == ("blend" if name[0] == "t" else "in") for entry in inputs):
             inputs.append({"name": "blend" if name[0] == "t" else "in", "value": [1.0]})
@@ -499,6 +523,14 @@ class Network:
         """Nodes that are easily said with others."""
         read = lambda name: self._term(node.getInput(name), spot, near[0]) if node.getInput(name) else None
         works = OURS.get(near[0])
+        if category == "mix" and works and node.getInput("mix") is not None and NEAR.get(node.getInput("mix").getType(), node.getInput("mix").getType()) != "float":
+            # Each part of a color by its own amount: over * amount + under * (1 - amount).
+            amount, over, under = (self._input("in2", read(name)) for name in ("mix", "fg", "bg"))
+            rest = self._add("subtract", works, None, [{"name": "in1", "value": [1.0]}, *([amount] if amount else [])], f"{node.getName()}_rest")
+            parts = [self._add("multiply", works, None, [{**(part or {"value": [0.0]}), "name": "in1"}, by], f"{node.getName()}_{word}")
+                     for word, part, by in (("over", over, amount or {"name": "in2", "value": [0.0]}), ("under", under, {"name": "in2", "from": rest["id"]}))]
+            made = self._add("add", works, node, [{"name": "in1", "from": parts[0]["id"]}, {"name": "in2", "from": parts[1]["id"]}])
+            return {"from": made["id"], "type": near[0]}
         if category == "invert":
             amount = self._input("in1", read("amount")) or {"name": "in1", "value": [1.0]}
             entry = self._input("in2", read("in"))
@@ -533,10 +565,14 @@ class Network:
             name = word.get("word", "") if word else ""
             if near[0] == "vector2" and (self.is_usd and name or re.fullmatch(r"(st|uv|UV|map)[A-Za-z0-9_]*", name)):
                 if self.is_usd:
-                    self.places = name
+                    if self.has_places and self.places != name:
+                        self.note("Its images lie on the object by different places. Only one of these is used")
+                    self.places, self.has_places = name, True
                 elif name not in ("st", "uv", "UV0", "UVMap", "map1", "st0", "uv0"):
                     self.note(f"Images lie on the object by its first places, not by “{name}”")
-                return {"from": self._add("texcoord", None, node)["id"], "type": "vector2"}
+                made = self._add("texcoord", None, node)["id"]
+                self.placed.add(made)
+                return {"from": made, "type": "vector2"}
             if near[0] == "color3" and name in ("displayColor", "color", "Cd"):
                 return {"from": self._add("geomcolor", None, node)["id"], "type": "color3"}
             self.note(f"What the object has as “{name}” isn't known here", "gone")
@@ -546,8 +582,13 @@ class Network:
     def _unknown(self, node, spot, near):
         """Kept with its wires, so that the user sees what is missing."""
         self.note(f"What a node of the kind “{node.getCategory()}” does isn't shown", "gone")
-        inputs = [self._input(entry.getName(), self._term(entry, spot, entry.getType())) for entry in node.getActiveInputs()]
-        made = self._add(re.sub(r"[^A-Za-z0-9_]", "_", node.getCategory())[:100], OURS.get(near[0]) if near[0] != "surfaceshader" else None, node, [entry for entry in inputs if entry][:64])
+        inputs, names = [], set()
+        for entry in node.getActiveInputs():
+            made = self._input(re.sub(r"[^A-Za-z0-9_]", "_", entry.getName())[:100], self._term(entry, spot, entry.getType()))
+            if made and made["name"] not in names:
+                names.add(made["name"])
+                inputs.append(made)
+        made = self._add(re.sub(r"[^A-Za-z0-9_]", "_", node.getCategory())[:100], OURS.get(near[0]) if near[0] != "surfaceshader" else None, node, inputs[:64])
         return {"from": made["id"], "type": near[0]}
 
     # Surfaces
@@ -559,8 +600,9 @@ class Network:
         for entry in node.getActiveInputs():
             if entry.getName() not in known:
                 usual = definition.getActiveInput(entry.getName()) if definition else None
-                term = self._term(entry, spot, entry.getType())
-                if term and not (usual is not None and "value" in term and self._value(usual) == term) and not entry.getName().endswith("normal"):
+                term = self._term(entry, spot, entry.getType()) if entry.getName() != "tangent" else None
+                is_as_usual = usual is not None and "value" in (term or {}) and self._value(usual) == term or entry.getName().endswith("normal") and self._is_given(term)
+                if term and not is_as_usual:
                     lost.append(entry.getName().replace("_", " "))
                 continue
             made = self._input(entry.getName(), self._term(entry, spot, entry.getType()))
@@ -570,6 +612,25 @@ class Network:
             self.note(f"Of its surface these aren't shown: {', '.join(sorted(lost)[:12])}")
         return {"from": self._add(SURFACE, None, node, inputs)["id"], "type": "surfaceshader"}
 
+    def _is_given(self, term):
+        """Whether it is only which way the surface faces."""
+        return any(made["id"] == (term or {}).get("from") and made["kind"] == "normal" for made in self.nodes)
+
+    def _opacity(self, node, spot):
+        """How opaque a surface of glTF is: that only counts when it says so, and it can have a limit for holes."""
+        mode = self._term(node.getInput("alpha_mode"), spot, "integer") if node.getInput("alpha_mode") else None
+        mode = int(mode["value"][0]) if mode and "value" in mode else 0
+        alpha = self._term(node.getInput("alpha"), spot, "float") if node.getInput("alpha") else None
+        if mode not in (1, 2) or alpha is None:
+            return {"value": [1.0]}
+        if mode == 2:
+            return alpha
+        limit = (self._term(node.getInput("alpha_cutoff"), spot, "float") if node.getInput("alpha_cutoff") else None) or {"value": [0.5]}
+        if "value" in alpha and "value" in limit:
+            return {"value": [1.0 if alpha["value"][0] >= limit["value"][0] else 0.0]}
+        made = self._add("ifgreater", "Number", None, [self._input("value1", limit), self._input("value2", alpha), {"name": "in1", "value": [0.0]}, {"name": "in2", "value": [1.0]}], "holes")
+        return {"from": made["id"]}
+
     def _other_surface(self, node, spot, category):
         definition = node.getNodeDef()
         inputs = [{"name": name, "value": [number]} for name, number in FIXED.get(category, {}).items()]
@@ -578,6 +639,16 @@ class Network:
             theirs, factor = theirs if isinstance(theirs, tuple) else (theirs, 1)
             entry = node.getInput(theirs)
             term = self._term(entry, spot, entry.getType()) if entry else None
+            if category == "gltf_pbr" and ours == "opacity":
+                term = self._opacity(node, spot)
+            if category == "UsdPreviewSurface" and ours == "normal":
+                # That is seen from the surface, with parts from -1 to 1.
+                if term is None or term.get("value") == [0.0, 0.0, 1.0]:
+                    continue
+                half = self._add("multiply", "Vector", None, [self._input("in1", term), {"name": "in2", "value": [0.5]}], "normal_half")
+                whole = self._add("add", "Vector", None, [{"name": "in1", "from": half["id"]}, {"name": "in2", "value": [0.5]}], "normal_whole")
+                inputs.append({"name": "normal", "from": self._add("normalmap", None, None, [{"name": "in", "from": whole["id"]}], "normal_image")["id"]})
+                continue
             if term is None:
                 # Nothing is said, so it is as usual there, which can be something else here.
                 usual = definition.getActiveInput(theirs) if definition else None
@@ -645,6 +716,11 @@ class Network:
         return None
 
 
+def reason(error):
+    """Why a material can't be read. Files have mistakes of every kind, and one bad material shouldn't take the others with it."""
+    return str(error) if isinstance(error, Unknown) else "Something in it can't be read"
+
+
 def _graph_of(entry):
     while entry is not None and not entry.isA(mx.NodeGraph):
         entry = entry.getParent()
@@ -696,8 +772,8 @@ def read(path, folder, described):
         notes = Missing()
         try:
             network = Network(kinds, lambda asset, entry, where: textures.take(find(asset, entry), where), notes, name).of(node, name)
-        except Unknown as error:
-            missing.add(name, str(error), "gone")
+        except Exception as error:
+            missing.add(name, reason(error), "gone")
             continue
         for note in notes.list:
             missing.add(note["path"], note["words"], note["kind"])
@@ -783,8 +859,8 @@ def of_material(material, time, kinds, take, missing, where, change):
                 to.setValueString(str(value).lower() if isinstance(value, bool) else value)
             elif isinstance(value, (int, float)):
                 to.setValueString(repr(value))
-            elif hasattr(value, "__len__"):
-                to.setValueString(", ".join(repr(float(part)) for part in value))
+            elif hasattr(value, "__len__") or hasattr(value, "GetColumn"):
+                to.setValueString(", ".join(repr(float(part)) for part in np.asarray(value, dtype=float).ravel()[:16]))
             else:
                 node.removeInput(entry.GetBaseName())
                 continue
@@ -834,12 +910,15 @@ def of_material(material, time, kinds, take, missing, where, change):
     if surface is None:
         raise Unknown("Its surface isn't one of MaterialX")
     end = document.addMaterialNode("material_of_all", surface)
+    moved = material.GetDisplacementOutput("mtlx")
+    if moved and moved.HasConnectedSource():
+        missing.add(where, "Surfaces that are moved by a pattern stay flat", "approximated")
     network = Network(kinds, lambda path, entry, _: take(assets.get(entry.getNamePath()) or File(path, ""), where), missing, where, is_usd=True)
     return _whole(network, network.of(end, material.GetPrim().GetName()), kinds, change)
 
 
 # These are told which way a surface faces in the world, or say so themselves.
-FACING = (SURFACE, "bump", "normalmap")
+FACING = (SURFACE, "bump", "normalmap", "facingratio")
 
 
 def _whole(network, made, kinds, change):
@@ -850,8 +929,11 @@ def _whole(network, made, kinds, change):
              if entry.get("given") and not any(there["name"] == entry["name"] for there in node["inputs"])}
     needs_points = any(where == "Point" for _, where in given) or any(node["kind"] in ("position", "normal") and _space_of(node) == 0 for node in made["nodes"])
     needs_places = any(where == "Place" for _, where in given) or any(node["kind"] == "texcoord" for node in made["nodes"])
-    is_plain = all(node["kind"] in ("surfacematerial", SURFACE, "image", "tiledimage", "normalmap") for node in made["nodes"]) and all(
-        entry["name"] in PLAIN_INPUTS for node in made["nodes"] if node["kind"] == SURFACE for entry in node["inputs"]) and all(
+    by_default = any(where == "Place" for _, where in given) or any(node["kind"] == "texcoord" and node["id"] not in network.placed for node in made["nodes"])
+    if network.has_places and by_default and network.places != "st":
+        network.note("Its images lie on the object by different places. Only one of these is used")
+    is_plain = not network.missing.list and all(node["kind"] in ("surfacematerial", SURFACE, "image", "tiledimage", "normalmap") for node in made["nodes"]) and all(
+        entry["name"] in PLAIN_INPUTS and not (entry["name"] in ("base", "emission") and "from" in entry) for node in made["nodes"] if node["kind"] == SURFACE for entry in node["inputs"]) and all(
         entry["name"] in ("file", "in") for node in made["nodes"] if node["kind"] in ("image", "tiledimage", "normalmap") for entry in node["inputs"])
     return {"network": {"id": made["id"], "name": made["name"], "nodes": made["nodes"]}, "is_plain": is_plain, "needs_points": needs_points, "places": network.places if needs_places else None}
 
@@ -878,7 +960,7 @@ def _place(nodes, change):
     ways = {}
     for entry in facing:
         source = by_name.get(entry["from"])
-        if source and source["kind"] not in FACING and _comes_from(by_name, source, turned):
+        if source and source["kind"] not in ("bump", "normalmap") and _comes_from(by_name, source, turned):
             ways.setdefault(source["id"], []).append(entry)
     for name, entries in ways.items():
         _turn(nodes, by_name[name], change[:3, :3] / np.linalg.norm(change[:3, :3], axis=0), "of_app", entries)

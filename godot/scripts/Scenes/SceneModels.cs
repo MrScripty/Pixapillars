@@ -531,6 +531,11 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
     /// <param name="id">What was the identifier of the material until now.</param>
     public Scene WithMaterial(string id, ShaderNetwork material)
     {
+        if (!(this with { Shots = [] }).Materials.Any(known => known.Id == id))
+        {
+            return this;
+        }
+
         var changed = (this with { Shots = [] }).WithLooks(look => look.Material?.Id == id ? look with { Material = material } : look);
         return changed with { Shots = Shots };
     }

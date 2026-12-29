@@ -135,8 +135,8 @@ class Materials:
                     found = networks.of_file(self.files[file[0]], file[1], mtlx_files.finder(file[0]), self.kinds, self.textures.take, notes, path, self.change)
                 else:
                     found = networks.of_material(material, self.time, self.kinds, self.textures.take, notes, path, self.change)
-            except networks.Unknown as error:
-                self.missing.add(path, f"{error}, so it is shown with its plain values", "approximated")
+            except Exception as error:
+                self.missing.add(path, f"{networks.reason(error)}, so it is shown with its plain values", "approximated")
             if found and not found["is_plain"]:
                 for note in notes.list:
                     self.missing.add(note["path"], note["words"], note["kind"])
@@ -145,7 +145,7 @@ class Materials:
         if found["is_plain"] and not file:
             return self._plainly(material, is_whole=True)
         if file:
-            return {**self._of_surface(found["network"]), "path": path, "network": found["network"], "uses": _uses(found)}
+            return {**self.of_surface(found["network"]), "path": path, "network": found["network"], "uses": _uses(found)}
         # What is missing of the plain surface isn't missing.
         told, self.missing = self.missing, Missing()
         try:
@@ -160,7 +160,7 @@ class Materials:
         return result
 
     @staticmethod
-    def _of_surface(network):
+    def of_surface(network):
         """The plain values of a surface, for where nodes can't be shown."""
         surface = next((node for node in network["nodes"] if node["kind"] == "standard_surface"), {"inputs": []})
         values = {entry["name"]: entry["value"] for entry in surface["inputs"] if entry.get("value")}
@@ -216,7 +216,7 @@ class Materials:
 
     def _weigh(self, shader, kind, result):
         """Colors that come with a strength of their own."""
-        strengths = {"ND_standard_surface_surfaceshader": ("base", 0.8, "emission", 0.0), "ND_open_pbr_surface_surfaceshader": ("base_weight", 1.0, "emission_luminance", 0.0)}
+        strengths = {"ND_standard_surface_surfaceshader": ("base", 1.0, "emission", 0.0), "ND_open_pbr_surface_surfaceshader": ("base_weight", 1.0, "emission_luminance", 0.0)}
         if kind in strengths:
             base, usual, glow, none = strengths[kind]
             for name, weight in (("color", self._plain(shader, base, usual)), ("glow", self._plain(shader, glow, none) / (1000 if "luminance" in glow else 1))):

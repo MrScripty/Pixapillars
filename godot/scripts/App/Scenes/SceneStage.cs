@@ -757,12 +757,22 @@ public sealed partial class SceneStage : SubViewport
         }
 
         body.Root.Visible = body.Solid is not null && !piece.Hidden && (_alone is null || piece.Kind == PieceKind.Lamp || _alone.Contains(piece.Id));
+        var placement = piece.Placement;
         if (!body.Root.Visible)
         {
+            if (body is { Solid: not null, Surfaces.Count: > 0 })
+            {
+                // Files get hidden objects too, and ask here what these look like.
+                body.Root.Transform = PlaceOf(placement, body.Box);
+                foreach (var surface in body.Surfaces)
+                {
+                    Dress(surface, _plain ? null : scene.LookOf(piece, _source!.TextOf).Material);
+                }
+            }
+
             return;
         }
 
-        var placement = piece.Placement;
         body.Root.Transform = PlaceOf(placement, body.Box);
 
         if (body.Light is { } light && piece.Lamp is { } lamp)
@@ -888,7 +898,7 @@ public sealed partial class SceneStage : SubViewport
     {
         if (network is null && surface.OfFile is null)
         {
-            surface.Material.Shader = surface.Plain;
+            Give(surface, surface.Plain);
             return;
         }
 
@@ -896,16 +906,32 @@ public sealed partial class SceneStage : SubViewport
         {
             surface.Dressed = network;
             surface.Written = NetworkShaders.Write(surface.OfFile, network, surface.IsBumpy, surface.IsRich, surface.HasHome);
+            surface.Made = NetworkShaders.Of(surface.Written);
+            surface.Shown.Clear();
             foreach (var value in surface.Written.Values)
             {
                 surface.Material.SetShaderParameter(value.Name, NetworkShaders.Of(value));
             }
         }
 
-        surface.Material.Shader = NetworkShaders.Of(surface.Written!);
+        Give(surface, surface.Made!);
         foreach (var image in surface.Written!.Images)
         {
-            surface.Material.SetShaderParameter(image.Name, _assets.Texture(image.File) ?? default(Variant));
+            var texture = _assets.Texture(image.File);
+            if (!surface.Shown.TryGetValue(image.Name, out var before) || before != texture)
+            {
+                surface.Shown[image.Name] = texture;
+                surface.Material.SetShaderParameter(image.Name, texture ?? default(Variant));
+            }
+        }
+
+        // The engine makes the whole material anew, even for the same shader.
+        static void Give(Surface surface, Shader shader)
+        {
+            if (surface.Material.Shader != shader)
+            {
+                surface.Material.Shader = shader;
+            }
         }
     }
 
@@ -1261,6 +1287,11 @@ public sealed partial class SceneStage : SubViewport
         public ShaderNetwork? Dressed { get; set; }
 
         public WrittenShader? Written { get; set; }
+
+        public Shader? Made { get; set; }
+
+        /// <summary>The images that it has now, by their names in the shader.</summary>
+        public Dictionary<string, Texture2D?> Shown { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>What stands for one object. It is empty until its file is loaded.</summary>

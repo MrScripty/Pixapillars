@@ -37,6 +37,9 @@ public static partial class ShadingTests
         ("materials are kept and found again", Shelf),
         ("a kept material that can't be read isn't replaced", Unreadable),
         ("names in shaders aren't used twice", ShaderNames),
+        ("a material is told from another by all that is in it", ToldApart),
+        ("a material that isn't in the scene changes nothing", NotThere),
+        ("a node with several outputs has its values once", Once),
         .. Environment.GetEnvironmentVariable(GodotVariable) is { Length: > 0 } godot
             ? [("Godot accepts the shader of every kind of node", () => InGodot(godot))]
             : Array.Empty<(string, Func<Task>)>(),
@@ -347,6 +350,38 @@ public static partial class ShadingTests
         return Task.CompletedTask;
     }
 
+    private static Task ToldApart()
+    {
+        var blue = Red.With("c", node => node.With("value", new NodeInput("value") { Value = [1, 1, 0] }));
+        Check.True(Red.GetHashCode() != blue.GetHashCode() && Red != blue, "another color");
+        Check.Equal(blue, ShaderNetwork.Read(blue.Write())!, "a changed one comes back as it was");
+        Check.True(!Red.DependsOnScene && ReadyMade.All.Single(material => material.Name == "Snow on top").DependsOnScene, "whether it goes by the scene");
+        return Task.CompletedTask;
+    }
+
+    private static Task NotThere()
+    {
+        var scene = Scene(Pot("a"));
+        scene = scene with { Shots = [scene.Shots[0] with { Looks = new ShotLooks(new Look { Material = Red }, new Dictionary<string, Look>(), [], new Dictionary<string, Look>()) }] };
+        Check.Equal(1, scene.Materials.Count, "a shot has it for itself");
+        Check.True(ReferenceEquals(scene, scene.WithMaterial("red", Marble)), "nothing to undo");
+        return Task.CompletedTask;
+    }
+
+    private static Task Once()
+    {
+        var written = ShaderWriter.Write([Apart]);
+        Check.Equal(written.Values.Count, written.Values.Select(value => value.Name).Distinct().Count(), "each value is there once");
+        Check.True(written.Text.Contains("#define SOLID\n", StringComparison.Ordinal), "nothing shines through an object whose file doesn't say so");
+        return Task.CompletedTask;
+    }
+
+    private static ShaderNetwork Apart => new("apart", "Apart", [
+        new ShaderNode("m", NodeKinds.Material) { Inputs = [new NodeInput("surfaceshader") { From = "s" }] },
+        new ShaderNode("s", NodeKinds.Surface) { Inputs = [new NodeInput("metalness") { From = "p", Output = "outr" }, new NodeInput("specular_roughness") { From = "p", Output = "outg" }, new NodeInput("opacity") { Value = [0.5f] }] },
+        new ShaderNode("p", "separate3"),
+    ]);
+
     private static Task FromFile()
     {
         var home = ShaderWriter.Write([Marble, Red], fromFile: true, hasHome: true).Text;
@@ -411,6 +446,8 @@ public static partial class ShadingTests
         {
             yield return (material.Id, material);
         }
+
+        yield return ("apart", Apart);
 
         var sources = new ShaderNode[] { new("t", "noise3d") { Type = Wire.Color }, new("f", "worleynoise2d"), new("p", "combine2"), new("v", "position") };
         foreach (var from in sources.Select(source => source.Id).Prepend(null))
