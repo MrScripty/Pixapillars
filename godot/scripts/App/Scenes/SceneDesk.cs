@@ -1056,17 +1056,19 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     /// <summary>Materials made of nodes that were kept to use in any project.</summary>
     public IReadOnlyList<ShaderNetwork> KeptMaterials => _materials ??= studio.Materials.List();
 
-    public async Task KeepMaterialAsync(ShaderNetwork material)
+    public async Task<bool> KeepMaterialAsync(ShaderNetwork material)
     {
         try
         {
             await studio.Materials.KeepAsync(material);
             _materials = null;
             Changed?.Invoke();
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             studio.Say($"The material couldn't be kept. {error.Message}");
+            return false;
         }
     }
 

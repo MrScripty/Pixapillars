@@ -13,17 +13,23 @@ public sealed partial class MaterialFields : VBoxContainer
     private readonly SceneDesk _desk;
     private readonly Func<Reach> _reach;
     private readonly Dropdown _choice;
+    private readonly UiButton _nodes = new("Nodes") { TooltipText = "Shows the nodes that this material is made of, to change them (N)" };
 
     public MaterialFields(SceneDesk desk, PopoverLayer popovers, Func<Reach> reach)
     {
         (_desk, _reach) = (desk, reach);
         _choice = new Dropdown(popovers, "Material");
         _choice.Chosen += Use;
-        this.Gap(4).With(Layouts.Text("Material", 14, Palette.Muted), _choice);
+        this.Gap(4).With(Layouts.Text("Material", 14, Palette.Muted), new HBoxContainer().Gap(6).With(_choice.Grow(), _nodes));
+        _nodes.Pressed += () => NodesAsked?.Invoke();
     }
+
+    /// <summary>The user wants to see the nodes.</summary>
+    public event Action? NodesAsked;
 
     public void Refresh(Look own, Look wider)
     {
+        _nodes.Disabled = (own.Material ?? wider.Material) is not { } material || material.Id == ReadyMade.AsInFile.Id;
         var inScene = _desk.Whole!.Materials;
         var known = inScene.Select(material => material.Id).ToHashSet(StringComparer.Ordinal);
         var kept = _desk.KeptMaterials.Where(material => known.Add(material.Id)).ToArray();
@@ -53,5 +59,9 @@ public sealed partial class MaterialFields : VBoxContainer
             _ => _desk.Whole!.Materials.Concat(_desk.KeptMaterials).Concat(ReadyMade.All).FirstOrDefault(material => material.Id == id),
         };
         _desk.ChangeLook(_reach(), look => look with { Material = network });
+        if (id == New)
+        {
+            NodesAsked?.Invoke();
+        }
     }
 }

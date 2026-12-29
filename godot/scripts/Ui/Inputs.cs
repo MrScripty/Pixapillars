@@ -419,6 +419,8 @@ public partial class PopoverLayer : Control
         AddChild(_panel);
     }
 
+    public bool IsOpen => _anchor is not null;
+
     public bool IsOpenFor(Control anchor) => _anchor == anchor;
 
     /// <summary>Shows content next to its anchor, as wide as that unless a width is given.</summary>
@@ -453,7 +455,7 @@ public partial class PopoverLayer : Control
     private void Fit()
     {
         var wanted = Math.Min(_most, _content!.GetCombinedMinimumSize().Y);
-        if (wanted == _wanted)
+        if (wanted == _wanted || !IsInstanceValid(_anchor))
         {
             return;
         }
@@ -481,8 +483,14 @@ public partial class PopoverLayer : Control
         // While it fades, clicks belong to what is below.
         MouseFilter = MouseFilterEnum.Ignore;
         MouseBehaviorRecursive = MouseBehaviorRecursiveEnum.Disabled;
-        _anchor.GrabFocus(true);
+        var anchor = _anchor;
         _anchor = null;
+
+        // What it was opened from can be gone by now.
+        if (IsInstanceValid(anchor) && anchor.IsInsideTree())
+        {
+            anchor.GrabFocus(true);
+        }
     }
 
     public override void _GuiInput(InputEvent @event)

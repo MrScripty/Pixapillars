@@ -528,9 +528,10 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
     }
 
     /// <summary>Puts a changed material wherever it is used in the scene as it is seen. What other shots have for themselves stays.</summary>
-    public Scene WithMaterial(ShaderNetwork material)
+    /// <param name="id">What was the identifier of the material until now.</param>
+    public Scene WithMaterial(string id, ShaderNetwork material)
     {
-        var changed = (this with { Shots = [] }).WithLooks(look => look.Material?.Id == material.Id ? look with { Material = material } : look);
+        var changed = (this with { Shots = [] }).WithLooks(look => look.Material?.Id == id ? look with { Material = material } : look);
         return changed with { Shots = Shots };
     }
 

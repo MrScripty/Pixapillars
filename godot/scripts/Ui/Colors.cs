@@ -6,22 +6,19 @@ namespace Pixapillars.Ui;
 /// <summary>A named color that opens a picker.</summary>
 public partial class ColorField : HBoxContainer
 {
-    private const float Swatch = 64;
-    private readonly PopoverLayer _layer;
-    private readonly SwatchButton _swatch;
+    private const float SwatchWidth = 64;
+    private readonly Swatch _swatch;
     private readonly UiButton _reset;
-    private Color _value = Colors.White;
 
     public ColorField(PopoverLayer layer, string label)
     {
-        _layer = layer;
-        _swatch = new SwatchButton { AccessibilityName = label, CustomMinimumSize = new Vector2(Swatch, 30) };
+        _swatch = new Swatch(layer, label) { CustomMinimumSize = new Vector2(SwatchWidth, 30) };
         _reset = UiButton.OfIcon("undo", $"Reset {label.ToLowerInvariant()}");
         _reset.CustomMinimumSize = new Vector2(28, 28);
         _reset.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         _reset.Visible = false;
         _reset.Pressed += () => Cleared?.Invoke();
-        _swatch.Pressed += Open;
+        _swatch.Changed += color => Changed?.Invoke(color);
         this.With(Layouts.Text(label, 14, Palette.Muted).Grow(), _reset, _swatch);
     }
 
@@ -37,46 +34,55 @@ public partial class ColorField : HBoxContainer
 
     public string Value
     {
-        set
-        {
-            _value = new Color(value);
-            _swatch.Color = _value;
-            _swatch.QueueRedraw();
-        }
+        set => _swatch.Show(new Color(value));
+    }
+}
+
+/// <summary>A color that opens a picker.</summary>
+public partial class Swatch : Button
+{
+    private readonly StyleBoxFlat _box = Boxes.Round(Colors.White, 8);
+    private readonly PopoverLayer _layer;
+
+    public Swatch(PopoverLayer layer, string meaning)
+    {
+        _layer = layer;
+        AccessibilityName = meaning;
+        MouseDefaultCursorShape = CursorShape.PointingHand;
+        FocusEntered += QueueRedraw;
+        FocusExited += QueueRedraw;
+        Pressed += Open;
+    }
+
+    /// <summary>Six hexadecimal digits.</summary>
+    public event Action<string>? Changed;
+
+    public Color Color { get; private set; } = Colors.White;
+
+    public void Show(Color color)
+    {
+        Color = color;
+        QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        _box.BgColor = Color;
+        _box.BorderColor = Palette.Lifted;
+        _box.SetBorderWidthAll(1);
+        DrawStyleBox(_box, new Rect2(Vector2.Zero, Size));
+        this.DrawFocusRing(HasFocus(true) ? 1 : 0, 8);
     }
 
     private void Open()
     {
-        var picker = new ColorPad(_value);
+        var picker = new ColorPad(Color);
         picker.Changed += color =>
         {
-            Value = color;
+            Show(new Color(color));
             Changed?.Invoke(color);
         };
-        _layer.Open(_swatch, Layouts.Pad(picker, 8, 8, 8, 8), picker.First, 252);
-    }
-
-    private sealed partial class SwatchButton : Button
-    {
-        private readonly StyleBoxFlat _box = Boxes.Round(Colors.White, 8);
-
-        public SwatchButton()
-        {
-            MouseDefaultCursorShape = CursorShape.PointingHand;
-            FocusEntered += QueueRedraw;
-            FocusExited += QueueRedraw;
-        }
-
-        public Color Color { get; set; } = Colors.White;
-
-        public override void _Draw()
-        {
-            _box.BgColor = Color;
-            _box.BorderColor = Palette.Lifted;
-            _box.SetBorderWidthAll(1);
-            DrawStyleBox(_box, new Rect2(Vector2.Zero, Size));
-            this.DrawFocusRing(HasFocus(true) ? 1 : 0, 8);
-        }
+        _layer.Open(this, Layouts.Pad(picker, 8, 8, 8, 8), picker.First, 252);
     }
 }
 
