@@ -83,7 +83,9 @@ def cube(stage, path):
     return mesh
 
 
-class Files(unittest.TestCase):
+class Case(unittest.TestCase):
+    """A folder for one test, and how to read what is in it."""
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -114,7 +116,7 @@ class Files(unittest.TestCase):
         self.assertLess(np.abs(one - other).max(), within)
 
 
-class Objects(Files):
+class Files(Case):
     def test_all_kinds_of_files(self):
         for name in ("a.usd", "a.usda", "a.usdc"):
             stage = self.stage(name)
@@ -352,7 +354,7 @@ class Objects(Files):
             self.assertEqual(file.read(), before)
 
 
-class Looks(Files):
+class Looks(Case):
     def material(self, stage, name="Red", **values):
         material = UsdShade.Material.Define(stage, f"/World/Looks/{name}")
         shader = UsdShade.Shader.Define(stage, f"/World/Looks/{name}/Surface")
@@ -463,7 +465,7 @@ class Looks(Files):
         self.assertTrue(any("SomeOtherSurface" in words for words in self.read(stage).words("/World/Looks/Own")))
 
 
-class Lights(Files):
+class Lights(Case):
     def strength(self, read, name):
         return next(light["strength"] for light in read.scene["lights"] if light["name"] == name)
 
@@ -540,7 +542,7 @@ class Lights(Files):
         self.assertTrue(read.words("/World/Portal"))
 
 
-class Cameras(Files):
+class Cameras(Case):
     def test_lenses(self):
         stage = self.stage(up="Z", meters=0.01)
         camera = UsdGeom.Camera.Define(stage, "/World/Camera")

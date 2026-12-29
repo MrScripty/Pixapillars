@@ -161,6 +161,13 @@ engine, so a Godot type there breaks the build.
   that copies share it; what turns can't express, such as being mirrored or slanted, goes into the shape. See `places.split`.
 - `UsdArrival` makes the scene and `UsdOrigin`, which is what everything was like in the file, for telling later what the user changed.
   `Piece.Prim` is where an object is in the file, and `Scene.Usd` names the origin in `gallery/usd/scenes/`.
+- `UsdEdits` compares a scene with its `UsdOrigin`, and `writer.py` turns that into a layer with the file as its sublayer. All objects, lamps
+  and cameras of the file are listed, also those that didn't change, so that they stay when what they are in is moved. A place is changed by
+  one more transform before all others, so what moves in the file goes on moving.
+- The layer grows under a hidden name and replaces only a file that says it is from the same scene, and only a folder with a
+  `.pixapillars` file in it. A copy of an object has no `Prim`, because only one of them can be the one in the file.
+- New lamps are described in meters and scaled as a whole. Blender doesn't scale the radius of a round lamp, and takes
+  `normalize` in centimeter files for ten thousand times as bright.
 - The GLBs only name their materials (`usd-` and an id). `SurfaceShelf` has these, by the sum of what they are, so hundreds of objects share a few
   textures. `ShapeStage.ReadAsync` puts them on. A file for elsewhere needs `Imports.PackAsync`.
 - `shape_extras.gdshader` adds glow, holes and glass. Only USD materials use it (`SceneStage.IsRich`), so that older scenes and

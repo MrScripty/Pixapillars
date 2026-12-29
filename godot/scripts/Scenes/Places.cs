@@ -72,8 +72,14 @@ public static class Places
     public static Vector3 Linear(string hex)
     {
         var value = Convert.ToInt32(hex, 16);
-        return new Vector3(Channel(value >> 16), Channel(value >> 8), Channel(value));
+        return Linear(new Vector3((value >> 16) & 255, (value >> 8) & 255, value & 255) / 255);
+    }
 
-        static float Channel(int bits) => (bits & 255) / 255f is var level && level <= 0.04045f ? level / 12.92f : MathF.Pow((level + 0.055f) / 1.055f, 2.4f);
+    /// <summary>A color as screens have it, in linear light.</summary>
+    public static Vector3 Linear(Vector3 color)
+    {
+        return new Vector3(Channel(color.X), Channel(color.Y), Channel(color.Z));
+
+        static float Channel(float level) => level <= 0.04045f ? level / 12.92f : MathF.Pow((level + 0.055f) / 1.055f, 2.4f);
     }
 }
