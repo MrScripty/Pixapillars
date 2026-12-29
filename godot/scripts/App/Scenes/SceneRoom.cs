@@ -1,6 +1,7 @@
 using Godot;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
+using Pixapillars.Tracking;
 using Pixapillars.Ui;
 
 namespace Pixapillars.App;
@@ -19,6 +20,7 @@ public sealed partial class SceneRoom : Control
     private const int PlaceGuide = 1;
     private const int PlaceBoard = 2;
     private const float PanelWidth = 350;
+    private const int CompareEdge = 1600;
     private readonly Studio _studio;
     private readonly SceneDesk _desk;
     private readonly PopoverLayer _popovers;
@@ -61,11 +63,11 @@ public sealed partial class SceneRoom : Control
     private bool _framesAll;
     private bool _wasBrushing;
 
-    public SceneRoom(Studio studio, PopoverLayer popovers)
+    public SceneRoom(Studio studio, PopoverLayer popovers, StillMaker stills, VersionPictures versions, CompareView compare)
     {
         (_studio, _desk, _popovers) = (studio, studio.Desk, popovers);
         Visible = false;
-        _assets = new SceneAssets(studio.Store, studio.Surrounds);
+        _assets = stills.Assets;
         _stage = new SceneStage(_assets, studio.Grader);
         _canvas = new SceneCanvas(studio, _stage).Grow(vertical: true);
         _renderer = new SceneRenderer(studio, _stage, _canvas);
@@ -76,7 +78,7 @@ public sealed partial class SceneRoom : Control
         _work = new RenderWork(studio, _renderer);
 
         _player = new ScenePlayer(_desk, studio.ShotFiles);
-        _shotPictures = new ShotPictures(studio, _assets, this);
+        _shotPictures = new ShotPictures(studio, stills);
         _boardExport = new BoardExport(studio, _renderer, _shotPictures, this);
         foreach (var node in new Node[] { _player, _shotPictures, _boardExport })
         {
@@ -86,7 +88,10 @@ public sealed partial class SceneRoom : Control
         _timeline = new TimelinePanel(studio, _player, _shotPictures, popovers);
         _board = new BoardView(studio, _shotPictures, popovers).Grow(vertical: true);
         var work = new SceneWork(studio, _assets, _renderer);
-        _shot = new ShotPanel(studio) { Extra = new VideoFields(studio, popovers, work) };
+        var track = new ShotTrackFields(studio, popovers, versions);
+        track.CompareAsked += version => CompareVersions(compare, version);
+        track.AssetAsked += image => AssetAsked?.Invoke(_desk.Project!, image);
+        _shot = new ShotPanel(studio, track) { Extra = new VideoFields(studio, popovers, work) };
         AddChild(new ColorRect { Color = Palette.Wall }.Fill());
         var render = new RenderPanel(studio, popovers, _work);
         _light = new LightPanel(studio, popovers);
@@ -114,7 +119,7 @@ public sealed partial class SceneRoom : Control
         ]);
         var listScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }.Grow(vertical: true);
         listScroll.AddChild(Layouts.Pad(new SceneList(_desk), 0, 0, 8, 8).Grow());
-        var left = Side(ListWidth, new VBoxContainer().Gap(10).With(new ShotList(_desk, popovers), Layouts.Text("In the scene", 15, font: Fonts.Strong), listScroll, lamp), 16, 8);
+        var left = Side(ListWidth, new VBoxContainer().Gap(10).With(new ShotList(studio, popovers), Layouts.Text("In the scene", 15, font: Fonts.Strong), listScroll, lamp), 16, 8);
         var right = Side(PanelWidth, new VBoxContainer().Gap(14).With(_placeTitle, Layouts.Pad(_tabs, 0, 0, 2, 0)).With(_pages).With(_guidePage), 20, 8);
 
         var tray = new PanelContainer();
@@ -144,6 +149,7 @@ public sealed partial class SceneRoom : Control
         };
         _place.Chosen += ShowPlace;
         _bottom.Chosen += index => ShowTimeline(index == 1);
+        _board.ProjectAsked += () => ProjectAsked?.Invoke(_desk.Project!);
         _board.SceneAsked += () => ShowPlace(PlaceScene);
         _board.ExportAsked += asPdf => _ = _boardExport.ExportAsync(asPdf);
         ShowPlace(PlaceScene);
@@ -176,6 +182,12 @@ public sealed partial class SceneRoom : Control
 
     /// <summary>The user went in or out.</summary>
     public event Action<bool>? Toggled;
+
+    /// <summary>The user wants to see the work on the whole project.</summary>
+    public event Action<Project>? ProjectAsked;
+
+    /// <summary>The user wants to see an asset large.</summary>
+    public event Action<Project, GalleryImage>? AssetAsked;
 
     public bool IsOpen => Visible;
 
@@ -230,6 +242,7 @@ public sealed partial class SceneRoom : Control
         _stage.FrameSize = Vector2I.One;
         _assets.Clear();
         _ = _studio.Book.SaveChangedAsync();
+        _ = _studio.Tracker.SaveChangedAsync();
         Toggled?.Invoke(false);
     }
 
@@ -530,6 +543,49 @@ public sealed partial class SceneRoom : Control
                 _desk.Enter(shots[index].Id);
             }
         }
+    }
+
+    /// <summary>A picture of a shot of the open scene, or null.</summary>
+    public Texture2D? PictureOf(string shot) => _shotPictures.Find(shot);
+
+    /// <summary>Goes to a shot of the open scene, on the board.</summary>
+    public void GoTo(string shot)
+    {
+        ShowPlace(PlaceBoard);
+        _desk.Enter(shot);
+    }
+
+    private void CompareVersions(CompareView compare, ShotVersion version)
+    {
+        if (_desk is not { Project: { } project, Whole: { } scene, OpenShot: { } shot })
+        {
+            return;
+        }
+
+        var tracker = _studio.Tracker;
+        var versions = tracker.Of(project).VersionsOf(version.Of);
+        var now = ShotStill.Of(scene, shot);
+        var items = versions.Select(kept => new Comparable($"Version {kept.Number}", async () => await tracker.PictureOfAsync(project, kept) is { } path ? await RenderView.ReadAsync(path, 4096) : null))
+            .Append(new Comparable("Now", () => tracker.DrawAsync(project, now, now.Shots[0], null, CompareEdge))).ToArray();
+        compare.Open(
+            shot.Name,
+            items,
+            versions.ToList().FindIndex(kept => kept.Id == version.Id),
+            versions.Count,
+            async (left, right) =>
+            {
+                var (before, after) = (await SceneOf(left), await SceneOf(right));
+                return before is null || after is null ? "What one of them shows can't be read."
+                    : ShotChanges.Between(before, after) is { Count: > 0 } changes ? $"From the left to the right: {string.Join("; ", changes)}."
+                    : "Both show the same.";
+            },
+            index => index == versions.Count ? null : ($"Bring back version {versions[index].Number}", () => tracker.Try(async () =>
+            {
+                await tracker.BringBackAsync(project, versions[index]);
+                _studio.Say($"The shot is like version {versions[index].Number} again.");
+            })));
+
+        Task<Scene?> SceneOf(int index) => index == versions.Count ? Task.FromResult<Scene?>(now) : tracker.LoadAsync(project, versions[index]);
     }
 
     private static Control Side(float width, Control content, int left, int right)

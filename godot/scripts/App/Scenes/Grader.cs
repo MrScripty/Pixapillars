@@ -18,6 +18,7 @@ public sealed class Grader : IDisposable
     private readonly Queue<Grade> _byAge = new();
     private HashSet<Grade> _inView = [];
     private Queue<Grade> _wanted = new();
+    private readonly Queue<Grade> _asides = new();
     private bool _isBaking;
 
     public Grader(string? program, CancellationToken closing)
@@ -59,6 +60,20 @@ public sealed class Grader : IDisposable
         _inView = grades.Select(grade => grade.Colors).Where(grade => !grade.IsNeutral).ToHashSet();
         _wanted = new Queue<Grade>(_inView.Where(grade => !_tables.ContainsKey(grade)));
         if (!_isBaking && _crispen is not null && _wanted.Count > 0)
+        {
+            _ = BakeAsync(_crispen);
+        }
+    }
+
+    /// <summary>Asks for the tables of a picture that is made aside, after those in view.</summary>
+    public void WantAside(IEnumerable<Grade> grades)
+    {
+        foreach (var grade in grades.Select(grade => grade.Colors).Where(grade => !IsReady(grade) && !_asides.Contains(grade)).ToArray())
+        {
+            _asides.Enqueue(grade);
+        }
+
+        if (!_isBaking && _crispen is not null && _asides.Count > 0)
         {
             _ = BakeAsync(_crispen);
         }
@@ -107,7 +122,7 @@ public sealed class Grader : IDisposable
         Problem = null;
         try
         {
-            while (_wanted.TryDequeue(out var grade))
+            while (_wanted.TryDequeue(out var grade) || _asides.TryDequeue(out grade))
             {
                 var table = await crispen.BakeAsync(grade, _closing);
                 if (_tables.TryAdd(grade, ToTexture(table)))
@@ -127,6 +142,7 @@ public sealed class Grader : IDisposable
         catch (Exception error) when (error is CrispenException or IOException or UnauthorizedAccessException)
         {
             _wanted.Clear();
+            _asides.Clear();
             Problem = error.Message;
             Changed?.Invoke();
         }

@@ -4,6 +4,7 @@ using Pixapillars.Library;
 using Pixapillars.Pumas;
 using Pixapillars.Reading;
 using Pixapillars.Scenes;
+using Pixapillars.Tracking;
 
 namespace Pixapillars.App;
 
@@ -62,6 +63,7 @@ public sealed class Studio : IRunSink, IDisposable
         Selection = new Selection(this);
         Book = new ProjectBook(this, new ProjectStore(paths.Projects), paths.Exports);
         Desk = new SceneDesk(this);
+        Tracker = new Tracker(this, new TrackStore(paths.Tracking));
         Grader = new Grader(CrispenClient.Find(), _closing.Token);
         (Renders, Exports) = (paths.Renders, paths.Exports);
         Surrounds = new Surrounds(paths.Surrounds);
@@ -104,6 +106,9 @@ public sealed class Studio : IRunSink, IDisposable
 
     /// <summary>The scene that is open to work on.</summary>
     public SceneDesk Desk { get; }
+
+    /// <summary>How far the work on shots and assets is.</summary>
+    public Tracker Tracker { get; }
 
     /// <summary>The color tables of the grades in view.</summary>
     public Grader Grader { get; }
@@ -242,6 +247,7 @@ public sealed class Studio : IRunSink, IDisposable
         var (walls, unreadable) = await Store.LoadAsync(_closing.Token);
         _walls.AddRange(walls);
         unreadable += await Book.OpenAsync(walls);
+        unreadable += await Tracker.OpenAsync(Book.Projects);
         Open = _walls.FirstOrDefault(wall => wall.Prompt == Preferences.Prompt.Trim()) ?? _walls.FirstOrDefault();
         if (PreferencesWereSetAside)
         {
@@ -263,6 +269,7 @@ public sealed class Studio : IRunSink, IDisposable
         _closing.Cancel();
         await Task.WhenAny(Task.WhenAll(_run, _connection, Sorting.CloseAsync()), Task.Delay(TimeSpan.FromSeconds(3)));
         await Book.SaveChangedAsync();
+        await Tracker.SaveChangedAsync();
         await SavePreferencesAsync();
     }
 

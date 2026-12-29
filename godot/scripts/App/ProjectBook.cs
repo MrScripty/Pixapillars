@@ -160,6 +160,7 @@ public sealed class ProjectBook(Studio studio, ProjectStore store, string export
                 }
 
                 _projects.Remove(project);
+                studio.Tracker.Forget(project);
                 Current = _projects.LastOrDefault();
                 break;
         }

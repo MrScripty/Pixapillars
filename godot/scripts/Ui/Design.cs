@@ -21,6 +21,8 @@ public static class Palette
     public static readonly Color OnSafelight = new("241700");
     public static readonly Color Leaf = new("8bd450");
     public static readonly Color OnLeaf = new("12230a");
+    public static readonly Color Working = new("7db7ff");
+    public static readonly Color Looking = new("d39bff");
     public static readonly Color Danger = new("ff8a75");
 }
 

@@ -14,6 +14,7 @@ public partial class SettingsSheet : Control
     private readonly SwitchRow _index = new("Make new images searchable as they are made", "Otherwise a wall is prepared when you first search it");
     private readonly Label _connection = Layouts.Paragraph(string.Empty, 13);
     private readonly LineEdit _address = new() { PlaceholderText = "127.0.0.1:8080", AccessibilityName = "Pumas address" };
+    private readonly LineEdit _name = new() { PlaceholderText = "Me", AccessibilityName = "Your name", MaxLength = Tracking.Author.LongestName };
     private readonly UiButton _automatic = new("Find automatically");
     private float _shown;
 
@@ -28,6 +29,7 @@ public partial class SettingsSheet : Control
         connect.Pressed += () => Connect(_address.Text);
         _address.TextSubmitted += Connect;
         _automatic.Pressed += () => Connect(null);
+        _name.TextChanged += text => _studio.ChangePreferences(preferences => preferences with { AuthorName = text });
         _labels.Toggled += on => _studio.ChangePreferences(preferences => preferences with { LabelsNewPictures = on });
         _index.Toggled += on => _studio.ChangePreferences(preferences => preferences with { IndexesNewPictures = on });
 
@@ -40,6 +42,9 @@ public partial class SettingsSheet : Control
         var content = new VBoxContainer().Gap(30).With(
             Section("Models", models),
             Section("New images", new VBoxContainer().Gap(2).With(_labels, _index)),
+            Section("You", new HBoxContainer().Gap(20).With(
+                new VBoxContainer { CustomMinimumSize = new Vector2(200, 0) }.Gap(2).With(Layouts.Text("Your name", 14, null, Fonts.Medium), Layouts.Paragraph("Stands beside the versions you keep", 13)),
+                _name.Grow())),
             Section(
                 "Pumas Library",
                 new VBoxContainer().Gap(10).With(
@@ -79,6 +84,7 @@ public partial class SettingsSheet : Control
         IsOpen = Visible = true;
         MouseFilter = MouseFilterEnum.Stop;
         _address.Text = _studio.Preferences.PumasAddress ?? string.Empty;
+        _name.Text = _studio.Preferences.AuthorName;
         Refresh();
         Toggled?.Invoke(true);
         _sheet.FindNextValidFocus()?.GrabFocus(true);

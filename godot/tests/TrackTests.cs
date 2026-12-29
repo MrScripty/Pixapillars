@@ -26,6 +26,7 @@ public static class TrackTests
         ("whatever changed, a version comes back and nothing else changes", BringBackAnything),
         ("bringing versions back over and over adds nothing new", NoClutter),
         ("a version that has no room isn't brought back", NoRoom),
+        ("the differences between two versions are said in words", Differences),
         ("a shot uses what it shows, and says what is outside the picture", Uses),
         ("a moving camera uses what it passes", UsesOverTime),
         ("versions of an image are one asset", AssetKeys),
@@ -230,9 +231,25 @@ public static class TrackTests
         return Task.CompletedTask;
     }
 
-    private static async Task AssetKeys()
+    private static Task Differences()
     {
-        var folder = Samples.TemporaryDirectory();
+        var before = ShotStill.Of(Two, Two.Shots[0]);
+        Check.Equal(0, ShotChanges.Between(before, before).Count, "none");
+        Says("another camera view", Two with { Shots = [Two.Shots[0] with { View = Viewpoint.Default with { Turn = 40 } }] });
+        Says("another lens", Two with { Shots = [Two.Shots[0] with { View = Viewpoint.Default with { Lens = 90 } }] });
+        Says("another main light", Two with { Light = Two.Light with { Sun = 0.1f } });
+        Says("another color grading", Two with { Grade = new Grade { Contrast = 1.5f } });
+        Says("new: c", Two with { Pieces = [.. Two.Pieces, SceneTests.Shape("c")] });
+        Says("gone: b", Two with { Pieces = Two.Pieces.Where(piece => piece.Id != "b").ToArray() });
+        Says("a: moved, another look", Two.With(piece => piece.Id == "a", piece => piece with { Placement = piece.Placement with { Size = 3 }, Look = new Look { Metal = 1 } }));
+        Says("l: shines differently", Two.With(piece => piece.Id == "l", piece => piece with { Lamp = piece.Lamp! with { Strength = 9 } }));
+        return Task.CompletedTask;
+
+        void Says(string words, Scene after) => Check.Equal(words, string.Join("; ", ShotChanges.Between(before, ShotStill.Of(after, after.Shots[0]))), words);
+    }
+
+    private static Task AssetKeys() => InFolder(async folder =>
+    {
         var store = new GalleryStore(folder);
         var wall = await store.CreateWallAsync("a teapot", CancellationToken.None);
         wall.Add(Samples.Image(1));
@@ -241,11 +258,10 @@ public static class TrackTests
         wall.Add(Samples.Image(4));
         Check.Equal("image1 image1 image1 image4", string.Join(' ', wall.Images.Select(ShotUses.KeyOf)), "keys");
         Check.True(ShotUses.PrintOf(wall.Images[0]) != ShotUses.PrintOf(wall.Images[0] with { Shape = Samples.Shape("x.glb") }), "a new 3D model is something else");
-    }
+    });
 
-    private static async Task Restart()
+    private static Task Restart() => InFolder(async folder =>
     {
-        var folder = Samples.TemporaryDirectory();
         var store = new TrackStore(folder);
         Check.Equal(0, (await store.LoadAsync("p", CancellationToken.None))!.Versions.Count, "nothing yet");
         var alone = ShotStill.Of(Two, Two.Shots[0]);
@@ -258,11 +274,10 @@ public static class TrackTests
         Check.Equal(track.Assets["a"], again.Assets["a"], "asset");
         Check.Equal(track.Versions[0].Print, ShotStill.Print((await store.LoadVersionAsync("p", "v1", CancellationToken.None))!), "what it shows");
         Check.True(await store.LoadVersionAsync("p", "v2", CancellationToken.None) is null, "a version that isn't there");
-    }
+    });
 
-    private static async Task Unreadable()
+    private static Task Unreadable() => InFolder(async folder =>
     {
-        var folder = Samples.TemporaryDirectory();
         var store = new TrackStore(folder);
         Directory.CreateDirectory(store.FolderOf("p"));
         foreach (var content in new[] { "{", "{}", """{"schemaVersion":2,"track":{}}""", """{"schemaVersion":1,"track":{"shots":{"s/1":{"progress":"Approved","by":{"id":"a","name":"x","color":"ffffff","isAgent":true},"at":"2026-01-01T00:00:00Z","of":"x"}}}}""" })
@@ -271,6 +286,19 @@ public static class TrackTests
             await File.WriteAllTextAsync(path, content);
             Check.True(await store.LoadAsync("p", CancellationToken.None) is null, content);
             Check.Equal(content, await File.ReadAllTextAsync(path), "left alone");
+        }
+    });
+
+    private static async Task InFolder(Func<string, Task> test)
+    {
+        var folder = Samples.TemporaryDirectory();
+        try
+        {
+            await test(folder);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
         }
     }
 
