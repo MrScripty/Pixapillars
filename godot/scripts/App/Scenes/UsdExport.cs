@@ -282,7 +282,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
 
         if (light is { Surround: { } around, Behind: not Backdrop.Sky } && File.Exists(studio.Surrounds.PathOf(around)))
         {
-            return new UsdDome(work.Copy(studio.Surrounds.PathOf(around)), light.Surroundings, light.SurroundTurn);
+            return new UsdDome(work.Copy(studio.Surrounds.PathOf(around)), light.Surroundings, light.SurroundTurn) { Color = Linear(new Color(light.SurroundColor ?? LightGain.White)) };
         }
 
         using var sky = stage.DrawSky(SkySize);

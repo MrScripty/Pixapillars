@@ -108,6 +108,11 @@ public static class UsdWriter
         if (stage.Dome is { } dome)
         {
             to.Write($"        def DomeLight \"{inLights.For("Around")}\"\n        {{\n            asset inputs:texture:file = {Asset(dome.File)}\n            token inputs:texture:format = \"latlong\"\n");
+            if (dome.Color != Vector3.One)
+            {
+                to.Write($"            color3f inputs:color = {Text(dome.Color)}\n");
+            }
+
             to.Write($"            float inputs:intensity = {Number(dome.Strength)}\n            float xformOp:rotateY = {Number(dome.Turn)}\n            uniform token[] xformOpOrder = [\"xformOp:rotateY\"]\n        }}\n");
         }
 

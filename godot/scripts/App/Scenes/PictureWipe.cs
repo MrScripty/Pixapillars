@@ -11,6 +11,7 @@ public sealed partial class PictureWipe : Control
     private readonly PictureZoom _zoom = new();
     private Texture2D? _after;
     private Texture2D? _before;
+    private Vector2? _counted;
     private float _edge;
     private bool _showsBefore;
 
@@ -48,9 +49,12 @@ public sealed partial class PictureWipe : Control
         QueueRedraw();
     }
 
-    public void Show(Texture2D? after, Texture2D? before)
+    /// <param name="after">The image.</param>
+    /// <param name="before">What to compare it with, if there is something.</param>
+    /// <param name="size">How large the image counts, when it is shown with fewer pixels for now.</param>
+    public void Show(Texture2D? after, Texture2D? before, Vector2? size = null)
     {
-        (_after, _before) = (after, before);
+        (_after, _before, _counted) = (after, before, size);
         Place();
     }
 
@@ -138,8 +142,9 @@ public sealed partial class PictureWipe : Control
     /// <summary>The zoom stays when another image is shown, so that the same part of both can be compared.</summary>
     private void Place()
     {
-        if (_after?.GetSize() is { } picture)
+        if (_after is not null)
         {
+            var picture = _counted ?? _after.GetSize();
             _zoom.Set(new(picture.X, picture.Y), new(Size.X, Size.Y));
         }
 

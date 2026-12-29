@@ -81,7 +81,11 @@ public sealed record UsdLight(string Name, UsdLightKind Kind, Matrix4x4 Place, V
 }
 
 /// <summary>What shines from all around.</summary>
-public sealed record UsdDome(string File, float Strength, float Turn);
+public sealed record UsdDome(string File, float Strength, float Turn)
+{
+    /// <summary>In linear light.</summary>
+    public Vector3 Color { get; init; } = Vector3.One;
+}
 
 public sealed record UsdCamera(string Name, Matrix4x4 Place, Viewpoint View);
 

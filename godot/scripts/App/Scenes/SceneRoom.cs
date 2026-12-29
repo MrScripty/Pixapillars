@@ -165,7 +165,7 @@ public sealed partial class SceneRoom : Control
         _board.ExportAsked += asPdf => _ = _boardExport.ExportAsync(asPdf);
         ShowPlace(PlaceScene);
 
-        _results = new RenderView(_work, popovers, path => OS.ShellShowInFileManager(path));
+        _results = new RenderView(studio, _work, popovers, path => OS.ShellShowInFileManager(path));
         AddChild(_results.Fill());
         _results.Closed += () => _canvas.GrabFocus(true);
         render.ResultsAsked += _results.Open;

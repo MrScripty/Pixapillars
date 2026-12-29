@@ -157,6 +157,9 @@ public static class SceneReport
             ["floorColor"] = light.FloorColor,
             ["floorShine"] = Number(light.FloorShine),
         };
+        Share(json, light.SunDiffuse, light.SunShine, light.SunShadow);
+        Set(json, "sunColor", light.SunColor);
+        Set(json, "fillColor", light.SurroundColor);
         if (light.Behind == Backdrop.Color)
         {
             json["backdrop"] = light.BackdropColor;

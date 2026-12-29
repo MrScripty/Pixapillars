@@ -19,6 +19,8 @@ public static class PassTests
         ("a small file that claims to be a huge picture is refused", Huge),
         ("names of masks are written as they are", Manifest),
         ("pictures of lights wait in a file", Store),
+        ("lights add up with their own strength and color", Sums),
+        ("small pictures of lights are as bright as the large ones", Smaller),
     ];
 
     private static ExrChannel Channel(string name, ExrKind kind, float[] values, int width) => new(name, kind, (row, into) => values.AsSpan(row * width, width).CopyTo(into));
@@ -28,6 +30,45 @@ public static class PassTests
         var file = new MemoryStream();
         ExrFile.Write(file, width, height, channels, new Dictionary<string, string> { ["a/note"] = "Jug, übergroß" });
         return file;
+    }
+
+    private static MemoryStream Lit(int width, int height)
+    {
+        float[] Of(float start) => Enumerable.Range(0, width * height).Select(index => start + (index % 5)).ToArray();
+        var file = File(width, height, [.. new[] { "Key", "Fill" }.SelectMany((light, place) => "RGB".Select((color, part) => Channel($"Light {light}.{color}", ExrKind.Half, Of((place * 10) + part), width))), Channel("Depth.Z", ExrKind.Float, Of(0), width)]);
+        file.Position = 0;
+        return file;
+    }
+
+    private static Task Sums()
+    {
+        using var file = Lit(7, 40);
+        var picture = ExrFile.Read(file);
+        Check.True(LightPictures.Has(picture, "Key") && !LightPictures.Has(picture, "Sun"), "which lights it has");
+        var sum = LightPictures.Sum(file, picture, ["Key", "Fill"], [(1, 1, 1), (2, 0.5f, 0)]);
+        for (var index = 0; index < 7 * 40; index++)
+        {
+            var step = index % 5;
+            Check.Equal((step + (2 * (10f + step)), 1f + step + (0.5f * (11 + step)), 2f + step), (sum[index * 3], sum[(index * 3) + 1], sum[(index * 3) + 2]), $"pixel {index}");
+        }
+
+        Check.True(LightPictures.Sum(file, picture, ["Key", "Fill"], [(0, 0, 0), (0, 0, 0)]).All(value => value == 0), "all off");
+        return Task.CompletedTask;
+    }
+
+    private static Task Smaller()
+    {
+        using var file = Lit(50, 40);
+        var picture = ExrFile.Read(file);
+        var small = LightPictures.Small(file, picture, ["Key", "Fill"], 10, 7);
+        Check.Equal((2, 10 * 7 * 4 * 2), (small.Length, small[0].Length), "size");
+        var pixels = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, Half>(small[1]);
+
+        // Five neighbours have each of the five steps once.
+        Check.Equal((12f, 13f, 14f, 1f), ((float)pixels[0], (float)pixels[1], (float)pixels[2], (float)pixels[3]), "the mean of what a pixel covers");
+        var same = LightPictures.Small(file, picture, ["Key"], 50, 40);
+        Check.Equal(4f, (float)System.Runtime.InteropServices.MemoryMarshal.Cast<byte, Half>(same[0])[4 * 4], "as large as it was");
+        return Task.CompletedTask;
     }
 
     private static Task Huge()

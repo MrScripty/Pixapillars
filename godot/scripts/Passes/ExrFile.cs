@@ -17,6 +17,9 @@ public enum ExrKind
 /// <summary>Fills in one row of a channel, counted from the top.</summary>
 public delegate void ExrRow(int row, Span<float> into);
 
+/// <summary>Takes one row of a channel, by its place among those that were asked for. Rows are counted from the top.</summary>
+public delegate void ExrTake(int channel, int row, ReadOnlySpan<float> values);
+
 /// <summary>One number for each pixel. Its values are only asked for when they are written, so that large pictures don't need the memory for all of them at once.</summary>
 /// <param name="Name">For example "Depth.Z": the pass, and what it is of it.</param>
 /// <param name="Kind">How exactly it is stored.</param>
@@ -254,7 +257,28 @@ public static class ExrFile
     });
 
     /// <summary>Reads channels of a picture that was opened from this stream, each from the upper left, row by row.</summary>
-    public static float[][] ReadChannels(Stream from, ExrPicture picture, IReadOnlyList<string> names, CancellationToken cancel = default) => Guarded(() =>
+    public static float[][] ReadChannels(Stream from, ExrPicture picture, IReadOnlyList<string> names, CancellationToken cancel = default)
+    {
+        float[][]? values = null;
+        VisitRows(
+            from,
+            picture,
+            names,
+            () => values = names.Select(_ => new float[picture.Width * picture.Height]).ToArray(),
+            (channel, row, read) => read.CopyTo(values![channel].AsSpan(row * picture.Width)),
+            cancel);
+        return values!;
+    }
+
+    /// <summary>
+    /// Reads channels of a picture that was opened from this stream and gives away each row, so that many large ones never have to be in memory together.
+    /// Rows come in any order and several at once, but each only once.
+    /// </summary>
+    public static void VisitRows(Stream from, ExrPicture picture, IReadOnlyList<string> names, ExrTake take, CancellationToken cancel = default) =>
+        VisitRows(from, picture, names, () => { }, take, cancel);
+
+    /// <param name="begin">Called when the file is known to be large enough for what it claims to have.</param>
+    private static void VisitRows(Stream from, ExrPicture picture, IReadOnlyList<string> names, Action begin, ExrTake take, CancellationToken cancel) => Guarded(() =>
     {
         var (width, height) = (picture.Width, picture.Height);
         var starts = new Dictionary<string, (int Start, ExrKind Kind)>(StringComparer.Ordinal);
@@ -272,7 +296,7 @@ public static class ExrFile
         }
 
         var wanted = names.Select(name => starts.TryGetValue(name, out var found) ? found : throw new ExrException($"It has no channel {name}.")).ToArray();
-        var values = names.Select(_ => new float[width * height]).ToArray();
+        begin();
         var head = new byte[8];
         var together = AtOnce((long)stride * picture.RowsPerBlock);
         var packed = new byte[together][];
@@ -308,7 +332,7 @@ public static class ExrFile
             }
         }
 
-        return values;
+        return true;
 
         bool Take(byte[] block, int first)
         {
@@ -325,11 +349,14 @@ public static class ExrFile
                 for (var row = 0; row < rows; row++)
                 {
                     var bytes = data.AsSpan((row * stride) + start, width * Bytes(kind));
-                    var into = values[index].AsSpan((first + row) * width, width);
+                    var into = System.Buffers.ArrayPool<float>.Shared.Rent(width);
                     for (var x = 0; x < width; x++)
                     {
                         into[x] = kind == ExrKind.Half ? (float)BinaryPrimitives.ReadHalfLittleEndian(bytes[(x * 2)..]) : BinaryPrimitives.ReadSingleLittleEndian(bytes[(x * 4)..]);
                     }
+
+                    take(index, first + row, into.AsSpan(0, width));
+                    System.Buffers.ArrayPool<float>.Shared.Return(into);
                 }
             }
 

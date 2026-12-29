@@ -19,6 +19,8 @@ public sealed partial class LightPanel : VBoxContainer
     private readonly LinkField _link;
     private readonly SwitchRow _floor = new("Floor");
     private readonly ColorField _floorColor;
+    private readonly ColorField _sunColor;
+    private readonly ColorField _fillColor;
     private readonly ValueSlider _shine;
     private readonly SwitchRow _exact = new("Exact image colors", "Shows colors just as they are in the images. Light that is too bright then turns white abruptly.");
 
@@ -29,6 +31,8 @@ public sealed partial class LightPanel : VBoxContainer
         _sliders = new SliderSet<Lighting>(desk.ChangeLight, desk.Settle);
         _backdropColor = new ColorField(popovers, "Backdrop color");
         _floorColor = new ColorField(popovers, "Floor color");
+        _sunColor = new ColorField(popovers, "Color filter");
+        _fillColor = new ColorField(popovers, "Fill color filter");
         var start = new UiButton("Light setups", "chevron") { TooltipText = "Start from a ready-made light" };
         start.Pressed += () => Sections.OpenList(popovers, start, GroupMenu.Width, Presets.Lights.Select(preset =>
             (preset.Name, (string?)null, (Action)(() => desk.ChangeLight(light => preset.Light with { Link = light.Link })))));
@@ -43,8 +47,9 @@ public sealed partial class LightPanel : VBoxContainer
                 "Main light",
                 Slider("Direction", "Where it comes from, in degrees around the scene.", (-180, 180), light => light.SunTurn, (light, value) => light with { SunTurn = value }, 1),
                 Slider("Height", "Low like an evening sun or from right above.", (0, 90), light => light.SunHeight, (light, value) => light with { SunHeight = value }, 1),
-                Slider("Strength", "How bright it is.", (0, 8), light => light.Sun, (light, value) => light with { Sun = value }),
+                Slider("Strength", "How bright it is.", (0, Lighting.StrongestSun), light => light.Sun, (light, value) => light with { Sun = value }),
                 Slider("Warmth", "In Kelvin: a candle has 1900, daylight 5600, a blue sky 10000.", (1500, 15000), light => light.Warmth, (light, value) => light with { Warmth = value }, 50),
+                _sunColor,
                 Slider("Softness", "Soft shadows of a large lamp or hard ones of a small one.", (0, 1), light => light.Softness, (light, value) => light with { Softness = value }),
                 Slider("Diffuse light", "How much of it surfaces scatter. At 0 it only shows in what shines.", (0, Lamp.MostShare), light => light.SunDiffuse ?? 1, (light, value) => light with { SunDiffuse = Lamp.Unless(value, 1) }),
                 Slider("Shine", "How strong it shows in what shines.", (0, Lamp.MostShare), light => light.SunShine ?? 1, (light, value) => light with { SunShine = Lamp.Unless(value, 1) }),
@@ -52,7 +57,8 @@ public sealed partial class LightPanel : VBoxContainer
                 _link),
             Sections.Section(
                 "Surroundings",
-                Slider("Fill light", "Light from all around, which brightens shadows.", (0, 4), light => light.Surroundings, (light, value) => light with { Surroundings = value }),
+                Slider("Fill light", "Light from all around, which brightens shadows.", (0, Lighting.StrongestSurroundings), light => light.Surroundings, (light, value) => light with { Surroundings = value }),
+                _fillColor,
                 Slider("Bounced light", "Light that surfaces throw on each other, in their colors. They also mirror each other then.", (0, 2), light => light.Bounce, (light, value) => light with { Bounce = value }),
                 _surround,
                 Layouts.Text("Behind it all", 14, Palette.Muted),
@@ -88,6 +94,10 @@ public sealed partial class LightPanel : VBoxContainer
         };
         _backdropColor.Changed += color => desk.ChangeLight(light => light with { BackdropColor = color }, "backdrop");
         _backdropPicture.Pressed += () => ChoosePicture(_backdropPicture);
+        _sunColor.Changed += color => desk.ChangeLight(light => light with { SunColor = LightGain.Unless(color) }, "sun color");
+        _sunColor.Cleared += () => desk.ChangeLight(light => light with { SunColor = null });
+        _fillColor.Changed += color => desk.ChangeLight(light => light with { SurroundColor = LightGain.Unless(color) }, "fill color");
+        _fillColor.Cleared += () => desk.ChangeLight(light => light with { SurroundColor = null });
         _floor.Pressed += () => desk.ChangeLight(light => light with { Floor = _floor.ButtonPressed });
         _floorColor.Changed += color => desk.ChangeLight(light => light with { FloorColor = color }, "floor");
         _exact.Pressed += () => desk.ChangeLight(light => light with { ExactColors = _exact.ButtonPressed });
@@ -118,6 +128,8 @@ public sealed partial class LightPanel : VBoxContainer
         _behind.Selected = (int)light.Behind;
         _backdropColor.Visible = light.Behind == Backdrop.Color;
         _backdropColor.Value = light.BackdropColor;
+        (_sunColor.Value, _sunColor.CanReset) = (light.SunColor ?? LightGain.White, light.SunColor is not null);
+        (_fillColor.Value, _fillColor.CanReset) = (light.SurroundColor ?? LightGain.White, light.SurroundColor is not null);
         _backdropPicture.Visible = light.Behind == Backdrop.Picture;
         _floor.SetPressedNoSignal(light.Floor);
         _floorColor.Visible = _shine.Visible = light.Floor && light.Behind is not (Backdrop.Picture or Backdrop.Surround);

@@ -166,6 +166,9 @@ public enum Backdrop
 /// <summary>The light of a scene and what is around it.</summary>
 public sealed record Lighting
 {
+    public const float StrongestSun = 8;
+    public const float StrongestSurroundings = 4;
+
     /// <summary>Where the main light comes from, in degrees around the scene and above the floor.</summary>
     public float SunTurn { get; init; } = -40;
 
@@ -181,6 +184,9 @@ public sealed record Lighting
 
     /// <summary>Which objects the main light falls on.</summary>
     public LightLink Link { get; init; } = LightLink.Everything;
+
+    /// <summary>A color that the light of its warmth goes through, or null for none.</summary>
+    public string? SunColor { get; init; }
 
     /// <summary>How much of the main light surfaces scatter, or null for all of it.</summary>
     public float? SunDiffuse { get; init; }
@@ -208,6 +214,9 @@ public sealed record Lighting
     /// <summary>The same as it is written: null for 1, as in all scenes from before it was there.</summary>
     [JsonPropertyName("surroundings")]
     public float? SurroundingsSet { get; init; }
+
+    /// <summary>A color that the light from all around goes through, or null for none.</summary>
+    public string? SurroundColor { get; init; }
 
     /// <summary>The file of the panorama whose light comes from all around and which shiny things mirror, or null for a plain studio.</summary>
     public string? Surround { get; init; }
@@ -241,12 +250,12 @@ public sealed record Lighting
     public bool ExactColors { get; init; }
 
     [JsonIgnore]
-    public bool IsValid => Sound.Within(SunTurn, -360, 360) && Sound.Within(SunHeight, 0, 90) && Sound.Within(Sun, 0, 8)
-        && Sound.Within(Warmth, 1500, 15000) && Sound.Within(Softness, 0, 1) && Sound.Within(Fill, 0, 4) && Sound.Within(Surroundings, 0, 4)
+    public bool IsValid => Sound.Within(SunTurn, -360, 360) && Sound.Within(SunHeight, 0, 90) && Sound.Within(Sun, 0, StrongestSun)
+        && Sound.Within(Warmth, 1500, 15000) && Sound.Within(Softness, 0, 1) && Sound.Within(Fill, 0, 4) && Sound.Within(Surroundings, 0, StrongestSurroundings)
         && Enum.IsDefined(Behind) && Sound.IsColor(BackdropColor) && Sound.IsColor(FloorColor)
         && (Behind != Backdrop.Picture || BackdropPicture is not null)
         && BackdropPicture is null or { Wall.Length: > 0, Image.Length: > 0 }
-        && Lamp.AreShares(SunDiffuse, SunShine, SunShadow)
+        && Lamp.AreShares(SunDiffuse, SunShine, SunShadow) && (SunColor is null || Sound.IsColor(SunColor)) && (SurroundColor is null || Sound.IsColor(SurroundColor))
         && Link is { IsValid: true } && Sound.Within(SurroundTurn, -360, 360) && Sound.Within(Bounce, 0, 2)
         && (Surround is null ? Behind != Backdrop.Surround : Sound.IsFileName(Surround))
         && Sound.Within(FloorShine, 0, 1) && Sound.Within(Bloom, 0, 1) && Sound.Within(Exposure, -4, 4);
