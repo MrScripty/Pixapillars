@@ -23,7 +23,7 @@ def moved(x=0.0, y=0.0, z=0.0, turn=0.0, size=1.0):
     return result
 
 
-class Writing(Case):
+class Changing(Case):
     def edit(self, path, changes=None, scene="one", **more):
         """Changes what the app has of a file, and returns what was written and what the app reads then."""
         first = self.read_file(path)
@@ -68,6 +68,8 @@ class Writing(Case):
         points = self.before.points(old)
         self.assertNear(points @ by[:3, :3] + by[3, :3], after.points(new), within)
 
+
+class Writing(Changing):
     def test_things_move_and_the_rest_stays(self):
         for up, meters in (("Y", 1.0), ("Z", 0.01)):
             stage = self.stage(f"room{up}.usda", up, meters)

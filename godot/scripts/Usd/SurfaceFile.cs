@@ -46,6 +46,9 @@ public sealed record SurfaceFile
     /// <summary>Whether its images end at their rims instead of beginning again.</summary>
     public bool Ends { get; init; }
 
+    /// <summary>Set when an image of it couldn't be read. It is then made again the next time that it is met.</summary>
+    public bool? Lacks { get; init; }
+
     [JsonIgnore]
     public bool IsShining => ShineColor.Any(part => part > 0);
 

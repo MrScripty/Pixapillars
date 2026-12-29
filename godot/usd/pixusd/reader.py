@@ -1,6 +1,7 @@
 """Reads a file and writes what the app needs of it into a folder: a description, a GLB file for each shape, and images."""
 
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -15,10 +16,11 @@ from .missing import Missing
 
 INSIDE = Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate)
 MOST_TRIANGLES = 12_000_000
+MOST_PRIMS = 2_000_000
 UNSHOWN = {
     "BasisCurves": "Curves, such as hair, can't be shown", "NurbsCurves": "Curves can't be shown", "HermiteCurves": "Curves can't be shown",
     "Points": "Points can't be shown", "NurbsPatch": "NURBS surfaces can't be shown", "TetMesh": "Solids made of tetrahedra can't be shown",
-    "Volume": "Volumes, such as smoke, can't be shown", "GaussianSplat": "Splats can't be shown", "SpatialAudio": "Sound isn't played",
+    "Volume": "Volumes, such as smoke, can't be shown", "ParticleField": "Splats can't be shown", "ParticleField3DGaussianSplat": "Splats can't be shown", "GenerativeProcedural": "What is made by a program can't be shown", "SpatialAudio": "Sound isn't played",
     "MeshLight": "Shining surfaces don't light others here", "PortalLight": "Light portals can't be shown", "GeometryLight": "Shining surfaces don't light others here",
 }
 
@@ -40,7 +42,8 @@ def open_stage(path):
 
 
 def first_line(error):
-    lines = [line.strip() for line in str(error).splitlines() if line.strip() and "Error in" not in line]
+    lines = [re.sub(r"^Error in '.*' at line \d+ in file \S+\s*:\s*", "", line.strip()).strip("' ") for line in str(error).splitlines()]
+    lines = [line for line in lines if line]
     return lines[0][:300] if lines else ""
 
 
@@ -95,12 +98,15 @@ def cut(stage, by_part, most):
             short = True
         else:
             front.extend(branch.inner)
-    order = {path: number for number, path in enumerate(str(prim.GetPath()) for prim in Usd.PrimRange(stage.GetPseudoRoot(), INSIDE))}
+    wanted = {str(branch.prim.GetPath()) for branch in done}
+    order = {path: number for number, path in enumerate(str(prim.GetPath()) for prim in Usd.PrimRange(stage.GetPseudoRoot(), INSIDE)) if path in wanted}
     return sorted((branch.prim for branch in done), key=lambda prim: order[str(prim.GetPath())]), short
 
 
 def read(path, folder, by_part=False, most=480, say=lambda done, total, words: None):
     stage = open_stage(path)
+    if sum(1 for _ in itertools.islice(Usd.PrimRange(stage.GetPseudoRoot(), INSIDE), MOST_PRIMS + 1)) > MOST_PRIMS:
+        raise Unreadable("This file is made of too many parts.")
     missing, time = Missing(), time_of(stage)
     layer = stage.GetRootLayer()
     meters = UsdGeom.GetStageMetersPerUnit(stage)
@@ -233,6 +239,7 @@ def _steps(chosen, time):
 
 def _others(stage, geometry, objects, change, meters, time, textures, missing):
     shining, seeing, paths = [], [], [entry["path"] for entry in objects]
+    changes = lambda prim, words: any(attribute.ValueMightBeTimeVarying() for attribute in prim.GetAuthoredAttributes() if attribute.GetName().startswith(words))
     for prim in Usd.PrimRange(stage.GetPseudoRoot(), INSIDE):
         path, kind = str(prim.GetPath()), str(prim.GetTypeName())
         if kind in UNSHOWN:
@@ -255,6 +262,14 @@ def _others(stage, geometry, objects, change, meters, time, textures, missing):
                     missing.add(path, f"Of its {others} versions in “{name}” only “{chosen}” is shown" if chosen else f"None of its versions in “{name}” is chosen", "choice")
         if any(schema.startswith("Physics") for schema in prim.GetAppliedSchemas()) or kind.startswith("Physics"):
             missing.add(path, "How it moves by itself (physics) isn't shown", "moving")
+        if kind == "SkelRoot" and prim.IsInstanceProxy():
+            missing.add(path, "What bones move in copies is shown unbent", "moving")
+        if changes(prim, "visibility"):
+            missing.add(path, "It appears and disappears in the file and is shown as it is at the start", "moving")
+        if changes(prim, "primvars:displayColor") or (lights.is_light(prim) and changes(prim, "inputs:")):
+            missing.add(path, "Its light or color changes in the file and is shown in one state", "moving")
+        if prim.IsA(UsdGeom.Camera) and changes(prim, ("focal", "focus", "fStop", "horizontal", "vertical")):
+            missing.add(path, "Its lens changes in the file and is shown in one state", "moving")
         if prim.IsA(UsdGeom.Xformable) and UsdGeom.Xformable(prim).TransformMightBeTimeVarying():
             missing.add(path, "It moves in the file and stands still here", "moving")
         elif prim.IsA(UsdGeom.PointBased) and UsdGeom.PointBased(prim).GetPointsAttr().ValueMightBeTimeVarying():

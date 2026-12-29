@@ -6,7 +6,7 @@ import os
 import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
 
-from .geometry import is_solid
+from .geometry import bound_material, is_solid
 from .materials import MATERIALX, Materials
 
 # As the shaders of the app have it: smoother than this, a sun is a blinding dot.
@@ -56,43 +56,52 @@ class Looks:
                 continue
             look = entry["look"]
             sources = {key for _, key in parts}
-            is_alone = not any(other.startswith(entry["path"] + "/") for other in self.writer.all)
-            if len(sources) == 1 and is_alone and self.stage.GetPrimAtPath(entry["path"]).GetTypeName() != "PointInstancer":
+            if len(sources) == 1 and self._is_whole(entry["path"], {path for path, _ in parts}):
                 self._bind(entry["path"], self._material(parts[0][1], look), [path for path, _ in parts], UsdShade.Tokens.strongerThanDescendants)
             else:
                 for path, key in parts:
                     self._bind(path, self._material(key, look), [path])
 
+    def _is_whole(self, path, parts):
+        """Whether nothing in an object has a look but its parts, so that one material can be put on all of it."""
+        if any(other.startswith(path + "/") for other in self.writer.all):
+            return False
+        return all(str(inner.GetPath()) in parts or not (inner.IsA(UsdGeom.Gprim) or inner.IsA(UsdGeom.PointInstancer) or inner.IsA(UsdGeom.Subset))
+                   for inner in Usd.PrimRange(self.stage.GetPrimAtPath(path), Usd.TraverseInstanceProxies(Usd.PrimAllPrimsPredicate)))
+
     def _parts(self, prim):
         """What of an object has a material of its own, with that material or the color that is written on it."""
-        result = []
+        result, within = [], []
 
-        def collect(prim):
+        def collect(prim, moved=lambda path: path):
             shown = UsdGeom.Imageable(prim)
             if shown and shown.GetPurposeAttr().Get() in (UsdGeom.Tokens.proxy, UsdGeom.Tokens.guide):
                 return
             if prim.IsA(UsdGeom.PointInstancer):
                 for target in UsdGeom.PointInstancer(prim).GetPrototypesRel().GetTargets():
                     source = prim.GetStage().GetPrimAtPath(target)
-                    if source:
-                        collect(source)
+                    own = self.writer.sharing.own.get((str(prim.GetPath()), str(target)))
+                    if source and target not in within:
+                        within.append(target)
+                        collect(source, (lambda path, own=own, target=target: str(Sdf.Path(path).ReplacePrefix(target, own))) if own else moved)
+                        within.pop()
                 return
             if is_solid(prim):
                 bound = self._bound(prim)
                 subsets = UsdShade.MaterialBindingAPI(prim).GetMaterialBindSubsets() if prim.IsA(UsdGeom.Mesh) else []
                 for subset in subsets:
-                    result.append((str(subset.GetPath()), self._bound(subset.GetPrim()) or bound or self._plain(prim)))
-                result.append((str(prim.GetPath()), bound or self._plain(prim)))
+                    result.append((moved(str(subset.GetPath())), self._bound(subset.GetPrim()) or bound or self._plain(prim)))
+                result.append((moved(str(prim.GetPath())), bound or self._plain(prim)))
             for child in prim.GetFilteredChildren(Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate)):
                 if str(child.GetPath()) not in self.writer.all:
-                    collect(child)
+                    collect(child, moved)
 
         collect(prim)
         return list(dict.fromkeys(result))
 
     @staticmethod
     def _bound(prim):
-        material = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()[0]
+        material = bound_material(prim)
         return str(material.GetPath()) if material else None
 
     def _plain(self, prim):
@@ -105,10 +114,24 @@ class Looks:
 
     def _bind(self, path, material, parts, strength=UsdShade.Tokens.weakerThanDescendants):
         prim = self.writer.own_prim(path)
-        UsdShade.MaterialBindingAPI.Apply(prim).Bind(material, strength)
+        binding, wanted = UsdShade.MaterialBindingAPI.Apply(prim), str(material.GetPath())
+        binding.Bind(material, strength)
+        # Some programs prefer what the file has for them alone, such as for the last rendering.
+        special = [purpose for purpose in (UsdShade.Tokens.full, UsdShade.Tokens.preview) if any(self._for(part, purpose) != wanted for part in parts)]
+        for purpose in special:
+            binding.Bind(material, strength, purpose)
+        self.writer.sharing.keep(prim.GetPath())
         for part in parts:
-            if self._bound(self.stage.GetPrimAtPath(part)) != str(material.GetPath()):
+            if any(self._for(part, purpose) != wanted for purpose in (UsdShade.Tokens.allPurpose, *special)):
                 self.writer.missed.add(part, "Its look can't be written, since the file insists on another material")
+
+    def plain(self, prim):
+        """A material that looks as a surface without one."""
+        return self._material(self._plain(prim), {})
+
+    def _for(self, part, purpose):
+        material = UsdShade.MaterialBindingAPI(self.stage.GetPrimAtPath(part)).ComputeBoundMaterial(purpose)[0]
+        return str(material.GetPath()) if material else None
 
     def _material(self, source, look):
         key = (source, json.dumps(look, sort_keys=True))
@@ -131,6 +154,7 @@ class Looks:
             if shader and shader.GetIdAttr().Get() == "UsdPreviewSurface" and shader.GetPath().HasPrefix(known.GetPath()):
                 # Everything that the look says nothing of stays, also what the app doesn't show.
                 material.GetPrim().GetReferences().AddInternalReference(source)
+                self.writer.sharing.origins[path] = Sdf.Path(source)
                 surface = UsdShade.Shader(self.stage.GetPrimAtPath(shader.GetPath().ReplacePrefix(known.GetPath(), path)))
                 for output in material.GetSurfaceOutputs():
                     # Descriptions for certain programs would be shown instead of this one.
@@ -166,7 +190,7 @@ class Looks:
         """A preview surface with what the app shows of another kind of material."""
         read = materials._read(known)
         surface = self._surface(material)
-        shader = known.ComputeSurfaceSource(["mtlx", ""])[0]
+        shader = known.ComputeSurfaceSource()[0] or known.ComputeSurfaceSource("mtlx")[0]
         kind = shader.GetIdAttr().Get() if shader else None
         self.writer.missed.add(known.GetPath(), "Its look is written on a simpler material, since this kind can't be changed here" if kind not in MATERIALX else
                                "Its look is written on a simpler material than the one from MaterialX")

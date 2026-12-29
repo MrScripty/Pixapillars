@@ -34,6 +34,11 @@ public sealed record Placement(Triple Position, Triple Turn, float Size)
     /// <summary>How much longer it is along each of its own axes than it was made.</summary>
     public Triple Stretch { get; init; } = new(1, 1, 1);
 
+    /// <summary>Another size. What a file made smaller or larger than what is set by hand can go on so.</summary>
+    public float SizedBy(float factor) => Size is < Smallest or > Largest
+        ? Math.Clamp(Size * factor, Least, Most)
+        : Math.Clamp(Size * factor, Smallest, Largest);
+
     [JsonIgnore]
     public bool IsValid => Position.IsValid && Turn.IsValid && Sound.Within(Size, Least, Most)
         && IsStretch(Stretch.X) && IsStretch(Stretch.Y) && IsStretch(Stretch.Z);

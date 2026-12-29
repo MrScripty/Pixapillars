@@ -23,6 +23,8 @@ public static class UsdEditsTests
         ("a file without lights gets some once someone sets them", Dark),
         ("edits of cameras", Cameras),
         ("what USD has no words for is said", Unsaid),
+        ("a light that falls on some objects says so again when there are more", Links),
+        ("a floor that only catches shadows isn't written", Catcher),
         ("what came of saving edits is read", Saved),
     ];
 
@@ -115,7 +117,7 @@ public static class UsdEditsTests
         var lamp = new Piece("lamp", "Desk lamp", PieceKind.Lamp, new Placement(new Triple(0, 1, 0), default, 0.32f)) { Lamp = Lamp.Default with { Kind = LampKind.Spot, Strength = 4, Link = new LightLink { Mode = LinkMode.Only, Names = ["copy", scene.Pieces[0].Id, LightLink.Floor] } } };
         scene = With(scene, "/W/Two", piece => piece with { Picture = new PictureName("wall", "another"), Hidden = false });
         scene = With(scene, "/W/Ball", piece => piece with { Lamp = piece.Lamp! with { Kind = LampKind.Tube } });
-        scene = scene with { Pieces = [.. scene.Pieces, other, lamp, other with { Id = "unseen", Hidden = true }], Light = scene.Light with { Floor = true } };
+        scene = scene with { Pieces = [.. scene.Pieces, other, lamp, other with { Id = "unseen", Hidden = true }], Light = scene.Light with { Floor = true, Behind = Backdrop.Color } };
         var edits = Edits(scene, origin);
         Check.Equal($"copy {scene.Pieces[1].Id}", string.Join(' ', edits.NewObjects.Pieces.Select(piece => piece.Id).Order(StringComparer.Ordinal).Reverse().OrderBy(id => id != "copy")), "new objects");
         Check.True(edits.HasNewObjects && edits.NewObjects.Light is { Floor: true, Behind: Backdrop.Color }, "the floor");
@@ -222,7 +224,31 @@ public static class UsdEditsTests
         scene = With(scene, "/W/Ball", piece => piece with { Lamp = piece.Lamp! with { Falloff = 1, Shadow = 0.5f, Picture = new PictureName("wall", "other") } });
         var edits = Edits(scene with { Light = scene.Light with { Exposure = 1.5f } }, origin);
         Check.Equal(4, edits.Unsaid.Count, string.Join("; ", edits.Unsaid));
+        var graded = Edits(scene with { Shots = [scene.Shots[0] with { Grade = new Grading.Grade { Contrast = 1.2f } }, .. scene.Shots.Skip(1)] }, origin);
+        Check.True(graded.Unsaid.Any(words => words.Contains("single shots", StringComparison.Ordinal)), "colors of a shot");
+        var reaching = With(scene, "/W/Sheet", piece => piece with { Lamp = piece.Lamp! with { Reach = 3 } });
+        Check.True(Edits(reaching, origin).Unsaid.Any(words => words.Contains("reach", StringComparison.Ordinal)), "how far a lamp reaches");
         Check.True(!edits.Pictures.Any(), "such an image isn't copied");
+        return Task.CompletedTask;
+    }
+
+    private static Task Links()
+    {
+        var (scene, origin) = Make(File with { Lights = [File.Lights[0] with { Only = ["/W/One"] }, .. File.Lights.Skip(1)] });
+        Check.Equal(string.Empty, Said(Of(Read(Edits(scene, origin)), "lights", "/W/Ball")), "nothing changed");
+        var more = scene with { Pieces = [.. scene.Pieces, scene.Pieces[0] with { Id = "copy", Name = "Copy", Prim = null }] };
+        var fresh = new UsdFresh("new", "objects.usda", new Dictionary<string, IReadOnlyList<string>> { ["copy"] = ["Objects/Copy"] }, new Dictionary<PictureName, string>(), null);
+        var link = Of(Read(Edits(more, origin), fresh), "lights", "/W/Ball").GetProperty("light").GetProperty("link");
+        Check.Equal(("only", "/W/One", 1), (link.GetProperty("mode").GetString(), link.GetProperty("prims")[0].GetString(), link.GetProperty("prims").GetArrayLength()), "and not on the new one");
+        return Task.CompletedTask;
+    }
+
+    private static Task Catcher()
+    {
+        var (scene, origin) = Make(File);
+        var edits = Edits(scene with { Light = scene.Light with { Floor = true, Behind = Backdrop.Surround } }, origin);
+        Check.True(!edits.NewObjects.Light.Floor, "before a panorama");
+        Check.True(edits.Unsaid.Any(words => words.Contains("floor", StringComparison.Ordinal)), "which is said");
         return Task.CompletedTask;
     }
 

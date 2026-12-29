@@ -4,10 +4,12 @@
     python -I pixusd write EDITS
 """
 
+import _thread
 import argparse
 import json
 import os
 import sys
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -32,10 +34,19 @@ def main():
 
     from pxr import Tf, Usd
 
-    from pixusd import VERSION, reader, writer
+    from pixusd import ENDING, VERSION, reader, writer
+
+    def wait_for_the_end():
+        # The app holds this open. When it closes it or is gone itself, the work ends as if someone had pressed Ctrl+C, and cleans up.
+        while sys.stdin.buffer.raw.read(4096):
+            pass
+        with ENDING:
+            _thread.interrupt_main()
 
     progress = lambda done, total, words: say(done=done, total=total, words=words)
     try:
+        if chosen.command != "about":
+            threading.Thread(target=wait_for_the_end, daemon=True).start()
         if chosen.command == "about":
             say(result={"version": VERSION, "usd": ".".join(str(part) for part in Usd.GetVersion()[1:])})
         elif chosen.command == "read":
@@ -45,6 +56,11 @@ def main():
     except reader.Unreadable as error:
         say(error=str(error))
         return 2
+    except RecursionError:
+        print("Pixapillars: This file is nested too deeply.", file=sys.stderr)
+        return 3
+    except KeyboardInterrupt:
+        return 4
     except (OSError, MemoryError, Tf.ErrorException) as error:
         say(error=reader.first_line(error) or "The file can't be read.")
         return 3

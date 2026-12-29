@@ -96,7 +96,8 @@ get_godot() {
 }
 
 has_usd() {
-    [[ -x "${USD_FOLDER}/bin/python" ]] && cmp --silent "${USD_WANTED}" "${USD_FOLDER}/installed.txt"
+    [[ -x "${USD_FOLDER}/bin/python" ]] && cmp --silent "${USD_WANTED}" "${USD_FOLDER}/installed.txt" \
+        && "${USD_FOLDER}/bin/python" -I -c 'import numpy, pxr.Usd' 2>/dev/null
 }
 
 get_usd() {
@@ -239,7 +240,7 @@ fi
 if [[ "${ACTION}" == "--open" ]]; then
     [[ $# -eq 1 ]] || { usage >&2; exit 2; }
     [[ -f "$1" ]] || fail "$1 isn't there."
-    run -- "$(readlink -f "$1")"
+    run -- "$(realpath --no-symlinks "$1")"
 fi
 
 [[ $# -eq 0 ]] || { usage >&2; exit 2; }

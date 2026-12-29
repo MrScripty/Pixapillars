@@ -253,7 +253,7 @@ public sealed class SceneGrip
             var now = one.Placement;
             if (_hold.Axis is null)
             {
-                var size = Math.Clamp(now.Size * by, Placement.Smallest, Placement.Largest);
+                var size = now.SizedBy(by);
                 var place = _foot + ((SceneFinder.From(now.Position) - _foot) * (size / now.Size));
                 return now with { Size = size, Position = SceneFinder.To(place) };
             }

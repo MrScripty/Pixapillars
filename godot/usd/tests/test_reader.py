@@ -110,10 +110,10 @@ class Case(unittest.TestCase):
         self.count += 1
         return Read(path, self.path(f"out{self.count}"), **options)
 
-    def assertNear(self, one, other, within=1e-4):
+    def assertNear(self, one, other, within=1e-4, message=None):
         one, other = np.asarray(one, dtype=float), np.asarray(other, dtype=float)
-        self.assertEqual(one.shape, other.shape)
-        self.assertLess(np.abs(one - other).max(), within)
+        self.assertEqual(one.shape, other.shape, message)
+        self.assertLess(np.abs(one - other).max(), within, message)
 
 
 class Files(Case):

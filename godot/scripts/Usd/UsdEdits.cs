@@ -60,7 +60,8 @@ public sealed class UsdEdits
             }
         }
 
-        var hasFloor = _scene.Light.Floor && !origin.Light.Floor;
+        // Before a panorama or an image the floor only catches shadows.
+        var hasFloor = _scene.Light.Floor && !origin.Light.Floor && _scene.Light.Behind is Backdrop.Color or Backdrop.Sky;
         NewObjects = whole with
         {
             Pieces = fresh,
@@ -237,7 +238,8 @@ public sealed class UsdEdits
     {
         var before = original.Lamp!;
         var result = new JsonObject();
-        if ((lamp with { Reach = before.Reach }) == before && placement.Size == original.Placement.Size && placement.Stretch == original.Placement.Stretch)
+        var isLinkOther = IsOther(lamp.Link, before.Link);
+        if (!isLinkOther && (lamp with { Reach = before.Reach }) == before && placement.Size == original.Placement.Size && placement.Stretch == original.Placement.Stretch)
         {
             return result;
         }
@@ -255,7 +257,7 @@ public sealed class UsdEdits
         }
 
         Shares(result, (lamp.Diffuse, lamp.Shine, lamp.Shadow), (before.Diffuse, before.Shine, before.Shadow));
-        if (lamp.Link != before.Link)
+        if (isLinkOther)
         {
             result["link"] = LinkOf(lamp.Link, fresh);
         }
@@ -285,6 +287,9 @@ public sealed class UsdEdits
             to["shadow"] = now.Shadow != 0;
         }
     }
+
+    /// <summary>A light that falls only on some objects has to say anew on which when there are more of them.</summary>
+    private bool IsOther(LightLink now, LightLink before) => now != before || (now.Mode != LinkMode.Everything && HasNewObjects);
 
     private JsonObject LinkOf(LightLink link, UsdFresh fresh)
     {
@@ -345,7 +350,7 @@ public sealed class UsdEdits
 
     private bool IsDomeNew => _origin.Dome is null && _scene.Light.Surroundings > 0 && (HasOtherDome || (IsLitAnew && HasOtherSun));
 
-    private bool HasOtherSun => !SunOf(_scene.Light).Equals(SunOf(_origin.Light));
+    private bool HasOtherSun => !SunOf(_scene.Light).Equals(SunOf(_origin.Light)) || IsOther(_scene.Light.Link, _origin.Light.Link);
 
     private bool HasOtherDome => !DomeOf(_scene.Light).Equals(DomeOf(_origin.Light));
 
@@ -402,7 +407,7 @@ public sealed class UsdEdits
         }
 
         Shares(change, (now.SunDiffuse, now.SunShine, now.SunShadow), (before.SunDiffuse, before.SunShine, before.SunShadow));
-        if (now.Link != before.Link)
+        if (IsOther(now.Link, before.Link))
         {
             change["link"] = LinkOf(now.Link, fresh);
         }
@@ -552,7 +557,9 @@ public sealed class UsdEdits
         Add(lamps.Any(lamp => lamp.Shadow is > 0 and < 1) || _scene.Light.SunShadow is > 0 and < 1, "Shadows that are only partly dark");
         Add(lamps.Any(lamp => lamp is { Picture: not null, Kind: not LampKind.Panel }), "Images that lamps other than panels shine with");
         Add(whole.Shots.Any(shot => shot.Camera.Count > 0 || shot.Moves.Count > 0), "What moves in shots");
-        Add(whole.Shots.Any(shot => shot.Light is not null || shot.Looks is not null), "The light and the looks that single shots have for themselves");
+        Add(whole.Shots.Any(shot => shot.Light is not null || shot.Looks is not null || shot.Grade is not null), "The light, looks and colors that single shots have for themselves");
+        Add(_byPrim.Any(pair => pair.Value.Lamp is { } lamp && lamp.Reach != Original(pair.Key).Lamp!.Reach), "How far lamps reach");
+        Add(_scene.Light.Floor && !_origin.Light.Floor && !NewObjects.Light.Floor, "The floor, which only catches shadows before this backdrop");
         var (now, before) = (whole.Light, _origin.Light);
         Add((now.Exposure, now.Bloom, now.Bounce, now.Behind == Backdrop.Picture) != (before.Exposure, before.Bloom, before.Bounce, false)
             || (now.Behind == Backdrop.Color && (before.Behind != Backdrop.Color || now.BackdropColor != before.BackdropColor)), "The backdrop, exposure and glow of the picture");

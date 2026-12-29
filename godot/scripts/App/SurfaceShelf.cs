@@ -173,6 +173,12 @@ public sealed class SurfaceShelf(string folder)
                 return null;
             }
 
+            if (file.StartsWith('c') && read.DetectAlpha() != Image.AlphaMode.None)
+            {
+                // Its surface is opaque whatever the image has there.
+                read.Convert(Image.Format.Rgb8);
+            }
+
             read.GenerateMipmaps(isNormals);
             if (Math.Max(read.GetWidth(), read.GetHeight()) > LargestLoose && read.GetWidth() % 4 == 0 && read.GetHeight() % 4 == 0)
             {
@@ -192,22 +198,31 @@ public sealed class SurfaceShelf(string folder)
         }
     }
 
-    /// <summary>Keeps the materials of a file that was read into a folder. What is there already stays.</summary>
-    public Task AddAsync(IReadOnlyList<UsdMaterial> materials, string source, CancellationToken cancellationToken) => Task.Run(
+    /// <summary>Keeps the materials of a file that was read into a folder. What is there already stays. Returns which of them lack an image.</summary>
+    public Task<IReadOnlyList<UsdNote>> AddAsync(IReadOnlyList<UsdMaterial> materials, string source, CancellationToken cancellationToken) => Task.Run<IReadOnlyList<UsdNote>>(
         async () =>
         {
+            var lost = new List<UsdNote>();
             Directory.CreateDirectory(Materials);
             Directory.CreateDirectory(Images);
             foreach (var material in materials.DistinctBy(material => material.Id))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var target = Path.Combine(Materials, $"{material.Id}.json");
-                if (!File.Exists(target))
+                if (File.Exists(target) && SurfaceFile.Read(await File.ReadAllTextAsync(target, cancellationToken).ConfigureAwait(false)) is { Lacks: null })
                 {
-                    var made = await MakeAsync(material, source, cancellationToken).ConfigureAwait(false);
-                    await AtomicFile.WriteAsync(target, System.Text.Encoding.UTF8.GetBytes(made.Write()), cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                var made = await MakeAsync(material, source, cancellationToken).ConfigureAwait(false);
+                await AtomicFile.WriteAsync(target, System.Text.Encoding.UTF8.GetBytes(made.Write()), cancellationToken).ConfigureAwait(false);
+                if (made.Lacks is not null)
+                {
+                    lost.Add(new UsdNote(material.Name, "An image of this material can't be read", "gone"));
                 }
             }
+
+            return lost;
         },
         cancellationToken);
 
@@ -277,7 +292,9 @@ public sealed class SurfaceShelf(string folder)
             made = made with { ShineColor = [Bright(shine.X), Bright(shine.Y), Bright(shine.Z)] };
         }
 
-        return made;
+        var wanted = new[] { material.Color, material.Opacity, material.Roughness, material.Metal, material.Bumps, material.Glow }
+            .Select(value => value?.Image).OfType<string>().Distinct().ToArray();
+        return wanted.Length > 0 && wanted.Any(image => !CanRead(Path.Combine(source, image))) ? made with { Lacks = true } : made;
 
         static float Part(float value) => Math.Clamp(value, 0, 1);
 
@@ -373,6 +390,12 @@ public sealed class SurfaceShelf(string folder)
         }
 
         static byte Byte(float value) => (byte)((Math.Clamp(value, 0, 1) * 255) + 0.5f);
+    }
+
+    private static bool CanRead(string path)
+    {
+        using var image = File.Exists(path) ? Image.LoadFromFile(path) : null;
+        return image?.IsEmpty() == false;
     }
 
     private static bool IsForScreens(string file) => Path.GetExtension(file).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".tga" or ".bmp";

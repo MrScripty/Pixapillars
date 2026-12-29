@@ -24,6 +24,7 @@ public sealed class UsdHelper(string python, string program)
 
     private const int LongestLine = 1 << 20;
     private const int MostErrors = 4000;
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
 
     /// <summary>The Python named by the environment, or null.</summary>
     public static string? FindPython() =>
@@ -60,7 +61,7 @@ public sealed class UsdHelper(string python, string program)
 
         try
         {
-            process.StandardInput.Close();
+            // It works for as long as this stays open.
             var errors = LastOfAsync(process.StandardError, cancellationToken);
             JsonElement? result = null;
             string? refusal = null;
@@ -90,10 +91,31 @@ public sealed class UsdHelper(string python, string program)
         }
         finally
         {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
+            await EndAsync(process).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Asks it to clean up and end, and ends it when it doesn't.</summary>
+    private static async Task EndAsync(Process process)
+    {
+        try
+        {
+            process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+            // It is gone.
+        }
+
+        using var patience = new CancellationTokenSource(Patience);
+        try
+        {
+            await process.WaitForExitAsync(patience.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
         }
     }
 

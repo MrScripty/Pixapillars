@@ -17,6 +17,7 @@ public static class UsdHelperTests
         ("what the USD helper says is told apart", Lines),
         ("a USD helper that fails, floods or ends early is understood", Failures),
         ("a USD helper is stopped when nobody waits for it", Stops),
+        ("a USD helper that is stopped can clean up first", CleansUp),
         ("what was read from a USD file is checked", Checks),
     ];
 
@@ -114,6 +115,15 @@ public static class UsdHelperTests
         }
 
         Check.True(!IsRunning(id), "the program is gone");
+    });
+
+    /// <summary>Killed at once, it would leave files that aren't finished beside those of the user.</summary>
+    private static Task CleansUp() => InFolderAsync(async folder =>
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var (began, ended) = (Path.Combine(folder, "began"), Path.Combine(folder, "ended"));
+        await Check.Throws<OperationCanceledException>(() => Pretend(folder, $"touch '{began}'; cat > /dev/null; sleep 0.2; rm '{began}'; touch '{ended}'").RunAsync([], null, stop.Token), "stopped");
+        Check.True(File.Exists(ended) && !File.Exists(began), "it had the time for that");
     });
 
     private static bool IsRunning(int id)
