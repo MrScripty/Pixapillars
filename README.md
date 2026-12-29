@@ -222,6 +222,21 @@ has changed since. The board shows how many are open for each shot, and **Whole 
 Notes stay when you undo changes to the scene. They are stored in the form of Fire Moss comments, so that they can be shared through it
 later.
 
+#### Agents
+
+Programs such as Claude Code can work on your notes. Turn on **Let agents work here** in the settings, press **Copy for Claude Code** and paste
+the command in a terminal; for other agents, copy the command they have to start as a local MCP server. Pixapillars has to be open. Then ask, for
+example: "Work on the open notes in Tea party."
+
+Agents can list projects, shots, assets and notes, read what is in a shot, look at pictures of shots, versions, assets and notes, change a scene, keep a version,
+reply, and mark something as to do, in progress or ready for review. You see each change as it happens. A version of a shot is kept before an agent first changes it,
+and in the open scene each change is one step to undo.
+
+**Only you can approve a shot or resolve a note.** Agents also can't change what is approved, not even by changing something it shares with
+another shot. This holds for what they ask Pixapillars for. A program that runs as you could still change files itself, so only let in agents that you trust.
+
+The connection is a socket on this computer that only your user can open; nothing goes over the network. The agent sends what it reads to its own model, though.
+
 #### Timeline
 
 **Timeline**, below the scene, plays the shots one after another with their sounds. Drag the end of a shot to change its length,

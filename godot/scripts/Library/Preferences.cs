@@ -86,6 +86,9 @@ public sealed record Preferences
     /// <summary>Tells the user's own notes from those of others. It is made up once and says nothing about them.</summary>
     public string? AuthorId { get; init; }
 
+    /// <summary>Whether programs can read the projects and work on them. The user decides, so at first they can't.</summary>
+    public bool LetsAgentsIn { get; init; }
+
     public double TileHeight { get; init; } = 260;
 
     /// <summary>Interface zoom chosen with Ctrl and + or -; null follows the screen.</summary>

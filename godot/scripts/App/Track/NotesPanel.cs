@@ -246,7 +246,7 @@ public sealed partial class NotesPanel : VBoxContainer
         words.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         var replies = note.Messages.Count(message => !message.Deleted) - 1;
         var last = Layouts.Text(
-            string.Join(", ", new[] { replies == 0 ? null : Words.Count(replies, "reply", "replies") + (note.Latest.IsAgent ? $", the last by {note.Latest.Name}" : string.Empty), State(project, note) }.OfType<string>()), 12, Palette.Muted);
+            string.Join(". ", new[] { replies == 0 ? null : Words.Count(replies, "reply", "replies") + (note.Latest.IsAgent ? $", the last by {note.Latest.Name}" : string.Empty), State(project, note) }.OfType<string>()), 12, Palette.Muted);
         last.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         last.Visible = last.Text.Length > 0;
         return Quiet(new MarginContainer().With(button, Layouts.Pad(new VBoxContainer().Gap(4).With(Heading(note), words, last), 12, 10, 12, 10)));

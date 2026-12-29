@@ -9,9 +9,10 @@
 | `Grading/` | Color corrections and the connection to Crispen | nothing here |
 | `Scenes/` | What a scene is, its shots, lights and rules, time and keys, how looks combine, undo, presets, cutting out and blending images, writing USD, PDF and the arguments for videos | `Grading/` |
 | `Tracking/` | Statuses, notes, versions of shots, how two differ, which shot uses what, and their files | `Library/`, `Scenes/` |
+| `Agents/` | What agents can ask for and in which form, the MCP server, the socket to the open app, changes to scenes | `Tracking/`, `Scenes/` |
 | `Crawl/` | How the caterpillar walks, rides images and falls | `Library/` (the wall layout) |
 | `Ui/` | Design tokens and reusable controls | Godot |
-| `App/` | The app's state (`Studio`) and its views, those of a scene in `App/Scenes/`, those of tracking in `App/Track/` | everything |
+| `App/` | The app's state (`Studio`) and its views, those of a scene in `App/Scenes/`, those of tracking in `App/Track/`, what is done for agents in `App/Agents/` | everything |
 
 All but `Ui/` and `App/` don't use Godot. The test project compiles them without the
 engine, so a Godot type there breaks the build.
@@ -147,3 +148,9 @@ engine, so a Godot type there breaks the build.
 - A spot on a 3D model is in the coordinates of its file, on an image in fractions of its size, so a note stays on it in every scene and
   in the viewer. Where to draw its pin is asked for each frame (`NotePins.Locate`).
 - `NotePins` lies over a picture and takes only the left button. All else goes on to the canvas or the viewer below.
+- Agents start `launcher.sh --mcp`, which is the small program in `godot/mcp/`. It speaks MCP and passes each call to the open app over a Unix socket
+  (`AgentWire`). It is compiled from the same files, but the app trusts nothing it says and checks every call again.
+- `AgentTools.All` is the one list of what agents can do. Its `Form`s are both what agents are told, as JSON Schema, and what is checked.
+- The rules for agents are in `Track` (they can't approve, resolve or change what others wrote) and in `AgentDesk.ChangeAsync` (no change may alter an
+  approved shot). A new tool must go through `Tracker` and must not give a way around them.
+- `McpServer` answers clients with the handshake that ended with version 2025-11-25 and those since 2026-07-28 without one.
