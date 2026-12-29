@@ -175,9 +175,9 @@ public sealed record MixNotes(string Scene, string? Shot, IReadOnlyList<MixedLig
     /// </summary>
     /// <param name="scene">The scene with all its shots.</param>
     /// <param name="mix">What was changed.</param>
-    /// <param name="also">Lights that are set also when they are as usual, because an earlier mix changed them.</param>
+    /// <param name="before">The mix that was given to the scene before. What it changed goes back when it is as usual now, unless the user changed it in the scene since.</param>
     /// <returns>The scene, how many lights were set, and what couldn't be done as whole sentences.</returns>
-    public (Scene Scene, int Count, IReadOnlyList<string> Left) Apply(Scene scene, LightMix mix, IReadOnlySet<string> also)
+    public (Scene Scene, int Count, IReadOnlyList<string> Left) Apply(Scene scene, LightMix mix, LightMix? before = null)
     {
         var left = new List<string>();
         if (scene.Id != Scene || (Shot is not null && scene.FindShot(Shot) is null))
@@ -189,18 +189,35 @@ public sealed record MixNotes(string Scene, string? Shot, IReadOnlyList<MixedLig
         var (open, playhead) = (scene.OpenShot, scene.Playhead);
         var changed = (scene with { OpenShot = Shot }).Edit(seen =>
         {
-            foreach (var light in Lights.Where(light => also.Contains(light.Name) || mix.Counted(light.Name) != LightGain.Usual))
+            foreach (var light in Lights)
             {
-                seen = Set(seen, light, mix.Counted(light.Name));
+                var (gain, last) = (mix.Counted(light.Name), before?.Counted(light.Name) ?? LightGain.Usual);
+                if (gain != LightGain.Usual || (last != LightGain.Usual && Now(seen, light) == Wanted(light, last)))
+                {
+                    seen = Set(seen, light, gain);
+                }
             }
 
             return seen;
         });
         return (changed with { OpenShot = open, Playhead = playhead }, count, left);
 
+        static float Most(MixedLight light) => light.Kind switch { LightKind.Sun => Lighting.StrongestSun, LightKind.Lamp => Scenes.Lamp.Strongest, _ => Lighting.StrongestSurroundings };
+
+        static (float, string) Wanted(MixedLight light, LightGain gain) =>
+            LightGain.Through(light.Strength, light.Color, gain) is var (strength, color) ? (Math.Min(strength, Most(light)), color) : default;
+
+        static (float, string)? Now(Scene seen, MixedLight light) => light.Kind switch
+        {
+            LightKind.Sun => (seen.Light.Sun, seen.Light.SunColor ?? LightGain.White),
+            LightKind.Surroundings => (seen.Light.Surroundings, seen.Light.SurroundColor ?? LightGain.White),
+            LightKind.Lamp => seen.Find(light.Lamp!)?.Lamp is { } lamp ? (lamp.Strength, lamp.Color) : null,
+            _ => null,
+        };
+
         Scene Set(Scene seen, MixedLight light, LightGain gain)
         {
-            var most = light.Kind switch { LightKind.Sun => Lighting.StrongestSun, LightKind.Lamp => Scenes.Lamp.Strongest, _ => Lighting.StrongestSurroundings };
+            var most = Most(light);
             var (strength, color) = LightGain.Through(light.Strength, light.Color, gain);
             if (light.Kind == LightKind.Itself)
             {

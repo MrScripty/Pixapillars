@@ -86,7 +86,7 @@ public sealed partial class AssetFields : VBoxContainer
         _versions.Visible = asset.Versions.Count > 1;
         var uses = _tracker.UsesOf(project, _key);
         var name = new PictureName(_image.Wall.Id, _image.Id);
-        _use.Visible = project.Scenes.SelectMany(scene => scene.Pieces)
+        _use.Visible = project.Scenes.SelectMany(ShotUses.ByLights).Any(picture => picture != name && _tracker.KeyOf(picture) == _key) || project.Scenes.SelectMany(scene => scene.Pieces)
             .Any(piece => piece.Picture is { } picture && picture != name && _tracker.KeyOf(picture) == _key && (piece.Kind != PieceKind.Shape || _image.Shape is not null));
         _use.TooltipText = "Shows this version wherever the scenes of the project show another one";
         var shown = string.Join(' ', asset.Versions.Select(version => version.Id + version.Shape?.File).Append(_image.Id).Append(asset.Shown.Id)

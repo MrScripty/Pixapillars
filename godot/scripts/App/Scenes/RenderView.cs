@@ -19,6 +19,7 @@ public sealed partial class RenderView : Control
 
     /// <summary>What is chosen when no pass is.</summary>
     private const string WholePicture = "";
+    private const string ReadingLights = "Reading the lights…";
     private readonly RenderWork _work;
     private readonly PictureWipe _wipe = new();
     private readonly HBoxContainer _tiles = new HBoxContainer().Gap(8);
@@ -34,9 +35,9 @@ public sealed partial class RenderView : Control
     private readonly MarginContainer _mixerSide = new() { Visible = false };
     private readonly UiButton _mix = new("Mix lights", "lamp") { ToggleMode = true, Visible = false, TooltipText = "Change the brightness and color of each light, without rendering again" };
 
-    /// <summary>For each file with the pictures of lights, how they are mixed, and which of them a mix changed in the scene.</summary>
+    /// <summary>For each file with the pictures of lights, how they are mixed, and the mix that the scene was given.</summary>
     private readonly Dictionary<string, LightMix> _mixes = [];
-    private readonly Dictionary<string, HashSet<string>> _applied = [];
+    private readonly Dictionary<string, LightMix> _applied = [];
     private CancellationTokenSource _mixing = new();
     private ImageTexture? _before;
 
@@ -116,6 +117,8 @@ public sealed partial class RenderView : Control
             _wipe.Fit();
             _small.Clear();
             EndMix();
+            _before?.Dispose();
+            _before = null;
             _mix.SetPressedNoSignal(false);
             _mixerSide.Visible = false;
             _shownPass = WholePicture;
@@ -203,6 +206,13 @@ public sealed partial class RenderView : Control
         _name.Text = Path.GetFileNameWithoutExtension(picture.Path) + (_mix.ButtonPressed ? ". Drag across it or hold C to compare the mix with the render. Scroll to zoom." : _shownPass != WholePicture ? ". Drag across it or hold C to compare it with the image. Scroll to zoom."
             : picture.Render is null ? ". Scroll to zoom."
             : ". Drag across it or hold C to compare it with the render. Scroll to zoom.");
+        if (_mixed is not null && _mixed != picture.Passes)
+        {
+            // What is mixed belongs to the image before, so nothing can be done with it until the lights of this one are there.
+            _mixed = null;
+            _mixer.Say(ReadingLights);
+        }
+
         FillStrip();
         _ = LoadAsync(picture);
     }
@@ -264,12 +274,12 @@ public sealed partial class RenderView : Control
         var load = ++_loads;
         var wanted = _shownPass;
         var (passes, pass, isMixable) = await ReadPassAsync(picture.Passes, wanted);
-        _mix.Visible = isMixable;
         var images = await Task.WhenAll(
             pass is not null ? Task.FromResult<Image?>(pass) : ReadAsync(picture.Path, LargestShown),
             pass is not null ? ReadAsync(picture.Before, LargestShown) : picture.Render is { } render ? ReadAsync(render, LargestShown) : Task.FromResult<Image?>(null));
         if (IsInstanceValid(this) && Visible && load == _loads)
         {
+            _mix.Visible = isMixable;
             _passes = passes;
             _shownPass = pass is null ? WholePicture : wanted;
             _mix.SetPressedNoSignal(_mix.ButtonPressed && isMixable);
@@ -313,7 +323,7 @@ public sealed partial class RenderView : Control
         {
             EndMix();
             _wipe.Show(_before, null);
-            _mixer.Say("Reading the lights…");
+            _mixer.Say(ReadingLights);
             var cancel = _mixing.Token;
             if (!await _stage.OpenAsync(path, cancel))
             {
@@ -329,6 +339,7 @@ public sealed partial class RenderView : Control
         }
 
         _mixer.Show(_stage.Notes!.Lights, _mixes.GetValueOrDefault(path, LightMix.Usual));
+        _mixer.WasApplied = _applied.ContainsKey(path);
         DrawMix();
     }
 
@@ -416,14 +427,19 @@ public sealed partial class RenderView : Control
         }
 
         var mix = _mixes.GetValueOrDefault(path, LightMix.Usual);
-        var also = _applied.GetValueOrDefault(path, []);
+        var before = _applied.GetValueOrDefault(path);
         var (count, left) = (0, (IReadOnlyList<string>)[]);
         _studio.Desk.ChangeShots(scene =>
         {
-            (scene, count, left) = notes.Apply(scene, mix, also);
+            (scene, count, left) = notes.Apply(scene, mix, before);
             return scene;
         });
-        _applied[path] = [.. also, .. notes.Lights.Select(light => light.Name).Where(name => mix.Counted(name) != LightGain.Usual)];
+        if (count > 0)
+        {
+            _applied[path] = mix;
+            _mixer.WasApplied = true;
+        }
+
         var done = count == 0 ? "No light of the scene was changed." : $"{Words.Count(count, "light", "lights")} of the scene {(count == 1 ? "was" : "were")} set.";
         _studio.Say(string.Join(' ', left.Prepend(done).Take(4)));
     }

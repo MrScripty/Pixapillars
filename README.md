@@ -298,8 +298,10 @@ it, and press **0** to fit the window again. Image models can't be told how much
 **Mix lights**, above an image that was rendered with a picture for each light, is a mixing desk for them. Give each light another brightness and
 color, turn it off or look at it alone, and the image follows at once, without rendering again. **Save image** keeps the mix as another
 image beside the render. **Apply to scene** gives the lights of the scene, or of the shot, the same brightness and color; rendered
-again, 99 of 100 pixels were the same to 3 %. It can be undone there, and doing it twice changes nothing more.
+again, 99 of 100 pixels were the same to 3 %. It can be undone there, and doing it twice changes nothing more. **Reset all** and
+**Apply to scene** take it back as well, except for lights you changed in the scene since.
 
+- Rendering takes about as long for each light as for the image; 60 lamps at 1920 pixels took six minutes. It says which light it is at.
 - "Background and glow" can only be changed in the image: what is behind the scene and what shines by itself have no light of their own in it.
 - Where a light can't be as bright in the scene, it gets as bright as it can, and the app says so.
 - It works for the images rendered last, not for videos, for older files or for what an image model painted over; that shows the render's lights.

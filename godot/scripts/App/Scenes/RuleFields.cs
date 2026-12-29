@@ -11,6 +11,7 @@ public sealed partial class RuleFields : VBoxContainer
     private readonly PopoverLayer _popovers;
     private readonly Dropdown _rules;
     private readonly Segmented _kind = new("What the rule changes", ("Surfaces", "The look of objects"), ("Lights", "Lamps and the main light"));
+    private readonly Dictionary<string, LightChange> _lights = [];
     private readonly RuleTestField[] _tests;
     private readonly Segmented _any = new("Which conditions must be met", ("All of these", null), ("Any of these", null));
     private readonly UiButton _add = new("Add condition", "plus");
@@ -50,7 +51,21 @@ public sealed partial class RuleFields : VBoxContainer
             _tests[desk.Rule!.Tests.Count - 1].Write();
         };
         _any.Chosen += index => desk.ChangeRule(desk.Rule!.Id, rule => rule with { TakesAny = index == 1 ? true : null });
-        _kind.Chosen += index => desk.ChangeRule(desk.Rule!.Id, rule => rule with { Light = index == 1 ? LightChange.None : null });
+        _kind.Chosen += index =>
+        {
+            if (desk.Rule is not { } rule || index == (rule.Light is null ? 0 : 1))
+            {
+                return;
+            }
+
+            // Going back and forth loses nothing.
+            if (rule.Light is { } light)
+            {
+                _lights[rule.Id] = light;
+            }
+
+            desk.ChangeRule(rule.Id, now => now with { Light = index == 1 ? _lights.GetValueOrDefault(rule.Id, LightChange.None) : null });
+        };
         _on.Pressed += () => desk.ChangeRule(desk.Rule!.Id, rule => rule with { IsOff = !_on.ButtonPressed });
         _matches.Pressed += () => desk.Select(desk.Matches(desk.Rule!).Select(piece => piece.Id).ToArray(), add: false, remove: false);
         _fields = new VBoxContainer().Gap(10).With(

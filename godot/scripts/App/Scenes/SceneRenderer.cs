@@ -46,10 +46,10 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
     /// <param name="project">The project of the scenes.</param>
     /// <param name="scenes">Each with the name for its file, and whether its shot shows something else instead of it, which has no passes.</param>
     /// <param name="longEdge">The larger of width and height.</param>
-    /// <param name="starting">Called with the place in the list before each.</param>
+    /// <param name="starting">Called with the place in the list before each, and then with what of it is made.</param>
     /// <param name="cancellationToken">Ends it early.</param>
     public async Task<IReadOnlyList<string>> RenderAsync(
-        Project project, IReadOnlyList<(string Name, Scene Scene, bool IsCovered)> scenes, int longEdge, Action<int> starting, CancellationToken cancellationToken)
+        Project project, IReadOnlyList<(string Name, Scene Scene, bool IsCovered)> scenes, int longEdge, Action<int, string?> starting, CancellationToken cancellationToken)
     {
         var made = new List<string>();
         if (IsBusy)
@@ -62,17 +62,18 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
         {
             foreach (var (name, scene, isCovered) in scenes)
             {
-                starting(made.Count);
+                var index = made.Count;
+                starting(index, null);
                 var (width, height) = scene.FrameShape.Pixels(longEdge);
                 var size = new Vector2I(width, height);
                 using var picture = await DrawAsync(scene, size, cancellationToken);
-                var target = NewFile(project, name, ".png");
+                var target = NewFile(Folder(project), name, ".png");
                 await PrintAsync(picture, scene.Grade, target, cancellationToken);
                 made.Add(target);
                 if (!isCovered && studio.Preferences.Passes is { IsOn: true } passes)
                 {
                     // Beside the picture and named like it.
-                    await PassesOf(project).SaveAsync(passes, Path.ChangeExtension(target, PassExtension), PassMaker.ManyLooks, cancellationToken);
+                    await PassesOf(project).SaveAsync(passes, Path.ChangeExtension(target, PassExtension), PassMaker.ManyLooks, cancellationToken, (light, all) => starting(index, $"light {light} of {all}"));
                 }
             }
         }
@@ -116,7 +117,7 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
             var size = new Vector2I(width, height);
             if (plan.AsImages)
             {
-                var folder = NewFile(project, plan.Name, string.Empty);
+                var folder = NewFile(Folder(project), plan.Name, string.Empty);
                 part = folder + ".part";
                 Directory.CreateDirectory(part);
                 var passes = studio.Preferences.Passes;
@@ -150,7 +151,7 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
                 return folder;
             }
 
-            var target = NewFile(project, plan.Name, ".mp4");
+            var target = NewFile(Folder(project), plan.Name, ".mp4");
             part = target + ".part";
             var film = new Film(width, height, plan.From, plan.Length);
             await Ffmpeg.RunAsync(
@@ -362,12 +363,12 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
     }
 
     /// <summary>Saves a picture that is already there, such as one with other lights. Returns its path, or null when something went wrong, which it says.</summary>
-    /// <param name="project">The project it belongs to.</param>
+    /// <param name="folder">Where to.</param>
     /// <param name="name">For its file.</param>
     /// <param name="picture">In linear light.</param>
     /// <param name="grade">Its color grading.</param>
     /// <param name="cancellationToken">Ends it early.</param>
-    public async Task<string?> KeepAsync(Project project, string name, Image picture, Grade grade, CancellationToken cancellationToken)
+    public async Task<string?> KeepAsync(string folder, string name, Image picture, Grade grade, CancellationToken cancellationToken)
     {
         if (IsBusy)
         {
@@ -377,7 +378,7 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
         IsBusy = true;
         try
         {
-            var target = NewFile(project, name, ".png");
+            var target = NewFile(folder, name, ".png");
             await PrintAsync(picture, grade, target, cancellationToken);
             return target;
         }
@@ -446,9 +447,8 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
     });
 
     /// <summary>The next free number, so no earlier picture is replaced.</summary>
-    private string NewFile(Project project, string name, string extension)
+    private static string NewFile(string folder, string name, string extension)
     {
-        var folder = Folder(project);
         Directory.CreateDirectory(folder);
         name = AssetExport.SafeName(name);
         for (var number = 1; ; number++)
