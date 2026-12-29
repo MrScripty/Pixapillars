@@ -335,7 +335,14 @@ public sealed partial class ShapePainter : Node
     public bool IsBusy { get; private set; }
 
     /// <summary>Returns null when the model can't be read.</summary>
-    public async Task<Image?> DrawAsync(string path, Vector2I size)
+    public async Task<Image?> DrawAsync(string path, Vector2I size) => (await DrawAsync(path, size, null, null))?.Picture;
+
+    /// <summary>The same from anywhere, and where a point of the model is in the picture.</summary>
+    /// <param name="path">The GLB.</param>
+    /// <param name="size">Of the picture.</param>
+    /// <param name="view">From where to see it, or null for the pose of every preview.</param>
+    /// <param name="spot">The point, as the file has it.</param>
+    public async Task<(Image Picture, Vector2? At)?> DrawAsync(string path, Vector2I size, NoteView? view, Vector3? spot)
     {
         IsBusy = true;
         try
@@ -347,6 +354,11 @@ public sealed partial class ShapePainter : Node
 
             _stage.Size = size;
             _stage.Place(model);
+            if (view is not null)
+            {
+                _stage.Look(view);
+            }
+
             for (var frame = 0; frame < 2; frame++)
             {
                 // Nothing is drawn while nothing changes, so each frame has to be asked for.
@@ -355,8 +367,9 @@ public sealed partial class ShapePainter : Node
             }
 
             var image = _stage.GetTexture().GetImage();
+            var at = spot is { } point ? _stage.Place(point)?.At : null;
             _stage.Clear();
-            return image;
+            return (image, at);
         }
         finally
         {

@@ -5,6 +5,8 @@ PROJECT_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 GODOT_PROJECT_DIR="${PROJECT_ROOT}/godot"
 CS_PROJ="${GODOT_PROJECT_DIR}/Pixapillars.csproj"
 TEST_PROJ="${GODOT_PROJECT_DIR}/tests/Pixapillars.Tests.csproj"
+MCP_PROJ="${GODOT_PROJECT_DIR}/mcp/Pixapillars.Mcp.csproj"
+MCP_DLL="${GODOT_PROJECT_DIR}/mcp/bin/Release/net8.0/Pixapillars.Mcp.dll"
 APP_DLL="${GODOT_PROJECT_DIR}/.godot/mono/temp/bin/Debug/Pixapillars.dll"
 GODOT_VERSION="4.6.2"
 GODOT_NAME="Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64"
@@ -25,6 +27,7 @@ Usage:
   ./launcher.sh --build         Build only
   ./launcher.sh --test          Run the automated tests
   ./launcher.sh --smoke         Start without a window and quit, to check that it runs
+  ./launcher.sh --mcp           Let an agent talk to the open app; agents start this
   ./launcher.sh --get-godot     Download Godot into redistributable/ if it isn't there
   ./launcher.sh --hooks         Check every commit and push you make here
   ./launcher.sh --shortcut      Add Pixapillars to your applications menu
@@ -102,6 +105,21 @@ build() {
     dotnet build "${CS_PROJ}" --configuration Debug --nologo --verbosity quiet
 }
 
+build_mcp() {
+    dotnet build "${MCP_PROJ}" --configuration Release --nologo --verbosity quiet
+}
+
+# Agents read what this prints, so nothing else may be printed there.
+mcp() {
+    require_dotnet
+    if [[ ! -f "${MCP_DLL}" ]] || [[ -n "$(find "${MCP_PROJ}" "${GODOT_PROJECT_DIR}/mcp/Program.cs" "${GODOT_PROJECT_DIR}/scripts" \
+        \( -path "${GODOT_PROJECT_DIR}/scripts/App" -o -path "${GODOT_PROJECT_DIR}/scripts/Ui" \) -prune -o -type f -newer "${MCP_DLL}" -print -quit)" ]]; then
+        build_mcp >&2 || fail "The program for agents didn't build."
+    fi
+    export PIXAPILLARS_STATE_ROOT="${STATE_ROOT}"
+    exec dotnet "${MCP_DLL}"
+}
+
 is_built() {
     [[ -f "${APP_DLL}" ]] && [[ -z "$(find "${CS_PROJ}" "${GODOT_PROJECT_DIR}/scripts" -newer "${APP_DLL}" -print -quit)" ]]
 }
@@ -164,7 +182,11 @@ fi
 [[ $# -eq 0 ]] || { usage >&2; exit 2; }
 case "${ACTION}" in
     --help) usage ;;
-    --build) build || fail "Pixapillars didn't build." ;;
+    --build)
+        build || fail "Pixapillars didn't build."
+        build_mcp || fail "The program for agents didn't build."
+        ;;
+    --mcp) mcp ;;
     --test) require_dotnet; use_crispen; dotnet run --project "${TEST_PROJ}" ;;
     --smoke) smoke ;;
     --get-godot) get_godot ;;

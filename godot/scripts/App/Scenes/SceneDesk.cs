@@ -154,6 +154,9 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     /// <summary>The rule whose look is being worked on: the picked one, or else the first.</summary>
     public LookRule? Rule => Scene?.Rules is { Count: > 0 } rules ? rules.FirstOrDefault(rule => rule.Id == _rule) ?? rules[0] : null;
 
+    /// <summary>Whether the user is just dragging something.</summary>
+    public bool IsHeld => _draft?.IsHeld == true;
+
     public bool CanUndo => _draft?.CanUndo == true;
 
     public bool CanRedo => _draft?.CanRedo == true;

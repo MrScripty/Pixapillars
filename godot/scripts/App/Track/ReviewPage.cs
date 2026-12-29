@@ -19,7 +19,7 @@ public sealed partial class ReviewPage : VBoxContainer
     private readonly SceneStage _stage;
     private readonly Label _title = Layouts.Text(string.Empty, 16, font: Fonts.Strong);
     private readonly ProgressButton _progress;
-    private readonly UiButton _compare = new("Compare", "compare") { TooltipText = "Compare the last kept version with the shot as it is now" };
+    private readonly UiButton _compare = new("Compare", "compare") { TooltipText = "Compare the shot as it is now with the last version that was different" };
     private readonly Segmented _target = new("Pin notes to", ("Frame", "A click pins a note to this frame of the shot"), ("Object", "A click pins a note to the object under it, which it then follows")) { Selected = OnFrame };
     private readonly UiButton _whole = new("Whole shot", "note") { TooltipText = "Write a note about the shot as a whole" };
     private readonly Segmented _reach = new("Notes of", ("This shot", null), ("Whole scene", null)) { Selected = 0 };
@@ -32,7 +32,7 @@ public sealed partial class ReviewPage : VBoxContainer
         _progress = new ProgressButton(popovers);
         _progress.Chosen += progress => _tracker.Try(() => _tracker.SetAsync(_desk.Project!, _desk.Whole!.Id, _desk.OpenShot!.Id, progress, _tracker.Me));
         _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        _compare.Pressed += () => CompareAsked?.Invoke(Versions()[^1]);
+        _compare.Pressed += () => CompareAsked?.Invoke(LastOther());
         _notes = new NotesPanel(studio, popovers);
         _notes.NoteChosen += Visit;
         _whole.Pressed += () => _notes.Compose(new NoteDraft(OnShot(null, null), _desk.OpenShot!.Name));
@@ -127,6 +127,12 @@ public sealed partial class ReviewPage : VBoxContainer
             project,
             note => note.Anchor.Scene == scene.Id && (ofAll || note.Anchor.OfShot is null || note.Anchor.OfShot == new ShotName(scene.Id, shot!.Id)),
             ofAll ? "No one has pinned a note in this scene yet." : "No one has pinned a note to this shot yet.");
+    }
+
+    private ShotVersion LastOther()
+    {
+        var now = _tracker.PrintOf(_desk.Whole!, _desk.OpenShot!);
+        return Versions() is var versions && versions.LastOrDefault(version => version.Print != now) is { } other ? other : versions[^1];
     }
 
     private IReadOnlyList<ShotVersion> Versions() => _desk is { Project: { } project, Whole: { } scene, OpenShot: { } shot } ? _tracker.Of(project).VersionsOf(new ShotName(scene.Id, shot.Id)) : [];

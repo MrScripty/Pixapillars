@@ -176,8 +176,8 @@ public sealed class Tracker(Studio studio, TrackStore store)
         }
     }
 
-    /// <summary>Keeps a shot as it is now. If it is still like its last version, that is returned instead of a new one.</summary>
-    public async Task<(ShotVersion Version, bool IsNew)?> KeepAsync(Project project, string scene, string shot, string words, Author by)
+    /// <summary>Keeps a shot as it is now. If it is still like its last version, that is returned instead of a new one. Its picture can also wait until someone wants to see it.</summary>
+    public async Task<(ShotVersion Version, bool IsNew)?> KeepAsync(Project project, string scene, string shot, string words, Author by, bool draws = true)
     {
         if (Find(project, scene, shot) is not var (now, open))
         {
@@ -205,7 +205,11 @@ public sealed class Tracker(Studio studio, TrackStore store)
 
         var next = Of(project).Keep(name, id, print, words, by, DateTimeOffset.Now);
         Put(project, next);
-        _ = DrawAsync(project, next.Versions[^1], alone);
+        if (draws)
+        {
+            _ = DrawAsync(project, next.Versions[^1], alone);
+        }
+
         return (next.Versions[^1], true);
     }
 

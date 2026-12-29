@@ -45,7 +45,8 @@ public sealed partial class StillMaker : Node
     /// <param name="longEdge">The larger of width and height.</param>
     /// <param name="samples">How many frames are added up. More are smoother.</param>
     /// <param name="goesOn">Asked again and again. Once it says no, this stops.</param>
-    public async Task<Image?> MakeAsync(Scene scene, ISceneSource source, Shot shot, int frame, int longEdge, int samples, Func<bool> goesOn)
+    /// <param name="seen">Can look where things are in the picture, once it is finished.</param>
+    public async Task<Image?> MakeAsync(Scene scene, ISceneSource source, Shot shot, int frame, int longEdge, int samples, Func<bool> goesOn, Action<SceneStage>? seen = null)
     {
         await _turn.WaitAsync(_studio.Closing);
         _isUsed = true;
@@ -53,15 +54,15 @@ public sealed partial class StillMaker : Node
         {
             var (width, height) = scene.FrameShape.Pixels(longEdge);
             var size = new Vector2I(width, height);
-            var seen = scene.In(shot, frame);
+            var now = scene.In(shot, frame);
             var hasScene = !MomentLayer.Covers(shot);
-            var grades = seen.SurfaceGrades(source.TextOf).Append(seen.Grade).ToArray();
+            var grades = now.SurfaceGrades(source.TextOf).Append(now.Grade).ToArray();
             _studio.Grader.WantAside(grades);
             if (hasScene)
             {
                 _stage.FrameSize = size;
                 _stage.Samples = samples;
-                _stage.Show(seen, source);
+                _stage.Show(now, source);
                 _stage.Again();
                 while (_stage.IsLoading || !_stage.IsFinished || !HasGrades())
                 {
@@ -71,9 +72,11 @@ public sealed partial class StillMaker : Node
                         return null;
                     }
                 }
+
+                seen?.Invoke(_stage);
             }
 
-            return await _composer.ComposeAsync(hasScene ? _stage.Picture : null, seen.Grade, size, layer => layer.Show(shot, frame, scene.FrameRate), _screen);
+            return await _composer.ComposeAsync(hasScene ? _stage.Picture : null, now.Grade, size, layer => layer.Show(shot, frame, scene.FrameRate), _screen);
 
             // Without Crispen there are none to wait for, and the picture goes without.
             bool HasGrades() => !_studio.Grader.IsAvailable || _studio.Grader.Problem is not null || grades.All(_studio.Grader.IsReady);

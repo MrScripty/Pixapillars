@@ -69,6 +69,7 @@ public sealed class Studio : IRunSink, IDisposable
         Surrounds = new Surrounds(paths.Surrounds);
         ShotFiles = new ShotFiles(paths);
         Imports = new Imports(this);
+        Agents = new AgentDesk(this, paths.Root);
         _preferencesStore = new PreferencesStore(paths.Preferences);
         (Preferences, PreferencesWereSetAside) = _preferencesStore.Load();
         Pumas.Changed += () =>
@@ -112,6 +113,9 @@ public sealed class Studio : IRunSink, IDisposable
 
     /// <summary>The color tables of the grades in view.</summary>
     public Grader Grader { get; }
+
+    /// <summary>Does what agents ask for, when the user lets them in.</summary>
+    public AgentDesk Agents { get; }
 
     /// <summary>The folder for finished pictures of scenes.</summary>
     public string Renders { get; }
@@ -260,11 +264,13 @@ public sealed class Studio : IRunSink, IDisposable
 
         AnnounceWall();
         _connection = Pumas.RunAsync(Preferences.PumasAddress, _closing.Token);
+        Agents.Start();
     }
 
     /// <summary>Stops the current image and the connection. Finished images are already saved.</summary>
     public async Task CloseAsync()
     {
+        Agents.Dispose();
         _stopRun?.Cancel();
         _closing.Cancel();
         await Task.WhenAny(Task.WhenAll(_run, _connection, Sorting.CloseAsync()), Task.Delay(TimeSpan.FromSeconds(3)));
@@ -294,6 +300,7 @@ public sealed class Studio : IRunSink, IDisposable
         _preferencesChanged = true;
         RunProblem = null;
         AdoptModels();
+        Agents.Follow();
         if (before.SearchModelId != next.SearchModelId)
         {
             Sorting.ForgetSearch();
