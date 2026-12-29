@@ -27,11 +27,6 @@ public static class ShotUses
     {
         var alone = ShotStill.Of(scene, shot);
         var pieces = alone.Pieces.Where(piece => piece.Picture is not null).ToArray();
-        if (pieces.Length == 0)
-        {
-            return [];
-        }
-
         shot = alone.Shots[0];
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var frame in Moments(shot))
@@ -49,7 +44,22 @@ public static class ShotUses
 
         return pieces.GroupBy(piece => piece.Picture!)
             .Select(same => new ShotUse(same.Key, same.First().Name, same.Any(piece => seen.Contains(piece.Id))))
+            .Concat(Around(alone)).GroupBy(use => use.Picture).Select(same => same.OrderByDescending(use => use.IsSeen).First())
             .OrderByDescending(use => use.IsSeen).ToArray();
+    }
+
+    /// <summary>Images that aren't objects: the backdrop, and what lamps shine with, which can be seen wherever their light falls.</summary>
+    private static IEnumerable<ShotUse> Around(Scene alone)
+    {
+        if (alone.Light is { Behind: Backdrop.Picture, BackdropPicture: { } backdrop })
+        {
+            yield return new ShotUse(backdrop, "Backdrop", true);
+        }
+
+        foreach (var piece in alone.Pieces.Where(piece => piece.Lamp is { Picture: not null, Strength: > 0 }))
+        {
+            yield return new ShotUse(piece.Lamp!.Picture!, piece.Name, true);
+        }
     }
 
     /// <summary>The frames to look at: those with keys, and enough between them.</summary>

@@ -91,6 +91,10 @@ engine, so a Godot type there breaks the build.
 - A piece names its image like a group does. One whose image is gone stays in the scene and isn't drawn.
 - Looks combine as object over rule over group over scene, value by value; null means not set. `Scene.LookOf` is the only place that
   does this.
+- The engine has bulbs and spots only. A panel, a disc or a tube is one of them that moves over its surface while frames are added up, in the color its
+  image has there (`LampPicture`). `SceneStage.Split` turns diffuse light and shine into the engine's two numbers.
+- New settings of lights and lamps are null until someone sets them, and the usual value is stored as null: an approval holds a fingerprint of the scene, so
+  a setting that is written with every scene would end all approvals.
 - `SceneStage` draws the scene for both the canvas and `SceneRenderer`, so a render can't look different. It is linear light
   after the tone mapping, and `print.gdshader` turns it into sRGB.
 - The stage draws only after a change: a few frames that settle, then sixty that are averaged. In each of those the main

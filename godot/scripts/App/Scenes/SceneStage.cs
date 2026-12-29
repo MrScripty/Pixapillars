@@ -63,6 +63,12 @@ public sealed partial class SceneStage : SubViewport
     internal const ulong Burst = 60;
     internal const float LampSize = 0.16f;
 
+    /// <summary>How wide a tube is, when it is one long.</summary>
+    internal const float TubeWidth = 0.05f;
+
+    /// <summary>How strong lamps show in what shines, which is what the engine has them start with.</summary>
+    private const float LampShine = 0.5f;
+
     /// <summary>Stands for the image of an asset that has none yet.</summary>
     private const string Painted = "painted";
 
@@ -398,7 +404,7 @@ public sealed partial class SceneStage : SubViewport
         _camera.ForceUpdateTransform();
     }
 
-    /// <summary>The same for lamps, whose light comes from all over the bulb or the panel.</summary>
+    /// <summary>The same for lamps, whose light comes from all over the bulb, the panel or the tube. With an image, each place shines in its color.</summary>
     private void PlaceLamps(int sample)
     {
         var index = 0;
@@ -406,12 +412,15 @@ public sealed partial class SceneStage : SubViewport
         {
             var place = Vector3.Zero;
             var radius = LampSize / 2 * body.Scale;
-            if (body.Lamp == LampKind.Panel)
+            if (body.Lamp is LampKind.Panel or LampKind.Disc)
             {
-                // Steps of a sequence that fills a rectangle evenly, however many there are. Each lamp starts elsewhere.
-                var step = sample + (index * 7);
-                place = sample == 0 ? place : new Vector3(Mathf.PosMod(step * 0.7548777f, 1) - 0.5f, 0, Mathf.PosMod(step * 0.5698403f, 1) - 0.5f) * body.Extent;
+                place = sample == 0 ? place : OnLamp(body.Lamp, sample, index) * body.Extent;
                 radius = sample == 0 ? Math.Max(body.Extent.X, body.Extent.Z) / 2 : MathF.Sqrt(body.Extent.X * body.Extent.Z / _samples) / 2;
+            }
+            else if (body.Lamp == LampKind.Tube)
+            {
+                place = sample == 0 ? place : OnLamp(body.Lamp, sample, index) * body.Extent;
+                radius = sample == 0 ? body.Extent.X / 4 : body.Extent.X / _samples;
             }
             else if (sample > 0)
             {
@@ -422,11 +431,66 @@ public sealed partial class SceneStage : SubViewport
                 radius = 0;
             }
 
+            if (body.Image is { } image && body.Lamp is LampKind.Panel or LampKind.Disc or LampKind.Tube)
+            {
+                if (body.Colors.Length != _samples || body.ColorsOf != (image, index))
+                {
+                    // Seen from where it shines, with its own -Z upwards.
+                    body.Colors = image.At(Enumerable.Range(1, _samples).Select(each => OnLamp(body.Lamp, each, index)).Select(spot =>
+                        new Vector2(0.5f - spot.X, body.Lamp == LampKind.Tube ? 0.5f : 0.5f + spot.Z)).ToArray());
+                    body.ColorsOf = (image, index);
+                }
+
+                Glow(body, sample == 0 ? image.Mean : body.Colors[Math.Min(sample, _samples) - 1]);
+            }
+
             body.Light!.LightSize = radius;
             body.Light.GlobalTransform = body.Aim * new Transform3D(Downward, place);
             body.Light.ForceUpdateTransform();
             index++;
         }
+    }
+
+    /// <summary>
+    /// A place on a lamp with a size of one, from its middle: steps of a sequence that fills it
+    /// evenly, however many there are. Each lamp starts elsewhere.
+    /// </summary>
+    private static Vector3 OnLamp(LampKind kind, int sample, int index)
+    {
+        var step = sample + (index * 7);
+        var (across, along) = (Mathf.PosMod(step * 0.7548777f, 1), Mathf.PosMod(step * 0.5698403f, 1));
+        switch (kind)
+        {
+            case LampKind.Disc:
+                var (away, around) = (MathF.Sqrt(across) / 2, along * MathF.Tau);
+                return new Vector3(away * MathF.Cos(around), 0, away * MathF.Sin(around));
+            case LampKind.Tube:
+                return new Vector3(across - 0.5f, MathF.Cos(along * MathF.Tau) * TubeWidth / 2, MathF.Sin(along * MathF.Tau) * TubeWidth / 2);
+            default:
+                return new Vector3(across - 0.5f, 0, along - 0.5f);
+        }
+    }
+
+    /// <summary>Gives a lamp its light, in the color of an image or of a part of it.</summary>
+    private static void Glow(Body body, Vector3 tint)
+    {
+        var color = body.Color.SrgbToLinear();
+        var light = new Vector3(color.R, color.G, color.B) * tint;
+        var strongest = Math.Max(light.X, Math.Max(light.Y, light.Z));
+        light = strongest > 0 ? light / strongest : Vector3.One;
+        body.Light!.LightColor = new Color(light.X, light.Y, light.Z).LinearToSrgb();
+        body.Light.LightEnergy = body.Energy * strongest;
+    }
+
+    /// <summary>
+    /// How bright a light is on surfaces and in what shines. The engine has a strength for both together and one for the shine on
+    /// top of it, so for shine alone the first gets very small and the second very large.
+    /// </summary>
+    internal static (float Energy, float Specular) Split(float strength, float usual, float? diffuse, float? shine)
+    {
+        const float Least = 0.001f;
+        var share = Math.Max(Least, diffuse ?? 1);
+        return (strength * share, usual * (shine ?? 1) / share);
     }
 
     /// <summary>The engine's lights shine forward; a lamp that isn't turned shines down.</summary>
@@ -585,6 +649,7 @@ public sealed partial class SceneStage : SubViewport
             _grader.Want(_plain ? [] : scene.SurfaceGrades(_source!.TextOf).Prepend(scene.Grade));
         }
 
+        MakeShadowRoom(scene);
         var layers = new LightLayers(scene);
         foreach (var piece in scene.Pieces)
         {
@@ -594,6 +659,26 @@ public sealed partial class SceneStage : SubViewport
         ShowCamera(scene.View);
         ShowLight(scene, layers);
         Wake();
+    }
+
+    /// <summary>
+    /// The shadows of all lamps share one picture with a fixed number of places. A lamp that finds none throws no
+    /// shadow, so there are more of them when they are needed. Each is smaller then.
+    /// </summary>
+    private void MakeShadowRoom(Scene scene)
+    {
+        // A lamp that shines around needs two. The engine doesn't fill all places, so there should be some to spare.
+        var places = scene.Pieces.Where(piece => piece is { Hidden: false, Lamp: { Strength: > 0, Shadow: null or > 0 } }).Sum(piece => piece.Lamp!.ShinesAround ? 2 : 1);
+        var (edge, first, second, third, fourth) = places switch
+        {
+            <= 60 => (4096, PositionalShadowAtlasQuadrantSubdiv.Subdiv4, PositionalShadowAtlasQuadrantSubdiv.Subdiv4, PositionalShadowAtlasQuadrantSubdiv.Subdiv16, PositionalShadowAtlasQuadrantSubdiv.Subdiv64),
+            <= 180 => (8192, PositionalShadowAtlasQuadrantSubdiv.Subdiv64, PositionalShadowAtlasQuadrantSubdiv.Subdiv64, PositionalShadowAtlasQuadrantSubdiv.Subdiv64, PositionalShadowAtlasQuadrantSubdiv.Subdiv64),
+            _ => (8192, PositionalShadowAtlasQuadrantSubdiv.Subdiv256, PositionalShadowAtlasQuadrantSubdiv.Subdiv256, PositionalShadowAtlasQuadrantSubdiv.Subdiv256, PositionalShadowAtlasQuadrantSubdiv.Subdiv256),
+        };
+        if (PositionalShadowAtlasSize != edge || PositionalShadowAtlasQuad0 != first)
+        {
+            (PositionalShadowAtlasSize, PositionalShadowAtlasQuad0, PositionalShadowAtlasQuad1, PositionalShadowAtlasQuad2, PositionalShadowAtlasQuad3) = (edge, first, second, third, fourth);
+        }
     }
 
     private void ShowPiece(Scene scene, Piece piece, LightLayers layers)
@@ -688,24 +773,40 @@ public sealed partial class SceneStage : SubViewport
 
     internal static Aabb BoxOf(LampKind kind)
     {
-        var size = kind == LampKind.Panel ? new Vector3(1, 0.01f, 1) : Vector3.One * LampSize;
+        var size = kind switch
+        {
+            LampKind.Panel or LampKind.Disc => new Vector3(1, 0.01f, 1),
+            LampKind.Tube => new Vector3(1, TubeWidth, TubeWidth),
+            _ => Vector3.One * LampSize,
+        };
         return new Aabb(-size / 2, size);
     }
 
     private void ShowLamp(Body body, Light3D light, Lamp lamp, LightLayers layers)
     {
         var color = new Color(lamp.Color);
+        body.Image = !_plain && lamp.Picture is { } name && _source!.Find(name) is { } image ? _assets.Picture(image)?.Light : null;
+        (body.Energy, light.LightSpecular) = Split(lamp.Strength, LampShine, lamp.Diffuse, lamp.Shine);
+        body.Color = color;
         light.LightColor = color;
-        light.LightEnergy = lamp.Strength;
+        light.LightEnergy = body.Energy;
+
+        // The engine only throws an image where there are shadows, which can be fully transparent.
+        var thrown = lamp.IsWide ? null : body.Image?.Thrown(lamp.Kind);
+        light.LightProjector = thrown;
+        light.ShadowOpacity = lamp.Shadow ?? 1;
+        light.ShadowEnabled = thrown is not null || light.ShadowOpacity > 0;
         light.LightCullMask = layers.LitBy(lamp.Link);
         light.ShadowCasterMask = layers.ShadowsIn(lamp.Link);
         switch (light)
         {
             case OmniLight3D bulb:
                 bulb.OmniRange = lamp.Reach;
+                bulb.OmniAttenuation = lamp.Falloff ?? Lamp.UsualFalloff;
                 break;
             case SpotLight3D spot:
                 spot.SpotRange = lamp.Reach;
+                spot.SpotAttenuation = lamp.Falloff ?? Lamp.UsualFalloff;
                 if (lamp.Kind == LampKind.Spot)
                 {
                     spot.SpotAngle = lamp.Cone / 2;
@@ -719,6 +820,13 @@ public sealed partial class SceneStage : SubViewport
         {
             ((StandardMaterial3D)part.MaterialOverride).AlbedoColor = color;
             part.Visible = !HidesHelpers;
+        }
+
+        if (body.Face is { } face)
+        {
+            var shown = lamp.Picture is { } its && _source!.Find(its) is { } found ? _assets.Picture(found)?.Texture : null;
+            ((StandardMaterial3D)face.MaterialOverride).AlbedoTexture = shown;
+            face.Visible = !HidesHelpers && shown is not null;
         }
     }
 
@@ -777,13 +885,12 @@ public sealed partial class SceneStage : SubViewport
                 body.Lamp = lamp.Kind;
                 body.Light = lamp.Kind switch
                 {
-                    LampKind.Bulb => new OmniLight3D { OmniAttenuation = 1.4f },
+                    LampKind.Bulb or LampKind.Tube => new OmniLight3D(),
 
                     // With these numbers a panel is brightest straight ahead and fades like a lit sheet of paper does.
-                    LampKind.Panel => new SpotLight3D { SpotAttenuation = 1.4f, SpotAngle = PanelAngle, SpotAngleAttenuation = 1 },
-                    _ => new SpotLight3D { SpotAttenuation = 1.4f },
+                    LampKind.Panel or LampKind.Disc => new SpotLight3D { SpotAngle = PanelAngle, SpotAngleAttenuation = 1 },
+                    _ => new SpotLight3D(),
                 };
-                body.Light.ShadowEnabled = true;
                 body.Light.TopLevel = true;
                 body.Root.AddChild(body.Light);
                 body.Add(new MeshInstance3D
@@ -792,12 +899,28 @@ public sealed partial class SceneStage : SubViewport
                     {
                         LampKind.Bulb => new SphereMesh { Radius = LampSize / 2, Height = LampSize },
                         LampKind.Panel => new BoxMesh { Size = box },
+                        LampKind.Disc => new CylinderMesh { TopRadius = 0.5f, BottomRadius = 0.5f, Height = box.Y },
+                        LampKind.Tube => new BoxMesh { Size = box },
                         _ => new CylinderMesh { TopRadius = LampSize * 0.2f, BottomRadius = LampSize / 2, Height = LampSize },
                     },
                     MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                     GIMode = GeometryInstance3D.GIModeEnum.Disabled,
                 });
+                if (lamp.Kind == LampKind.Panel)
+                {
+                    // Its lit side shows what it shines with.
+                    body.Face = new MeshInstance3D
+                    {
+                        Mesh = new QuadMesh { Size = Vector2.One },
+                        Transform = new Transform3D(new Basis(Vector3.Left, Vector3.Forward, Vector3.Down), new Vector3(0, -0.006f, 0)),
+                        MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
+                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                        GIMode = GeometryInstance3D.GIModeEnum.Disabled,
+                    };
+                    body.Root.AddChild(body.Face);
+                }
+
                 Block(body, box);
                 break;
         }
@@ -884,7 +1007,9 @@ public sealed partial class SceneStage : SubViewport
         var light = scene.Light;
         _sun.Visible = light.Sun > 0;
         _sun.LightColor = SunColor(light);
-        _sun.LightEnergy = light.Sun;
+        (_sun.LightEnergy, _sun.LightSpecular) = Split(light.Sun, 1, light.SunDiffuse, light.SunShine);
+        _sun.ShadowOpacity = light.SunShadow ?? 1;
+        _sun.ShadowEnabled = _sun.ShadowOpacity > 0;
         _sun.LightCullMask = layers.LitBy(light.Link);
         _sun.ShadowCasterMask = layers.ShadowsIn(light.Link);
         AimSun(light, 0);
@@ -1045,6 +1170,21 @@ public sealed partial class SceneStage : SubViewport
         public Transform3D Aim { get; set; } = Transform3D.Identity;
 
         public float Scale { get; set; } = 1;
+
+        /// <summary>For a lamp: its color, its strength, and the image it shines with.</summary>
+        public Color Color { get; set; }
+
+        public float Energy { get; set; }
+
+        public LampPicture? Image { get; set; }
+
+        /// <summary>For each frame that is added up, the color of the place that shines in it, and what these were made for.</summary>
+        public Vector3[] Colors { get; set; } = [];
+
+        public (LampPicture, int) ColorsOf { get; set; }
+
+        /// <summary>The lit side of a panel.</summary>
+        public MeshInstance3D? Face { get; set; }
 
         /// <summary>The size of a panel.</summary>
         public Vector3 Extent { get; set; }

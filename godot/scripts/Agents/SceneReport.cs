@@ -41,7 +41,7 @@ public static class SceneReport
             }).ToArray()),
             ["rules"] = new JsonArray(seen.Rules.Where(rule => !rule.IsOff).Select(rule => (JsonNode)new JsonObject { ["words"] = rule.Words, ["look"] = Look(rule.Look) }).ToArray()),
             ["objects"] = new JsonArray(seen.Pieces.Where(piece => piece.Lamp is null).Select(piece => (JsonNode)Object(piece, shot, assetOf)).ToArray()),
-            ["lamps"] = new JsonArray(seen.Pieces.Where(piece => piece.Lamp is not null).Select(piece => (JsonNode)Lamp(piece, shot)).ToArray()),
+            ["lamps"] = new JsonArray(seen.Pieces.Where(piece => piece.Lamp is not null).Select(piece => (JsonNode)Lamp(piece, shot, assetOf)).ToArray()),
         };
     }
 
@@ -58,13 +58,28 @@ public static class SceneReport
         return json;
     }
 
-    private static JsonObject Lamp(Piece piece, Shot shot)
+    /// <summary>What isn't said is 1.</summary>
+    private static void Share(JsonObject json, float? diffuse, float? shine, float? shadow)
+    {
+        foreach (var (name, share) in new[] { ("diffuse", diffuse), ("shine", shine), ("shadow", shadow) })
+        {
+            if (share is { } value)
+            {
+                json[name] = Number(value);
+            }
+        }
+    }
+
+    private static JsonObject Lamp(Piece piece, Shot shot, Func<PictureName, string?> assetOf)
     {
         var (json, lamp) = (Placed(piece, shot), piece.Lamp!);
         json["kind"] = $"{lamp.Kind}".ToLowerInvariant();
         json["color"] = lamp.Color;
         json["strength"] = Number(lamp.Strength);
         json["reach"] = Number(lamp.Reach);
+        json["falloff"] = Number(lamp.Falloff ?? Scenes.Lamp.UsualFalloff);
+        Share(json, lamp.Diffuse, lamp.Shine, lamp.Shadow);
+        Set(json, "image", lamp.Picture is { } picture ? assetOf(picture) : null);
         if (lamp.Kind == LampKind.Spot)
         {
             (json["cone"], json["edge"]) = (Number(lamp.Cone), Number(lamp.Edge));

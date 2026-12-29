@@ -19,6 +19,10 @@ public sealed record PictureAsset(Texture2D Texture, Vector2 Size, Mask? Opaque,
     /// <summary>The last few masks that were drawn on, the latest at the end. Undo mostly returns to one of them.</summary>
     private readonly List<Brushed> _brushed = [];
     private byte[]? _colors;
+    private LampPicture? _light;
+
+    /// <summary>The image as the light of a lamp.</summary>
+    public LampPicture Light => _light ??= new LampPicture(Texture);
 
     /// <summary>Whether the image can be seen at a place, given in fractions of its size from the top left.</summary>
     public bool Shows(Vector2 place, Outline? outline) =>

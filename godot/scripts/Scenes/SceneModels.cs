@@ -182,6 +182,15 @@ public sealed record Lighting
     /// <summary>Which objects the main light falls on.</summary>
     public LightLink Link { get; init; } = LightLink.Everything;
 
+    /// <summary>How much of the main light surfaces scatter, or null for all of it.</summary>
+    public float? SunDiffuse { get; init; }
+
+    /// <summary>How strong the main light shows in what shines, or null for as strong as it is.</summary>
+    public float? SunShine { get; init; }
+
+    /// <summary>How dark the shadows of the main light are, or null for as dark as they get.</summary>
+    public float? SunShadow { get; init; }
+
     /// <summary>
     /// A number that never did anything. It is kept as it is, and in this place, because the fingerprint of what someone
     /// approved is made from everything that is written.
@@ -237,6 +246,7 @@ public sealed record Lighting
         && Enum.IsDefined(Behind) && Sound.IsColor(BackdropColor) && Sound.IsColor(FloorColor)
         && (Behind != Backdrop.Picture || BackdropPicture is not null)
         && BackdropPicture is null or { Wall.Length: > 0, Image.Length: > 0 }
+        && Lamp.AreShares(SunDiffuse, SunShine, SunShadow)
         && Link is { IsValid: true } && Sound.Within(SurroundTurn, -360, 360) && Sound.Within(Bounce, 0, 2)
         && (Surround is null ? Behind != Backdrop.Surround : Sound.IsFileName(Surround))
         && Sound.Within(FloorShine, 0, 1) && Sound.Within(Bloom, 0, 1) && Sound.Within(Exposure, -4, 4);

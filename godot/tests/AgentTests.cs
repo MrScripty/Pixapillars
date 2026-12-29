@@ -352,6 +352,8 @@ public static class AgentTests
                 {"color": {"object": "a", "saturation": 0}},
                 {"add": {"asset": "asset", "position": [4, 0, 0]}},
                 {"addLamp": {"kind": "spot", "position": [0, 0, 2], "aimAt": [1, 0, 0], "strength": 3}},
+                {"addLamp": {"kind": "tube", "position": [0, 0, 2], "falloff": 2, "diffuse": 0, "shine": 2, "shadow": 0.5, "image": "asset"}},
+                {"light": {"diffuse": 0.5, "shine": 1, "shadow": 0}},
                 {"shot": {"action": "It rains", "length": 48}}
             ]
             """);
@@ -365,6 +367,11 @@ public static class AgentTests
         Check.Equal((85f, -30f, Viewpoint.Default.Tilt), (scene.FindShot("1")!.View.Lens, scene.FindShot("1")!.View.Turn, scene.FindShot("1")!.View.Tilt), "the camera keeps what isn't named");
         Check.Equal(Viewpoint.Default with { Turn = 90 }, scene.FindShot("2")!.View, "the other camera");
         Check.Equal(("Vase", LampKind.Spot, 3f), (scene.Find("new0")!.Name, scene.Find("new1")!.Lamp!.Kind, scene.Find("new1")!.Lamp!.Strength), "what was added");
+        Check.Equal(Lamp.Of(LampKind.Tube) with { Falloff = 2, Diffuse = 0, Shine = 2, Shadow = 0.5f, Picture = new PictureName("w", "i") }, scene.Find("new2")!.Lamp, "all a lamp can do");
+        Check.Equal(1f, scene.Find("new2")!.Placement.Size, "a tube has a size");
+        Check.Equal((0.5f, null, 0f), (scene.Light.SunDiffuse, scene.Light.SunShine, scene.Light.SunShadow), "the main light, where the usual is as if never set");
+        Check.True(Apply(scene, "1", 0, """[{"lamp": {"object": "new2", "image": "none"}}]""").Find("new2")!.Lamp!.Picture is null, "without its image");
+        Refused(() => Apply(scene, "1", 0, """[{"lamp": {"object": "new2", "image": "gone"}}]"""));
         Check.Equal((48, "It rains"), (scene.FindShot("1")!.Length, scene.FindShot("1")!.Action), "the shot");
         Check.Equal((Two.View, (string?)null, 0), (scene.View, scene.OpenShot, scene.Playhead), "what the user looks at stays");
         scene = Apply(scene, "1", 0, """[{"look": {"object": "a", "clear": true, "gloss": 0.1}}, {"remove": {"object": "b"}}]""");
@@ -428,7 +435,7 @@ public static class AgentTests
 
     private static Task ReportFits()
     {
-        var scene = Apply(Two, "1", 0, """[{"look": {"object": "a", "gloss": 0.4, "metal": 0.2}}, {"place": {"object": "b", "position": [1, 2, 3], "turn": [10, 20, 30], "stretch": [1, 2, 3]}}, {"color": {"hue": 20}}]""");
+        var scene = Apply(Two, "1", 0, """[{"look": {"object": "a", "gloss": 0.4, "metal": 0.2}}, {"place": {"object": "b", "position": [1, 2, 3], "turn": [10, 20, 30], "stretch": [1, 2, 3]}}, {"color": {"hue": 20}}, {"light": {"shadow": 0.5}}, {"lamp": {"object": "l", "falloff": 1, "shine": 0, "image": "asset"}}]""");
         var report = SceneReport.Of(scene, scene.FindShot("1")!, 0, _ => "asset", _ => "Pots");
         var b = report["objects"]![1]!;
         Check.Equal("[1,2,3] [10,20,30] [1,2,3]", $"{b["position"]!.ToJsonString()} {b["turn"]!.ToJsonString()} {b["stretch"]!.ToJsonString()}", "places in the axes the user sees");

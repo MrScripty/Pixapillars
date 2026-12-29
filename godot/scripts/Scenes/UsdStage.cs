@@ -47,6 +47,8 @@ public enum UsdLightKind
     Sun,
     Ball,
     Rectangle,
+    Disc,
+    Tube,
 }
 
 /// <summary>
@@ -58,7 +60,7 @@ public sealed record UsdLight(string Name, UsdLightKind Kind, Matrix4x4 Place, V
     /// <summary>For a sun its width in degrees, for a ball its radius.</summary>
     public float Size { get; init; }
 
-    /// <summary>The sides of a rectangle.</summary>
+    /// <summary>The sides of a rectangle, the width and height of a disc, or the length and width of a tube.</summary>
     public Vector2 Sides { get; init; }
 
     /// <summary>For a spot: the whole angle of its cone in degrees.</summary>
@@ -66,6 +68,16 @@ public sealed record UsdLight(string Name, UsdLightKind Kind, Matrix4x4 Place, V
 
     /// <summary>From a hard edge at 0 to one that fades at 1.</summary>
     public float Edge { get; init; }
+
+    /// <summary>For a rectangle: the image it shines with, if it has one.</summary>
+    public string? File { get; init; }
+
+    /// <summary>How much of it surfaces scatter, and how much shows in what shines.</summary>
+    public float Diffuse { get; init; } = 1;
+
+    public float Specular { get; init; } = 1;
+
+    public bool HasShadow { get; init; } = true;
 }
 
 /// <summary>What shines from all around.</summary>

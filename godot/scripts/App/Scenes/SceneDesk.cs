@@ -795,10 +795,11 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
         var (place, size) = kind switch
         {
             LampKind.Spot => (target + new Triple(1.4f, 1.8f, 1.2f), 0.16f),
-            LampKind.Panel => (target + new Triple(-1.3f, 1.4f, 1), 1f),
+            LampKind.Panel or LampKind.Disc => (target + new Triple(-1.3f, 1.4f, 1), 1f),
+            LampKind.Tube => (target + new Triple(0, 1.3f, 0.6f), 1f),
             _ => (target + new Triple(0.8f, 0.9f, 0.8f), 0.1f),
         };
-        AddPieces([new Piece(NewId(), NameOf(kind), PieceKind.Lamp, new Placement(place, kind == LampKind.Bulb ? default : Aim.From(place, target), size)) { Lamp = Lamp.Of(kind) }]);
+        AddPieces([new Piece(NewId(), NameOf(kind), PieceKind.Lamp, new Placement(place, Lamp.Of(kind).ShinesAround ? default : Aim.From(place, target), size)) { Lamp = Lamp.Of(kind) }]);
     }
 
     /// <summary>What a lamp is called until the user names it.</summary>
