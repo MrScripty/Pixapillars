@@ -44,12 +44,12 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
 
     /// <summary>Renders scenes one after another. Returns the paths of the pictures; if something goes wrong it says so and stops there.</summary>
     /// <param name="project">The project of the scenes.</param>
-    /// <param name="scenes">Each with the name for its file.</param>
+    /// <param name="scenes">Each with the name for its file, and whether its shot shows something else instead of it, which has no passes.</param>
     /// <param name="longEdge">The larger of width and height.</param>
     /// <param name="starting">Called with the place in the list before each.</param>
     /// <param name="cancellationToken">Ends it early.</param>
     public async Task<IReadOnlyList<string>> RenderAsync(
-        Project project, IReadOnlyList<(string Name, Scene Scene)> scenes, int longEdge, Action<int> starting, CancellationToken cancellationToken)
+        Project project, IReadOnlyList<(string Name, Scene Scene, bool IsCovered)> scenes, int longEdge, Action<int> starting, CancellationToken cancellationToken)
     {
         var made = new List<string>();
         if (IsBusy)
@@ -60,7 +60,7 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
         IsBusy = canvas.IsRendering = true;
         try
         {
-            foreach (var (name, scene) in scenes)
+            foreach (var (name, scene, isCovered) in scenes)
             {
                 starting(made.Count);
                 var (width, height) = scene.FrameShape.Pixels(longEdge);
@@ -79,7 +79,7 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
                 }
 
                 made.Add(target);
-                if (studio.Preferences.Passes is { IsOn: true } passes)
+                if (!isCovered && studio.Preferences.Passes is { IsOn: true } passes)
                 {
                     // Beside the picture and named like it.
                     await PassesOf(project).SaveAsync(passes, Path.ChangeExtension(target, PassExtension), PassMaker.ManyLooks, cancellationToken);
@@ -272,6 +272,10 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
         PlacedShot? last = null;
         Texture2D? before = null;
         byte[]? pixels = null;
+
+        // Making passes takes the picture off the stage, but a fade over a scene that stands still needs it again.
+        var keeps = plan.AsImages && studio.Preferences.Passes.IsOn;
+        ImageTexture? kept = null;
         for (var index = 0; index < plan.Length; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -299,6 +303,12 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
                     stage.IsNext = drawn is not null && !_isDisturbed && (plan.Quality == FilmQuality.Quick || !HasMoved(drawn, seen, shot));
                     await ShowAsync(seen, size, plan.Quality == FilmQuality.Quick ? QuickSamples : FineSamples, cancellationToken);
                     (drawn, isStill, isDrawn, _isDisturbed) = (seen, false, true, false);
+                    if (keeps)
+                    {
+                        using var finished = stage.Picture.GetImage();
+                        kept?.Dispose();
+                        kept = ImageTexture.CreateFromImage(finished);
+                    }
                 }
             }
 
@@ -306,7 +316,7 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
             if (!isStill || pixels is null)
             {
                 using var picture = await _composer.ComposeAsync(
-                    isCovered ? null : stage.Picture, scene.In(shot, frame).Grade, size, layer => layer.Show(shot, frame, scene.FrameRate, fades: true, before), canvas);
+                    isCovered ? null : kept ?? stage.Picture, scene.In(shot, frame).Grade, size, layer => layer.Show(shot, frame, scene.FrameRate, fades: true, before), canvas);
                 picture.Convert(Image.Format.Rgb8);
                 pixels = picture.GetData();
             }

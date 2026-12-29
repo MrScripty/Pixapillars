@@ -664,8 +664,7 @@ public partial class Viewer : Control
         // Only a drawn stage replaces the preview, so nothing flashes.
         for (var frame = 0; frame < 2; frame++)
         {
-            _stage.Redraw();
-            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            await Frames.DrawnAsync(_stage.Redraw);
         }
 
         if (_open && CanTurn && _staged == shape.File)

@@ -1,8 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 
 namespace Pixapillars.Passes;
 
@@ -14,8 +12,6 @@ namespace Pixapillars.Passes;
 /// </summary>
 public static class Cryptomatte
 {
-    private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
     /// <summary>The channels of one kind of masks.</summary>
     /// <param name="layer">What they are called, for example "CryptoObject".</param>
     /// <param name="width">In pixels.</param>
@@ -64,7 +60,19 @@ public static class Cryptomatte
         yield return new($"{key}/name", layer);
         yield return new($"{key}/hash", "MurmurHash3_32");
         yield return new($"{key}/conversion", "uint32_to_float32");
-        yield return new($"{key}/manifest", JsonSerializer.Serialize(manifest, Json));
+        yield return new($"{key}/manifest", $"{{{string.Join(',', manifest.Select(pair => $"{Quoted(pair.Key)}:\"{pair.Value}\""))}}}");
+    }
+
+    /// <summary>A name as JSON has it. Programs such as Blender don't know every way to write a letter there, so all are written as they are.</summary>
+    private static string Quoted(string name)
+    {
+        var text = new StringBuilder("\"");
+        foreach (var letter in name)
+        {
+            _ = letter is '"' or '\\' ? text.Append('\\').Append(letter) : letter < ' ' ? text.Append(CultureInfo.InvariantCulture, $"\\u{(int)letter:x4}") : text.Append(letter);
+        }
+
+        return text.Append('"').ToString();
     }
 
     /// <summary>The number of a name: MurmurHash3, changed a little where the number would be infinite or no number.</summary>

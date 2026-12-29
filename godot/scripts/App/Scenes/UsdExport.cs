@@ -92,8 +92,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
         do
         {
             studio.Closing.ThrowIfCancellationRequested();
-            canvas.QueueRedraw();
-            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            await Frames.DrawnAsync(canvas);
         }
         while (stage.IsLoading || stage.IsMeasuring);
 
@@ -270,7 +269,8 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
         }
 
         using var sky = stage.DrawSky(SkySize);
-        return new UsdDome(work.Sky(sky), light.Surroundings, 0);
+        // The picture is as bright as the light is.
+        return new UsdDome(work.Sky(sky), 1, 0);
     }
 
     private static UsdCamera Camera((string Name, Viewpoint View) camera) => new(camera.Name, Matrix(SceneStage.CameraPlace(camera.View)), camera.View);

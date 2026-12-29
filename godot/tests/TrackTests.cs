@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Pixapillars.Grading;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
@@ -21,6 +22,7 @@ public static class TrackTests
         ("an agent can't take an approval back", AgentKeepsApproval),
         ("versions are numbered for each shot", Numbers),
         ("a fingerprint notices what can be seen and nothing else", Prints),
+        ("an approval from an earlier version of the app still holds", OldPrints),
         ("a shot with something of its own looks the same as one whose scene is like that", OwnIsSame),
         ("an earlier version comes back and nothing else changes", BringBack),
         ("whatever changed, a version comes back and nothing else changes", BringBackAnything),
@@ -97,6 +99,23 @@ public static class TrackTests
         Check.Equal("1 2", string.Join(' ', track.VersionsOf(Front).Select(version => version.Number)), "front");
         Check.Equal("First", track.Versions[0].Words, "words");
         Check.True(track.IsValid, "valid");
+        return Task.CompletedTask;
+    }
+
+    private static Task OldPrints()
+    {
+        // The files are as the app wrote them on 2026-12-29 and the fingerprints are from its code then. Never change them to make this pass:
+        // where they differ, people lose the approvals they gave.
+        foreach (var (light, print) in new[]
+        {
+            ("""{"sunTurn":-70,"sunHeight":32,"sun":2.6,"warmth":5200,"softness":0.35,"link":{"mode":"Everything","names":[],"shadowsOfAll":false},"fill":0.08,"surroundTurn":0,"bounce":1,"behind":"Color","backdropColor":"17181a","floor":true,"floorColor":"2c2d30","floorShine":0.45,"bloom":0,"exposure":0,"exactColors":false}""", "55190c1b7af636fc7cc9f05500778a48"),
+            ("{}", "4c2196962f0e712954ccd4335ab111d0"),
+        })
+        {
+            var scene = Two with { Light = JsonSerializer.Deserialize<Lighting>(light, ShotStill.Json)! };
+            Check.Equal(print, PrintOf(scene, "1"), "as it was approved");
+        }
+
         return Task.CompletedTask;
     }
 

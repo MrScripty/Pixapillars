@@ -34,7 +34,13 @@ public sealed class ExrException(string message) : Exception(message);
 public static class ExrFile
 {
     public const int LargestEdge = 16384;
-    public const int MostChannels = 1024;
+    public const int MostChannels = 2048;
+
+    /// <summary>ZIP can't make anything smaller than this many times.</summary>
+    private const int MostPacked = 1100;
+
+    /// <summary>About how many bytes are packed or unpacked at once.</summary>
+    private const long MostAtOnce = 512L * 1024 * 1024;
 
     /// <summary>The longest name that every reader knows about, without its closing zero.</summary>
     private const int LongestName = 255;
@@ -104,7 +110,7 @@ public static class ExrFile
         to.Write(new byte[blocks * sizeof(long)]);
 
         // Blocks are packed at once and written in order, a few at a time so that they don't pile up.
-        var together = Math.Max(1, Environment.ProcessorCount);
+        var together = AtOnce(ordered.Sum(channel => (long)width * Bytes(channel.Kind)) * RowsPerBlock);
         var packed = new byte[together][];
         for (var first = 0; first < blocks; first += together)
         {
@@ -251,7 +257,6 @@ public static class ExrFile
     public static float[][] ReadChannels(Stream from, ExrPicture picture, IReadOnlyList<string> names, CancellationToken cancel = default) => Guarded(() =>
     {
         var (width, height) = (picture.Width, picture.Height);
-        var values = names.Select(_ => new float[width * height]).ToArray();
         var starts = new Dictionary<string, (int Start, ExrKind Kind)>(StringComparer.Ordinal);
         var stride = 0;
         foreach (var (name, kind) in picture.Channels)
@@ -260,9 +265,16 @@ public static class ExrFile
             stride += width * Bytes(kind);
         }
 
+        // A small file can claim to be a huge picture.
+        if ((long)stride * height / MostPacked > from.Length)
+        {
+            throw new ExrException("It is damaged.");
+        }
+
         var wanted = names.Select(name => starts.TryGetValue(name, out var found) ? found : throw new ExrException($"It has no channel {name}.")).ToArray();
+        var values = names.Select(_ => new float[width * height]).ToArray();
         var head = new byte[8];
-        var together = Math.Max(1, Environment.ProcessorCount);
+        var together = AtOnce((long)stride * picture.RowsPerBlock);
         var packed = new byte[together][];
         for (var first = 0; first < picture.Places.Count; first += together)
         {
@@ -273,7 +285,7 @@ public static class ExrFile
                 from.Position = picture.Places[first + index] is var place && place >= 0 && place < from.Length ? place : throw new ExrException("It is damaged.");
                 from.ReadExactly(head);
                 var length = BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(4));
-                if (BinaryPrimitives.ReadInt32LittleEndian(head) != (first + index) * picture.RowsPerBlock || length < 0 || length > stride * picture.RowsPerBlock)
+                if (BinaryPrimitives.ReadInt32LittleEndian(head) != (first + index) * picture.RowsPerBlock || length < 0 || length > (long)stride * picture.RowsPerBlock || length > from.Length - from.Position)
                 {
                     throw new ExrException("It is damaged.");
                 }
@@ -324,6 +336,9 @@ public static class ExrFile
             return true;
         }
     });
+
+    /// <summary>How many blocks to work on at once: one for each processor, but fewer when they are large.</summary>
+    private static int AtOnce(long block) => (int)Math.Clamp(MostAtOnce / Math.Max(1, block), 1, Math.Max(1, Environment.ProcessorCount));
 
     private static int Bytes(ExrKind kind) => kind == ExrKind.Half ? 2 : 4;
 

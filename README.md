@@ -271,12 +271,14 @@ Cryptomatte node that is set to Image to pick objects.
 
 - The pictures of the lights add up to the whole. For half of all pixels the sum is exact to about 0.2 %, and for 99 of 100
   to about 1 % without bounced light and 3 to 8 % with it. Shiny metal mirrors bounced light less exactly, and single pixels can be further off.
+- The engine has room for the shadows of about 40 bulbs at once. With more, some throw none in the whole picture but do in their own,
+  so the sum differs there. With 60 bulbs, 1 of 100 pixels was off by 17 % or more.
 - The main light's shadow on a floor that only catches shadows is part of "Background and glow", since that floor shows the picture behind it.
   The sun in the sky belongs there too, and its light to the surroundings.
-- Depth isn't smoothed at edges, on purpose, and all passes are sharp also where the image is out of focus.
+- Depth isn't smoothed at edges, on purpose. Depth, normals, masks and base color are sharp also where the image is out of focus; the light is blurred like the image.
 - They show the scene without its glow and color grade, without what is drawn on a shot, and without its fades. A shot that
   shows an image or a video has none.
-- A floor that only catches shadows has depth and normals, but no color and no mask.
+- A floor that only catches shadows has depth, normals and a mask, but no color.
 - The names of masks have no commas and quotes, because Blender couldn't find them. A mask holds up to six objects per pixel.
 
 **Finish with an image model** gives the render to a model that takes images, such as FLUX.3, and has it painted over. Say what

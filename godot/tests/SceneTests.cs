@@ -43,6 +43,7 @@ public static class SceneTests
         var old = JsonSerializer.Deserialize<Lighting>("""{"sun":3,"fill":0.08}""", ShotStill.Json)!;
         Check.Equal("3 1", $"{old.Sun:0} {old.Surroundings:0}", "as it looked");
         Check.True(JsonSerializer.Deserialize<Lighting>(JsonSerializer.Serialize(old with { Surroundings = 0.25f }, ShotStill.Json), ShotStill.Json)!.Surroundings == 0.25f, "kept");
+        Check.Equal(old, old with { Surroundings = 0.5f } with { Surroundings = 1 }, "back to what it was is no change");
         return Task.CompletedTask;
     }
 
