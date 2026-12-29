@@ -25,7 +25,7 @@ public sealed partial class StillMaker : Node
     public StillMaker(Studio studio, CanvasItem screen)
     {
         (_studio, _screen) = (studio, screen);
-        Assets = new SceneAssets(studio.Store, studio.Surrounds);
+        Assets = new SceneAssets(studio.Store, studio.Surrounds, studio.Textures);
         _stage = new SceneStage(Assets, studio.Grader, followsGrades: false) { HidesHelpers = true };
         _composer = new FrameComposer(studio.ShotFiles, studio.Grader);
         AddChild(_stage);

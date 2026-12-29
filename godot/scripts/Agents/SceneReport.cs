@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Pixapillars.Grading;
 using Pixapillars.Scenes;
+using Pixapillars.Shading;
 
 namespace Pixapillars.Agents;
 
@@ -200,6 +201,7 @@ public static class SceneReport
     private static JsonObject Look(Look look)
     {
         var json = new JsonObject();
+        Set(json, "material", look.Material is { } material ? (material.Id == ReadyMade.AsInFile.Id ? SceneOrders.OwnMaterial : material.Name) : null);
         Set(json, "paint", look.Paint);
         Set(json, "cover", look.Cover);
         Set(json, "gloss", look.Gloss);

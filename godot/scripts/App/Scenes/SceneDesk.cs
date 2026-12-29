@@ -2,6 +2,7 @@ using Godot;
 using Pixapillars.Grading;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
+using Pixapillars.Shading;
 using Pixapillars.Ui;
 
 namespace Pixapillars.App;
@@ -64,6 +65,7 @@ public enum Reach
 /// </summary>
 public sealed class SceneDesk(Studio studio) : ISceneSource
 {
+    private IReadOnlyList<ShaderNetwork>? _materials;
     private const float NewSize = 1;
     private readonly List<string> _selected = [];
     private SceneSource? _source;
@@ -1049,6 +1051,45 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
             studio.Book.ChangeLooks(project, project.Looks.Where(saved => saved.Id != look.Id).ToArray());
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>Materials made of nodes that were kept to use in any project.</summary>
+    public IReadOnlyList<ShaderNetwork> KeptMaterials => _materials ??= studio.Materials.List();
+
+    public async Task KeepMaterialAsync(ShaderNetwork material)
+    {
+        try
+        {
+            await studio.Materials.KeepAsync(material);
+            _materials = null;
+            Changed?.Invoke();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            studio.Say($"The material couldn't be kept. {error.Message}");
+        }
+    }
+
+    public void ForgetMaterial(string id)
+    {
+        try
+        {
+            studio.Materials.Forget(id);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            studio.Say($"The material couldn't be deleted. {error.Message}");
+        }
+
+        _materials = null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>A name that no other material in the scene or among those that were kept has.</summary>
+    public string FreeMaterialName(string wanted)
+    {
+        var taken = Whole!.Materials.Concat(KeptMaterials).Select(material => material.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        return Enumerable.Range(1, int.MaxValue).Select(number => number == 1 ? wanted : $"{wanted} {number}").First(name => !taken.Contains(name));
     }
 
     public string? GroupName(string? id) => Source.GroupName(id);

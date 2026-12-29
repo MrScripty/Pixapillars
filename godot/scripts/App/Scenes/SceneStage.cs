@@ -1,6 +1,7 @@
 using Godot;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
+using Pixapillars.Shading;
 using Pixapillars.Tracking;
 using Pixapillars.Usd;
 
@@ -390,7 +391,7 @@ public sealed partial class SceneStage : SubViewport
         AimSun(_scene.Light, sample);
         PlaceLamps(sample);
         AimCamera(sample);
-        foreach (var material in _bodies.Values.SelectMany(body => body.Materials).Where(material => material.Shader == RichShapeShader.Value || material.Shader == RichBumpyShapeShader.Value))
+        foreach (var material in _bodies.Values.SelectMany(body => body.Surfaces).Where(surface => surface.IsRich || surface.Material.Shader != surface.Plain).Select(surface => surface.Material))
         {
             material.SetShaderParameter("moment", (float)sample);
         }
@@ -779,6 +780,11 @@ public sealed partial class SceneStage : SubViewport
         }
 
         var look = _plain ? Look.Unset : scene.LookOf(piece, _source!.TextOf);
+        foreach (var surface in body.Surfaces)
+        {
+            Dress(surface, look.Material);
+        }
+
         foreach (var material in body.Materials)
         {
             ShowLook(material, look);
@@ -872,6 +878,37 @@ public sealed partial class SceneStage : SubViewport
         }
     }
 
+    /// <summary>From where a point is in a file to where it is for materials: from the middle of the object's foot, with its longest edge as 1.</summary>
+    internal static Transform3D HomeOf(Aabb box) =>
+        new Transform3D(Basis.FromScale(Vector3.One / Math.Max(box.Size.X, Math.Max(box.Size.Y, box.Size.Z))), Vector3.Zero)
+        * new Transform3D(Basis.Identity, new Vector3(-box.GetCenter().X, -box.Position.Y, -box.GetCenter().Z));
+
+    /// <summary>Shows a surface with a material made of nodes, or with none as its file has it.</summary>
+    private void Dress(Surface surface, ShaderNetwork? network)
+    {
+        if (network is null)
+        {
+            surface.Material.Shader = surface.Plain;
+            return;
+        }
+
+        if (surface.Dressed != network)
+        {
+            surface.Dressed = network;
+            surface.Written = NetworkShaders.Write(network, surface.IsBumpy, surface.IsRich);
+            foreach (var value in surface.Written.Values)
+            {
+                surface.Material.SetShaderParameter(value.Name, NetworkShaders.Of(value));
+            }
+        }
+
+        surface.Material.Shader = NetworkShaders.Of(surface.Written!);
+        foreach (var image in surface.Written!.Images)
+        {
+            surface.Material.SetShaderParameter(image.Name, _assets.Texture(image.File) ?? default(Variant));
+        }
+    }
+
     private void ShowLook(ShaderMaterial material, Look look)
     {
         material.SetShaderParameter("paint", new Color(look.Paint ?? "ffffff"));
@@ -903,7 +940,10 @@ public sealed partial class SceneStage : SubViewport
                     var part = new MeshInstance3D { Mesh = mesh, Transform = place };
                     for (var surface = 0; surface < mesh.GetSurfaceCount(); surface++)
                     {
-                        var material = From(mesh.SurfaceGetMaterial(surface) as BaseMaterial3D);
+                        var made = mesh.SurfaceGetMaterial(surface) as BaseMaterial3D;
+                        var material = From(made);
+                        material.SetShaderParameter("net_home", new Projection(HomeOf(shape.Box) * place));
+                        body.Surfaces.Add(new Surface(material, material.Shader, made is { NormalEnabled: true }, IsRich(made)));
                         body.Materials.Add(material);
                         part.SetSurfaceOverrideMaterial(surface, material);
                     }
@@ -1197,6 +1237,23 @@ public sealed partial class SceneStage : SubViewport
         _optics.DofBlurNearTransition = view.Distance * 0.35f;
     }
 
+    /// <summary>One surface of a 3D model.</summary>
+    private sealed class Surface(ShaderMaterial material, Shader plain, bool isBumpy, bool isRich)
+    {
+        public ShaderMaterial Material { get; } = material;
+
+        /// <summary>The shader for it as its file has it.</summary>
+        public Shader Plain { get; } = plain;
+
+        public bool IsBumpy { get; } = isBumpy;
+
+        public bool IsRich { get; } = isRich;
+
+        public ShaderNetwork? Dressed { get; set; }
+
+        public WrittenShader? Written { get; set; }
+    }
+
     /// <summary>What stands for one object. It is empty until its file is loaded.</summary>
     private sealed class Body(PieceKind kind, string? key)
     {
@@ -1207,6 +1264,9 @@ public sealed partial class SceneStage : SubViewport
         public Node3D Root { get; } = new();
 
         public List<ShaderMaterial> Materials { get; } = [];
+
+        /// <summary>The same for a 3D model, with what they are without a material made of nodes.</summary>
+        public List<Surface> Surfaces { get; } = [];
 
         public Aabb Box { get; set; }
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
 using Pixapillars.Grading;
+using Pixapillars.Shading;
 
 namespace Pixapillars.Scenes;
 
@@ -142,9 +143,15 @@ public sealed record Look
     /// <summary>A color correction of its surface colors, before any light falls on them.</summary>
     public Grade? Grade { get; init; }
 
+    /// <summary>
+    /// A material made of nodes, in place of what its file describes. All else in the look comes on top of it.
+    /// It is here by value, so that what looks at an earlier version or an approved shot sees the material of then.
+    /// </summary>
+    public ShaderNetwork? Material { get; init; }
+
     [JsonIgnore]
     public bool IsValid => (Paint is null || Sound.IsColor(Paint)) && In(Cover, 0, 1) && In(Gloss, -1, 1) && In(Metal, -1, 1)
-        && In(Varnish, 0, 1) && In(Glow, 0, 8) && Grade is null or { IsValid: true };
+        && In(Varnish, 0, 1) && In(Glow, 0, 8) && Grade is null or { IsValid: true } && Material is null or { IsValid: true };
 
     /// <summary>This look, completed by a wider one.</summary>
     public Look Over(Look wider) => new()
@@ -156,6 +163,7 @@ public sealed record Look
         Varnish = Varnish ?? wider.Varnish,
         Glow = Glow ?? wider.Glow,
         Grade = Grade ?? wider.Grade,
+        Material = Material ?? wider.Material,
     };
 
     private static bool In(float? value, float low, float high) => value is null || Sound.Within(value.Value, low, high);
@@ -481,6 +489,50 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
                 }
                 : shot).ToArray(),
         };
+
+    /// <summary>The scene with all of its looks changed, also those that shots have for themselves.</summary>
+    public Scene WithLooks(Func<Look, Look> change) => this with
+    {
+        Look = change(Look),
+        GroupLooks = GroupLooks.ToDictionary(look => look.Key, look => change(look.Value)),
+        Rules = Rules.Select(rule => rule with { Look = change(rule.Look) }).ToArray(),
+        Pieces = Pieces.Select(piece => change(piece.Look) is var look && ReferenceEquals(look, piece.Look) ? piece : piece with { Look = look }).ToArray(),
+        Shots = Shots.Select(shot => shot.Looks is not { } own ? shot : shot with
+        {
+            Looks = new ShotLooks(
+                change(own.Look),
+                own.GroupLooks.ToDictionary(look => look.Key, look => change(look.Value)),
+                own.Rules.Select(rule => rule with { Look = change(rule.Look) }).ToArray(),
+                own.Own.ToDictionary(look => look.Key, look => change(look.Value))),
+        }).ToArray(),
+    };
+
+    /// <summary>All materials made of nodes that are somewhere in it, each once. Where copies differ, the first counts.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<ShaderNetwork> Materials
+    {
+        get
+        {
+            var found = new List<ShaderNetwork>();
+            WithLooks(look =>
+            {
+                if (look.Material is { } material && found.All(known => known.Id != material.Id))
+                {
+                    found.Add(material);
+                }
+
+                return look;
+            });
+            return found;
+        }
+    }
+
+    /// <summary>Puts a changed material wherever it is used in the scene as it is seen. What other shots have for themselves stays.</summary>
+    public Scene WithMaterial(ShaderNetwork material)
+    {
+        var changed = (this with { Shots = [] }).WithLooks(look => look.Material?.Id == material.Id ? look with { Material = material } : look);
+        return changed with { Shots = Shots };
+    }
 
     public Scene WithGroupLook(string group, Look look)
     {

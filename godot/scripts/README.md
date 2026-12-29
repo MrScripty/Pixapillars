@@ -10,6 +10,7 @@
 | `Passes/` | EXR files, masks as Cryptomatte, and pictures of passes to look at | nothing here |
 | `Scenes/` | What a scene is, its shots, lights and rules, mixing lights after rendering, time and keys, how looks combine, undo, presets, cutting out and blending images, writing USD, PDF and the arguments for videos | `Grading/` |
 | `Tracking/` | Statuses, notes, versions of shots, how two differ, which shot uses what, and their files | `Library/`, `Scenes/` |
+| `Shading/` | Materials made of nodes: what they are, the kinds of nodes, writing them as shaders, ready-made ones, and those that are kept | `Library/` |
 | `Usd/` | Running the program that reads and writes USD, and checking what it says | `Scenes/` |
 | `Agents/` | What agents can ask for and in which form, the MCP server, the socket to the open app, changes to scenes | `Tracking/`, `Scenes/` |
 | `Crawl/` | How the caterpillar walks, rides images and falls | `Library/` (the wall layout) |
@@ -205,3 +206,15 @@ engine, so a Godot type there breaks the build.
 - The rules for agents are in `Track` (they can't approve, resolve or change what others wrote) and in `AgentDesk.ChangeAsync` (no change may alter an
   approved shot). A new tool must go through `Tracker` and must not give a way around them.
 - `McpServer` answers clients with the handshake that ended with version 2025-11-25 and those since 2026-07-28 without one.
+
+## Materials
+
+- A `ShaderNetwork` is an immutable record in the `Look` that has it, by value. Copies with the same `Id` are one material:
+  `Scene.WithMaterial` changes all of them, except those that a shot has for itself. `Essence` is what an approval looks at.
+- `NodeKinds` lists every kind of node with its name, inputs and usual values as in MaterialX, and the code it stands for. A kind
+  that isn't known is kept and passed over, so files from later versions stay whole.
+- `ShaderWriter` writes a network as one function of `network.gdshaderinc` and `shape.gdshaderinc`. Values are uniforms, so dragging a
+  number needs no new shader; wires, types and fixed choices are part of the text. `NetworkShaders` keeps the shaders by their text.
+- Points on an object are measured from the middle of its foot with its longest edge as 1. Patterns so fit objects of any size.
+- Where a variable in a function has the name of a uniform, Godot reads the uniform and says nothing. `ShadingTests` looks for that,
+  and has Godot check the shader of every kind of node.

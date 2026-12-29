@@ -35,6 +35,17 @@ float dots(vec2 place) {
 #define AT(image) UV
 #endif
 
+#ifdef NETWORK
+uniform mat4 net_home = mat4(1.0); // to the middle of the object's foot, with its longest edge as 1
+varying vec3 net_point;
+varying vec3 net_normal;
+
+void vertex() {
+	net_point = (net_home * vec4(VERTEX, 1.0)).xyz;
+	net_normal = NORMAL;
+}
+#endif
+
 void fragment() {
 	vec3 own = texture(colors, AT(colors)).rgb * tint.rgb;
 	if (vertex_colors) {
@@ -43,32 +54,86 @@ void fragment() {
 #ifdef EXTRAS
 	// Glass lets as many of the averaged pictures through as it should. That needs no order, and its shadow is right too.
 	float opaque = texture(colors, AT(colors)).a * tint.a;
-	if (opaque < (cut > 0.0 ? cut : shows > 0 ? 0.5 : max(0.001, fract(dots(FRAGCOORD.xy) + moment * 0.61803399)))) {
-		discard;
-	}
 #endif
 	vec4 made = texture(surface, AT(surface));
-	ALBEDO = color_of(own);
-	ROUGHNESS = clamp(made.g * roughness - gloss, SMOOTHEST, 1.0);
-	METALLIC = clamp(made.b * metallic + metal, 0.0, 1.0);
 	// Generated meshes have points where normals cancel out; such a pixel would spread over the picture.
 	if (!(dot(NORMAL, NORMAL) > 0.0001)) {
 		NORMAL = VIEW;
 	}
+#ifdef NETWORK
+	Spot spot;
+	spot.uv = vec2(UV.x, 1.0 - UV.y);
+	spot.point = net_point;
+	spot.world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	spot.normal = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
+	spot.own_normal = normalize(net_normal);
+	spot.tangent = mat3(INV_VIEW_MATRIX) * TANGENT;
+	spot.bitangent = mat3(INV_VIEW_MATRIX) * BINORMAL;
+	spot.view = mat3(INV_VIEW_MATRIX) * VIEW;
+	spot.color = COLOR.rgb;
+	Made net;
+	net.color = own;
+	net.metal = clamp(made.b * metallic, 0.0, 1.0);
+	net.roughness = clamp(made.g * roughness, 0.0, 1.0);
+	net.shine = 0.5;
+	net.brushed = net.brush_turn = net.coat = net.coat_roughness = 0.0;
+	net.glow = vec3(0.0);
+	net.opacity = 1.0;
+	net.normal = spot.normal;
 #ifdef BUMPS
+	// As the engine does it.
+	vec2 dent = texture(bumps, AT(bumps)).rg * 2.0 - 1.0;
+	net.normal = normalize(mix(spot.normal, spot.tangent * dent.x + spot.bitangent * dent.y + spot.normal * sqrt(max(0.0, 1.0 - dot(dent, dent))), bump_depth));
+#endif
+#ifdef EXTRAS
+	net.glow = texture(shine, AT(shine)).rgb * shine_color;
+	net.opacity = opaque;
+#endif
+	net = network(spot, net);
+	own = net.color;
+#ifdef EXTRAS
+	opaque = net.opacity;
+#endif
+#endif
+#ifdef EXTRAS
+	if (opaque < (cut > 0.0 ? cut : shows > 0 ? 0.5 : max(0.001, fract(dots(FRAGCOORD.xy) + moment * 0.61803399)))) {
+		discard;
+	}
+#endif
+	ALBEDO = color_of(own);
+	ROUGHNESS = clamp(made.g * roughness - gloss, SMOOTHEST, 1.0);
+	METALLIC = clamp(made.b * metallic + metal, 0.0, 1.0);
+#ifdef NETWORK
+	ROUGHNESS = clamp(net.roughness - gloss, SMOOTHEST, 1.0);
+	METALLIC = clamp(net.metal + metal, 0.0, 1.0);
+	NORMAL = normalize(mat3(VIEW_MATRIX) * net.normal);
+#elif defined(BUMPS)
 	NORMAL_MAP = texture(bumps, AT(bumps)).rgb;
 	NORMAL_MAP_DEPTH = bump_depth;
 #endif
 	CLEARCOAT = varnish;
 	CLEARCOAT_ROUGHNESS = SMOOTHEST;
+#ifdef NETWORK
+	CLEARCOAT = max(varnish, net.coat);
+	CLEARCOAT_ROUGHNESS = net.coat > varnish ? max(net.coat_roughness, SMOOTHEST) : SMOOTHEST;
+#endif
 	EMISSION = ALBEDO * glow * own_light;
-#ifdef EXTRAS
+#ifdef NETWORK
+	EMISSION += net.glow * own_light;
+#elif defined(EXTRAS)
 	EMISSION += texture(shine, AT(shine)).rgb * shine_color * own_light;
 #endif
 	SPECULAR = 0.5;
+#ifdef NETWORK
+	SPECULAR = net.shine;
+#ifdef BRUSHED
+	ANISOTROPY = net.brushed;
+	ANISOTROPY_FLOW = vec2(cos(net.brush_turn * TAU), sin(net.brush_turn * TAU));
+#endif
+#endif
 	if (shows > 0) {
 		vec3 facing = NORMAL;
-#ifdef BUMPS
+#if defined(BUMPS) && !defined(NETWORK)
 		// As the engine does it afterwards.
 		vec2 bump = NORMAL_MAP.xy * 2.0 - 1.0;
 		facing = normalize(mix(NORMAL, TANGENT * bump.x + BINORMAL * bump.y + NORMAL * sqrt(max(0.0, 1.0 - dot(bump, bump))), bump_depth));

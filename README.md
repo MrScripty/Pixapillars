@@ -137,10 +137,14 @@ The images of the project's groups, or those on the wall, are at the bottom: cli
   stays. The model always makes the whole image anew, and Pixapillars puts only the painted area of it into the original.
 - **Make 3D model** turns an image into a 3D model where it stands, about as large and turned the same way, with its look and
   its keys. Only what isn't cut out is used, so a clean cutout makes a better model. Undo brings the image back.
-- **Look** has the material: paint, gloss, metal, varnish and glow, with ready-made ones such as gold and clay. Set it for
+- **Look** has paint, gloss, metal, varnish and glow, with ready-made looks such as gold and clay. Set it for
   everything, for a group, for one object or by a rule. The closest setting wins, and what isn't set comes from the wider
   one, so a change to a group reaches all its objects but leaves alone what you set for one of them. **Save** keeps a look for all
   scenes of the project, **Copy** and **Paste** move it to other objects.
+- **Material**, in the Look panel, makes 3D models of something else than their files say: marble, wood, brushed steel, hammered
+  copper, rust over paint, concrete, terrazzo, velvet, molten rock or snow on top. These are networks of nodes that are computed at every
+  point of the object, so they need no images and have no seams. Like the rest of a look, a material can be set for everything, a
+  group, an object or by a rule, and paint, gloss and color corrections come on top of it. Agents can choose materials by name.
 - **Rule**, in the Look panel, gives a look to every object that meets certain conditions, also to those you add later. A
   condition looks for words, such as "teapot", in names, groups, prompts and labels, or at the kind of object. **Add condition**
   adds up to nine more. All of them have to be met or any of them, and each can ask that the words are not there, as in "rim, but
@@ -421,7 +425,7 @@ In a scene:
 Every image is a full-size PNG in `.launcher-state/pixapillars/gallery/walls/`, one folder per prompt, and every
 3D model is a GLB file in its `models` folder. The folder button above the wall opens it. Set `PIXAPILLARS_STATE_ROOT`
 to keep them somewhere else. Projects with their scenes are small files in `gallery/projects/`,
-the materials of USD files are in `gallery/usd/`, copied files and exported USD scenes go to `gallery/exports/`, rendered scenes to `gallery/renders/`, and panoramas to `gallery/surrounds/`. A run ends with a message when less than 512 MB of disk space is left.
+materials you keep are in `gallery/materials/` and their images in `gallery/textures/`, the materials of USD files are in `gallery/usd/`, copied files and exported USD scenes go to `gallery/exports/`, rendered scenes to `gallery/renders/`, and panoramas to `gallery/surrounds/`. A run ends with a message when less than 512 MB of disk space is left.
 
 ## If something goes wrong
 
@@ -443,5 +447,9 @@ Pumas doesn't report progress for images, so the time left is estimated from the
 Run `./launcher.sh --hooks` once in a new clone. Commits are then checked for their message, layout, large files and secrets, and
 pushes also for a build and passing tests. GitHub does the same for every pull request, with OpenUSD, and checks that the app starts. It
 has no Crispen and no graphics card, so run the tests on your own computer too, and look at what you changed.
+
+Materials follow the names and formulas of [MaterialX](https://materialx.org). Their noise is ported from its libraries, which are under
+the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) and in part from Open Shading Language by Sony Pictures Imageworks; the
+notices are at the top of `godot/shaders/noise.gdshaderinc` and `network.gdshaderinc`.
 
 The Figtree typeface is included under the [SIL Open Font License](godot/assets/fonts/OFL.txt).
