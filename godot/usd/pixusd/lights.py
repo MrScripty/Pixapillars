@@ -208,8 +208,24 @@ def _brightest(api, time):
     return float(color.max())
 
 
+def _link_new(api, link, writer):
+    """Only what is new is added to a link that stays, since the file can have more in it than the app shows."""
+    named, others = (writer.new_paths(link.get(name, ())) for name in ("added", "others"))
+    lit = named if link["mode"] == "only" else others
+    collections = [(api.GetLightLinkCollectionAPI(), lit)]
+    collections.append((api.GetShadowLinkCollectionAPI(), [*named, *others] if link.get("shadowsOfAll") else lit))
+    for collection, wanted in collections:
+        query = collection.ComputeMembershipQuery()
+        for path in (*named, *others):
+            if query.IsPathIncluded(path) != (path in wanted):
+                (collection.CreateIncludesRel() if path in wanted else collection.CreateExcludesRel()).AddTarget(path)
+
+
 def _write_link(api, link, writer):
     """Which objects a light falls on: all, only some, or all but some."""
+    if link.get("isAsBefore"):
+        _link_new(api, link, writer)
+        return
     targets = writer.targets(link)
     collections = [(api.GetLightLinkCollectionAPI(), link["mode"])]
     collections.append((api.GetShadowLinkCollectionAPI(), "all" if link.get("shadowsOfAll") else link["mode"]))

@@ -47,6 +47,10 @@ public static class UsdArrivalTests
         Check.True(scene.IsValid && scene.Name.Length > 0, "it can be read again");
         Check.Equal("Near", scene.Shots.Single().Name, "the shot that can be shown");
         Check.True(origin.Missing.Any(note => note.Path == "/Far"), "and the other one is listed");
+        var square = file with { Cameras = [file.Cameras[0], file.Cameras[1] with { Aspect = 1 }] };
+        var (seen, from) = UsdArrival.Make(new Scene("s", "Test", default), "/files/.usda", square, Assets, Sizes);
+        Check.Equal(1f, seen.FrameShape.Aspect, "the proportions are those of the first one that is shown");
+        Check.True(!new UsdEdits(seen, from, Sizes).Summary.Any(), "so nothing is changed");
         Check.True(Make(file with { Objects = [new UsdPiece("/A", "A", 0, far, 1, false)], Cameras = [] }).Scene.IsValid, "far objects");
         return Task.CompletedTask;
     }

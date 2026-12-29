@@ -1,11 +1,15 @@
 """Changes one thing in files where others are made of it, and looks whether those stay as they were."""
 
+import itertools
+import json
 import os
+from unittest import mock
 
 import numpy as np
 from test_reader import cube
 from test_writer import Changing, moved
 
+from pixusd import writer
 from pxr import Gf, Kind, Sdf, Usd, UsdGeom, UsdLux, UsdShade
 
 
@@ -131,6 +135,148 @@ class Sharing(Changing):
                 target = UsdGeom.PointInstancer(self.stage_after.GetPrimAtPath(f"/World/{name}")).GetPrototypesRel().GetTargets()[0]
                 self.assertTrue(self.stage_after.GetPrimAtPath(target).IsActive())
                 self.assertEqual("/World/Looks/Gray", bound(self.stage_after, target))
+
+    def test_what_isnt_said_stays_as_the_rule_has_it(self):
+        stage = self.stage()
+        cube(stage, "/World/Box")
+        UsdLux.SphereLight.Define(stage, "/World/A/L").CreateRadiusAttr(0.1)
+        stage.DefinePrim("/World/B").GetReferences().AddInternalReference("/World/A")
+        path = self.saved(stage)
+        self.edit(path, {"/World/A/L": {"light": {"strength": 1, "link": {"mode": "only", "prims": []}, "cone": 40, "edge": 0}}})
+        lamp = self.stage_after.GetPrimAtPath("/World/B/L")
+        self.assertTrue(UsdLux.LightAPI(lamp).GetLightLinkCollectionAPI().ComputeMembershipQuery().IsPathIncluded("/World/Box"))
+        self.assertFalse(UsdLux.LightAPI(self.stage_after.GetPrimAtPath("/World/A/L")).GetLightLinkCollectionAPI().ComputeMembershipQuery().IsPathIncluded("/World/Box"))
+        self.assertEqual(180.0, lamp.GetAttribute("inputs:shaping:cone:angle").Get())
+
+    def test_colors_in_a_group_stay_in_what_is_made_of_it(self):
+        for shared, second in itertools.product((False, True), ((1, 0, 0), (0, 1, 0))):
+            stage = self.stage()
+            Usd.ModelAPI(UsdGeom.Xform.Define(stage, "/World/A")).SetKind(Kind.Tokens.component)
+            for name, color in (("M", (1, 0, 0)), ("N", second)):
+                UsdGeom.PrimvarsAPI(cube(stage, f"/World/A/{name}")).CreatePrimvar("displayColor", Sdf.ValueTypeNames.Color3fArray, "constant").Set([Gf.Vec3f(*color)])
+            other = stage.DefinePrim("/World/B")
+            other.GetReferences().AddInternalReference("/World/A")
+            other.SetInstanceable(shared)
+            after = self.edit(self.saved(stage), {"/World/A": {"look": {"paint": [0, 0, 1], "cover": 1}}})
+            used = after.scene["models"][after.object("B")["model"]]["materials"]
+            self.assertNear(sorted({(1, 0, 0), second}), sorted(after.scene["materials"][number]["color"]["value"] for number in used))
+            self.assertEqual([], self.said["problems"])
+
+    def scattered(self, stage, path, target, x=5.0):
+        copies = UsdGeom.PointInstancer.Define(stage, path)
+        copies.CreatePrototypesRel().SetTargets([target])
+        copies.CreateProtoIndicesAttr([0, 0])
+        copies.CreatePositionsAttr([Gf.Vec3f(x, 0, 0), Gf.Vec3f(x + 4, 0, 0)])
+
+    def test_scattered_groups_of_scattered_things_stay(self):
+        stage = self.stage()
+        cube(stage, "/World/Tree").AddTranslateOp().Set(Gf.Vec3d(0, 1, 0))
+        self.scattered(stage, "/World/Outer", "/World/Inner", 100)
+        self.scattered(stage, "/World/Inner", "/World/Tree")
+        after = self.edit(self.saved(stage), {"/World/Tree": {"by": moved(50)}, "/World/Inner": {"by": moved(0, 0, 9)}})
+        self.assertPlaced(after, "/World/Outer", np.eye(4))
+        self.assertPlaced(after, "/World/Inner", moved(0, 0, 9))
+        self.assertPlaced(after, "/World/Tree", moved(50))
+
+    def test_shared_parts_of_scattered_things_stay(self):
+        stage = self.stage()
+        cube(stage, "/World/Leaf/M")
+        cube(stage, "/World/Tree/Trunk")
+        leaf = stage.DefinePrim("/World/Tree/L1")
+        leaf.GetReferences().AddInternalReference("/World/Leaf")
+        leaf.SetInstanceable(True)
+        self.scattered(stage, "/World/I", "/World/Tree")
+        after = self.edit(self.saved(stage), {"/World/Leaf/M": {"by": moved(50)}, "/World/Tree/Trunk": {"by": moved(0, 0, 9)}})
+        self.assertPlaced(after, "/World/I", np.eye(4))
+
+    def test_what_is_in_a_class_stays(self):
+        for change in ({"by": moved(50)}, {"gone": True}):
+            stage = self.stage()
+            cube(stage, "/World/Tree")
+            stage.CreateClassPrim("/World/Protos")
+            stage.DefinePrim("/World/Protos/P").GetReferences().AddInternalReference("/World/Tree")
+            self.scattered(stage, "/World/I", "/World/Protos/P")
+            self.assertPlaced(self.edit(self.saved(stage), {"/World/Tree": change}), "/World/I", np.eye(4))
+
+    def test_materials_of_scattered_things_stay_when_their_home_goes(self):
+        stage = self.stage()
+        Usd.ModelAPI(UsdGeom.Xform.Define(stage, "/World/Kinds")).SetKind(Kind.Tokens.component)
+        bark, green = material(stage, "/World/Kinds/Looks/Bark"), material(stage, "/World/Kinds/Looks/Green", (0, 1, 0))
+        bind(cube(stage, "/World/Kinds/Tree/Trunk"), bark)
+        bind(cube(stage, "/World/Kinds/Tree/Leaves"), green)
+        self.scattered(stage, "/World/I", "/World/Kinds/Tree")
+        self.edit(self.saved(stage), {"/World/Kinds": {"gone": True}})
+        self.assertEqual([], self.said["problems"])
+        target = UsdGeom.PointInstancer(self.stage_after.GetPrimAtPath("/World/I")).GetPrototypesRel().GetTargets()[0]
+        self.assertEqual(["/World/Kinds/Looks/Bark", "/World/Kinds/Looks/Green"], [bound(self.stage_after, f"{target}/{name}") for name in ("Trunk", "Leaves")])
+
+    def test_scattered_things_are_painted_wherever_they_come_from(self):
+        for in_class in (False, True):
+            stage = self.stage()
+            if in_class:
+                stage.CreateClassPrim("/World/Kinds")
+            cube(stage, "/World/Kinds/Tree/Trunk")
+            self.scattered(stage, "/World/I", "/World/Kinds/Tree")
+            after = self.edit(self.saved(stage), {"/World/I": {"look": {"paint": [0, 0, 1], "cover": 1}}})
+            self.assertEqual([], self.said["missed"])
+            colors = [after.scene["materials"][number]["color"]["value"] for number in after.scene["models"][after.object("I")["model"]]["materials"]]
+            self.assertNear([[0, 0, 1]], colors)
+
+    def test_a_link_that_stays_keeps_what_isnt_shown(self):
+        stage = self.stage()
+        cube(stage, "/World/Body")
+        cube(stage, "/World/Other")
+        UsdGeom.BasisCurves.Define(stage, "/World/Hair")
+        lamp = UsdLux.SphereLight.Define(stage, "/World/Lamp")
+        link = UsdLux.LightAPI(lamp).GetLightLinkCollectionAPI()
+        link.CreateIncludeRootAttr().Set(False)
+        link.CreateIncludesRel().SetTargets(["/World/Body", "/World/Hair", "/World/Pixapillars"])
+        made = '#usda 1.0\n(\n    defaultPrim = "Objects"\n)\ndef Xform "Objects"\n{\n    def Cube "Lit"\n    {\n    }\n    def Cube "Dark"\n    {\n    }\n}\n'
+        self.edit(self.saved(stage), {"/World/Lamp": {"light": {"strength": 1, "link": {"mode": "only", "prims": ["/World/Body"], "added": ["Lit"], "others": ["Dark"], "isAsBefore": True}}}},
+                  files={"objects.usda": made}, new={"objects": "objects.usda"})
+        query = UsdLux.LightAPI(self.stage_after.GetPrimAtPath("/World/Lamp")).GetLightLinkCollectionAPI().ComputeMembershipQuery()
+        new = "/World/Pixapillars/Objects"
+        self.assertEqual([True, True, False, True, False], [query.IsPathIncluded(path) for path in ("/World/Body", "/World/Hair", "/World/Other", f"{new}/Lit", f"{new}/Dark")])
+
+    def test_a_folder_that_is_reached_by_a_link(self):
+        os.mkdir(self.path("real"))
+        os.symlink(self.path("real"), self.path("link"))
+        stage = Usd.Stage.CreateNew(self.path("real/r.usda"))
+        cube(stage, "/World/Thing")
+        stage.Save()
+        for source, folder in (("link", "link"), ("link", "real"), ("real", "link")):
+            with open(self.path("edits.json"), "w", encoding="utf-8") as file:
+                json.dump({"version": 1, "source": self.path(f"{source}/r.usda"), "scene": "one", "folders": [self.path(folder)], "objects": [], "lights": [], "cameras": []}, file)
+            layer = Sdf.Layer.OpenAsAnonymous(writer.write(self.path("edits.json"))["file"])
+            self.assertEqual(["./r.usda"], list(layer.subLayerPaths))
+
+    def test_a_stop_right_after_the_layer_got_its_name(self):
+        stage = self.stage()
+        cube(stage, "/World/Thing")
+        path = self.saved(stage)
+        made = '#usda 1.0\n(\n    defaultPrim = "Objects"\n)\ndef Xform "Objects"\n{\n}\n'
+
+        def stopped(old, new, replace=os.replace):
+            replace(old, new)
+            raise KeyboardInterrupt
+
+        with mock.patch("pixusd.writer.os.replace", stopped), self.assertRaises(KeyboardInterrupt):
+            self.edit(path, {}, files={"objects.usda": made}, new={"objects": "objects.usda"})
+        layers = [os.path.join(self.temporary.name, name) for name in os.listdir(self.temporary.name) if name.endswith("edits.usda")]
+        self.assertEqual(1, len(layers))
+        after = Usd.Stage.Open(layers[0])
+        self.assertTrue(after.GetPrimAtPath("/World/Pixapillars/Objects"))
+        self.assertTrue(any(name.endswith(" files") for name in os.listdir(self.temporary.name)))
+
+    def test_one_copy_of_something_large_is_shown(self):
+        stage = self.stage()
+        cube(stage, "/World/Tree/A")
+        cube(stage, "/World/Tree/B")
+        self.scattered(stage, "/World/I", "/World/Tree")
+        with mock.patch("pixusd.geometry.MOST_COPIES", 1):
+            read = self.read_file(self.saved(stage))
+        self.assertTrue(read.object("I"))
+        self.assertTrue(any("Only 1 of its 2" in note["words"] for note in read.scene["missing"]))
 
     def test_one_group_of_scattered_copies_is_painted_alone(self):
         self.edit(self.saved(self.instancers()), {"/World/Left": {"look": {"paint": [0, 0, 1], "cover": 1}}})

@@ -20,29 +20,34 @@ uniform bool ends = false; // its images don't begin again beyond their rims
 uniform float cut = 0.0; // what is less opaque is a hole; at 0 it is glass
 uniform float moment = 0.0; // another number for each of the pictures that are averaged
 
+// Up to the middle of the last pixel, since beyond that the opposite rim is mixed in.
+vec2 within(vec2 place, ivec2 size) {
+	vec2 rim = 0.5 / vec2(size);
+	return ends ? clamp(place, rim, 1.0 - rim) : place;
+}
+#define AT(image) within(UV, textureSize(image, 0))
+
 // A pattern of dots without clumps.
 float dots(vec2 place) {
 	return fract(52.9829189 * fract(dot(place, vec2(0.06711056, 0.00583715))));
 }
+#else
+#define AT(image) UV
 #endif
 
 void fragment() {
-	vec2 place = UV;
-#ifdef EXTRAS
-	place = ends ? clamp(UV, 0.0, 1.0) : UV;
-#endif
-	vec3 own = texture(colors, place).rgb * tint.rgb;
+	vec3 own = texture(colors, AT(colors)).rgb * tint.rgb;
 	if (vertex_colors) {
 		own *= COLOR.rgb;
 	}
 #ifdef EXTRAS
 	// Glass lets as many of the averaged pictures through as it should. That needs no order, and its shadow is right too.
-	float opaque = texture(colors, place).a * tint.a;
+	float opaque = texture(colors, AT(colors)).a * tint.a;
 	if (opaque < (cut > 0.0 ? cut : shows > 0 ? 0.5 : max(0.001, fract(dots(FRAGCOORD.xy) + moment * 0.61803399)))) {
 		discard;
 	}
 #endif
-	vec4 made = texture(surface, place);
+	vec4 made = texture(surface, AT(surface));
 	ALBEDO = color_of(own);
 	ROUGHNESS = clamp(made.g * roughness - gloss, SMOOTHEST, 1.0);
 	METALLIC = clamp(made.b * metallic + metal, 0.0, 1.0);
@@ -51,14 +56,14 @@ void fragment() {
 		NORMAL = VIEW;
 	}
 #ifdef BUMPS
-	NORMAL_MAP = texture(bumps, place).rgb;
+	NORMAL_MAP = texture(bumps, AT(bumps)).rgb;
 	NORMAL_MAP_DEPTH = bump_depth;
 #endif
 	CLEARCOAT = varnish;
 	CLEARCOAT_ROUGHNESS = SMOOTHEST;
 	EMISSION = ALBEDO * glow * own_light;
 #ifdef EXTRAS
-	EMISSION += texture(shine, place).rgb * shine_color * own_light;
+	EMISSION += texture(shine, AT(shine)).rgb * shine_color * own_light;
 #endif
 	SPECULAR = 0.5;
 	if (shows > 0) {

@@ -259,7 +259,7 @@ public sealed class UsdEdits
         Shares(result, (lamp.Diffuse, lamp.Shine, lamp.Shadow), (before.Diffuse, before.Shine, before.Shadow));
         if (isLinkOther)
         {
-            result["link"] = LinkOf(lamp.Link, fresh);
+            result["link"] = LinkOf(lamp.Link, fresh, lamp.Link == before.Link);
         }
 
         if (lamp.Kind == LampKind.Panel && lamp.Picture != before.Picture)
@@ -291,18 +291,28 @@ public sealed class UsdEdits
     /// <summary>A light that falls only on some objects has to say anew on which when there are more of them.</summary>
     private bool IsOther(LightLink now, LightLink before) => now != before || (now.Mode != LinkMode.Everything && HasNewObjects);
 
-    private JsonObject LinkOf(LightLink link, UsdFresh fresh)
+    /// <param name="link">What the light falls on.</param>
+    /// <param name="fresh">What is new.</param>
+    /// <param name="isAsBefore">Whether only what is new is to be told, since the file's own link can name more than what is shown here.</param>
+    private JsonObject LinkOf(LightLink link, UsdFresh fresh, bool isAsBefore = false)
     {
         // What joined a group later counts too.
         var named = _scene.Pieces.Where(piece => link.Names.Contains(piece.Id) || (piece.Group is { } group && link.Names.Contains(group))).ToArray();
-        return new JsonObject
+        var added = named.Select(piece => piece.Id).Concat(link.Names.Where(name => name == LightLink.Floor)).SelectMany(id => fresh.Paths.GetValueOrDefault(id) ?? []).ToHashSet(StringComparer.Ordinal);
+        var result = new JsonObject
         {
             ["mode"] = link.Mode switch { LinkMode.Only => "only", LinkMode.Except => "except", _ => Everything },
             ["prims"] = new JsonArray(named.Select(piece => _prims.GetValueOrDefault(piece.Id)).OfType<string>().Select(path => (JsonNode)path).ToArray()),
-            ["added"] = new JsonArray(named.Select(piece => piece.Id).Concat(link.Names.Where(name => name == LightLink.Floor))
-                .SelectMany(id => fresh.Paths.GetValueOrDefault(id) ?? []).Distinct().Select(path => (JsonNode)path).ToArray()),
+            ["added"] = new JsonArray(added.Select(path => (JsonNode)path).ToArray()),
             ["shadowsOfAll"] = link.ShadowsOfAll,
         };
+        if (isAsBefore)
+        {
+            result["isAsBefore"] = true;
+            result["others"] = new JsonArray(fresh.Paths.Values.SelectMany(paths => paths).Distinct().Where(path => !added.Contains(path)).Select(path => (JsonNode)path).ToArray());
+        }
+
+        return result;
     }
 
     private JsonObject NewLamp(Piece piece, UsdFresh fresh)
@@ -409,7 +419,7 @@ public sealed class UsdEdits
         Shares(change, (now.SunDiffuse, now.SunShine, now.SunShadow), (before.SunDiffuse, before.SunShine, before.SunShadow));
         if (IsOther(now.Link, before.Link))
         {
-            change["link"] = LinkOf(now.Link, fresh);
+            change["link"] = LinkOf(now.Link, fresh, now.Link == before.Link);
         }
 
         entry["light"] = change;

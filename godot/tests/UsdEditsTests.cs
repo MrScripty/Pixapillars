@@ -240,6 +240,11 @@ public static class UsdEditsTests
         var fresh = new UsdFresh("new", "objects.usda", new Dictionary<string, IReadOnlyList<string>> { ["copy"] = ["Objects/Copy"] }, new Dictionary<PictureName, string>(), null);
         var link = Of(Read(Edits(more, origin), fresh), "lights", "/W/Ball").GetProperty("light").GetProperty("link");
         Check.Equal(("only", "/W/One", 1), (link.GetProperty("mode").GetString(), link.GetProperty("prims")[0].GetString(), link.GetProperty("prims").GetArrayLength()), "and not on the new one");
+        Check.Equal((true, "Objects/Copy", 0), (link.GetProperty("isAsBefore").GetBoolean(), link.GetProperty("others")[0].GetString(), link.GetProperty("added").GetArrayLength()), "which is all that is new about it");
+        var lamp = more.Pieces.First(piece => piece.Prim == "/W/Ball");
+        var onAll = more.With(piece => piece == lamp, piece => piece with { Lamp = piece.Lamp! with { Link = piece.Lamp.Link with { Names = [.. piece.Lamp.Link.Names, "copy"] } } });
+        link = Of(Read(Edits(onAll, origin), fresh), "lights", "/W/Ball").GetProperty("light").GetProperty("link");
+        Check.Equal((false, "Objects/Copy"), (link.TryGetProperty("isAsBefore", out _), link.GetProperty("added")[0].GetString()), "a link that the user changed is told as a whole");
         return Task.CompletedTask;
     }
 

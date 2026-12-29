@@ -81,7 +81,8 @@ public static class UsdArrival
 
         var lighting = LightOf(file, suns.FirstOrDefault(), domes.FirstOrDefault(), sizes, ids, assets, notes);
         var middle = Middle(originals);
-        var frame = file.Cameras.Count > 0 ? Nearest(file.Cameras[0].Aspect) : empty.FrameShape;
+        var first = file.Cameras.FirstOrDefault(camera => ViewOf(camera, middle, []).IsValid);
+        var frame = first is null ? empty.FrameShape : Nearest(first.Aspect);
         var shots = new List<Shot>();
         var views = new List<UsdOriginalView>();
         foreach (var camera in file.Cameras.Take(Scene.MostShots))
