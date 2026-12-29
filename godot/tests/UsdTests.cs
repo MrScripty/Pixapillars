@@ -12,6 +12,7 @@ public static class UsdTests
         ("triangles go around the other way and textures start at the bottom", Turns),
         ("numbers are written alike in every language, and what isn't a number is 0", Numbers),
         ("paint covers the colors of a surface", Paints),
+        ("glass, holes and light of its own are written", Shines),
         ("lights have the strength and links of the scene", Lights),
         ("a cone, a rectangle and a ball are told apart", Kinds),
         ("a lens is given in tenths of a meter", Lens),
@@ -54,6 +55,26 @@ public static class UsdTests
         }
 
         return Task.CompletedTask;
+    }
+
+    private static Task Shines()
+    {
+        var plain = Of(new UsdSurface { Opacity = 0.25f, ShineColor = new Vector3(2, 0, 0) });
+        Has(plain, "float inputs:opacity = 0.25");
+        Has(plain, "color3f inputs:emissiveColor = (2, 0, 0)");
+        Check.True(!plain.Contains("opacityThreshold", StringComparison.Ordinal), "glass has no holes");
+        var leaf = Of(new UsdSurface { Colors = "leaf.png", IsCutOut = true, Cut = 0.3f, Shine = "glow.png", ShineColor = new Vector3(1, 1, 4) });
+        foreach (var words in new[] { "inputs:opacity.connect", "float inputs:opacityThreshold = 0.3", "inputs:emissiveColor.connect", "glow.png@", "inputs:scale = (1, 1, 4, 1)" })
+        {
+            Has(leaf, words);
+        }
+
+        Check.True(leaf.Contains("Colors.outputs:a>", StringComparison.Ordinal) && !leaf.Contains("\"Holes\"", StringComparison.Ordinal), "one node is enough");
+        Has(Of(new UsdSurface { Colors = "leaf.png", IsCutOut = true, Tint = new Vector3(1, 0.5f, 1), Opacity = 0.7f }), "Holes.outputs:a>");
+        Check.True(!Of(new UsdSurface { Colors = "leaf.png", Tint = new Vector3(0.9999999f) }).Contains("inputs:scale", StringComparison.Ordinal), "nothing that does nothing");
+        return Task.CompletedTask;
+
+        static string Of(UsdSurface surface) => Scene(Empty with { Objects = [Pot with { Surfaces = [("Part_1", surface)] }] });
     }
 
     private static Task Paints()

@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -44,6 +43,9 @@ public sealed record UsdValue
 
 public sealed record UsdMaterial
 {
+    /// <summary>The same for materials that look the same.</summary>
+    public string Id { get; init; } = string.Empty;
+
     public string? Path { get; init; }
 
     public string Name { get; init; } = string.Empty;
@@ -63,19 +65,15 @@ public sealed record UsdMaterial
     /// <summary>What is less opaque than this is a hole.</summary>
     public float? Cut { get; init; }
 
-    internal bool IsValid => Name is not null && new[] { Color, Glow, Metal, Roughness, Opacity, Bumps }.All(value => value is null or { IsValid: true });
+    internal bool IsValid => Name is not null && UsdFile.IsKey(Id) && new[] { Color, Glow, Metal, Roughness, Opacity, Bumps }.All(value => value is null or { IsValid: true });
 }
 
-/// <summary>Triangles with one material. The numbers say where in the file of numbers each list begins, in bytes.</summary>
-public sealed record UsdTriangles(int Material, int Count, int Triangles, long Points, long Normals, long Corners)
+/// <summary>A shape that one or more objects have. It is in a GLB file called by its key, whose materials are only named there.</summary>
+public sealed record UsdModel(string Name, string Key, float[] Low, float[] High, int Points, int Triangles, IReadOnlyList<int> Materials)
 {
-    public long? Places { get; init; }
-
-    public long? Colors { get; init; }
+    /// <summary>What the materials in those files are called: this and their identifier.</summary>
+    public const string MaterialPrefix = "usd-";
 }
-
-/// <summary>A shape that one or more objects have.</summary>
-public sealed record UsdModel(string Name, string Key, float[] Low, float[] High, IReadOnlyList<UsdTriangles> Surfaces);
 
 /// <summary>An object: a shape, made larger by its size and then put where it is.</summary>
 public sealed record UsdPiece(string Path, string Name, int Model, float[] Place, float Size, bool Hidden)
@@ -129,9 +127,7 @@ public sealed record UsdNote(string Path, string Words, string Kind);
 public sealed record UsdFile
 {
     public const string SceneName = "scene.json";
-    public const string PointsName = "points.bin";
     private const long LargestScene = 256L << 20;
-    private const long LargestPoints = 1L << 31;
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -164,8 +160,8 @@ public sealed record UsdFile
     {
         try
         {
-            var (scene, points) = (new FileInfo(Path.Combine(folder, SceneName)), new FileInfo(Path.Combine(folder, PointsName)));
-            if (scene.Length > LargestScene || points.Length > LargestPoints)
+            var scene = new FileInfo(Path.Combine(folder, SceneName));
+            if (scene.Length > LargestScene)
             {
                 throw new UsdException("This file is too large to be opened.");
             }
@@ -177,7 +173,7 @@ public sealed record UsdFile
                 throw new UsdException("The program that reads USD doesn't fit this app. Run ./launcher.sh --get-usd again.");
             }
 
-            return file.IsWhole(points.Length) ? file : throw new UsdException("What was read from this file isn't whole.");
+            return file.IsWhole(folder) ? file : throw new UsdException("What was read from this file isn't whole.");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -185,11 +181,12 @@ public sealed record UsdFile
         }
     }
 
-    private bool IsWhole(long length)
+    private bool IsWhole(string folder)
     {
         return Models is not null && Materials is not null && Objects is not null && Lights is not null && Cameras is not null && Missing is not null
             && Materials.All(material => material is { IsValid: true })
-            && Models.All(model => model is { Low.Length: 3, High.Length: 3, Surfaces.Count: > 0, Key.Length: > 0 } && AreNumbers(model.Low) && AreNumbers(model.High) && model.Surfaces.All(IsThere))
+            && Models.All(model => model is { Name: not null, Low.Length: 3, High.Length: 3, Materials.Count: > 0, Points: > 0, Triangles: > 0 } && AreNumbers(model.Low) && AreNumbers(model.High)
+                && model.Materials.All(material => material >= 0 && material < Materials.Count) && IsKey(model.Key) && Path.Exists(Path.Combine(folder, $"{model.Key}.glb")))
             && Objects.All(piece => piece is { Path.Length: > 0, Name: not null, Place.Length: 16, Parts: not null } && piece.Model >= 0 && piece.Model < Models.Count
                 && AreNumbers(piece.Place) && float.IsFinite(piece.Size) && piece.Size > 0)
             && Lights.All(light => light is { Path.Length: > 0, Name: not null, Place.Length: 16, Color.Length: 3, Sides.Length: 2 } && AreNumbers(light.Place)
@@ -198,22 +195,7 @@ public sealed record UsdFile
             && Missing.All(note => note is { Path: not null, Words: not null, Kind: not null });
 
         static bool AreNumbers(float[] values) => values.All(float.IsFinite);
-
-        bool IsThere(UsdTriangles surface) =>
-            surface is { Count: > 0, Triangles: > 0 } && surface.Material >= 0 && surface.Material < Materials.Count
-            && Fits(surface.Points, surface.Count, 12) && Fits(surface.Normals, surface.Count, 12) && Fits(surface.Corners, surface.Triangles, 12)
-            && Fits(surface.Places ?? 0, surface.Places is null ? 0 : surface.Count, 8) && Fits(surface.Colors ?? 0, surface.Colors is null ? 0 : surface.Count, 12);
-
-        bool Fits(long at, long count, long width) => at >= 0 && at + (count * width) <= length;
     }
 
-    /// <summary>Reads a list out of the file of numbers.</summary>
-    public static T[] List<T>(FileStream points, long at, int count)
-        where T : unmanaged
-    {
-        var result = new T[count];
-        points.Position = at;
-        points.ReadExactly(MemoryMarshal.AsBytes(result.AsSpan()));
-        return result;
-    }
+    internal static bool IsKey(string? key) => key is { Length: 32 } && key.All(char.IsAsciiHexDigitLower);
 }

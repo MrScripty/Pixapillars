@@ -10,8 +10,11 @@ public sealed record ExportSummary(string Folder, int Copied, int Unchanged);
 /// </summary>
 public static class AssetExport
 {
+    /// <summary>How the files of 3D models end whose materials are kept elsewhere, since many share them.</summary>
+    public const string SharesMaterials = ".usd.glb";
+
     public static async Task<ExportSummary> CopyAsync(
-        GalleryStore store, IReadOnlyList<PictureGroup> groups, string root, CancellationToken cancellationToken)
+        GalleryStore store, IReadOnlyList<PictureGroup> groups, string root, CancellationToken cancellationToken, Func<string, Task<byte[]>>? pack = null)
     {
         // Worked out first, because groups may change while files are copied.
         var files = groups.SelectMany(group => FilesOf(store, group, FolderOf(root, group))).ToArray();
@@ -20,13 +23,23 @@ public static class AssetExport
         var copied = 0;
         foreach (var (source, target) in files)
         {
-            if (IsSame(source, target))
+            // A file with its materials put in is never the same as the one it is made of.
+            var isPacked = pack is not null && source.EndsWith(SharesMaterials, StringComparison.Ordinal);
+            if (isPacked ? File.Exists(target) : IsSame(source, target))
             {
                 continue;
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            await AtomicFile.CopyAsync(source, target, cancellationToken).ConfigureAwait(false);
+            if (isPacked)
+            {
+                // The engine makes it, which it can only do where the caller is.
+                await AtomicFile.WriteAsync(target, await pack!(source), cancellationToken);
+                copied++;
+                continue;
+            }
+
+            await AtomicFile.CopyAsync(source, target, cancellationToken);
             copied++;
         }
 

@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -28,12 +29,28 @@ class Read:
         self.summary = reader.read(path, folder, **options)
         with open(os.path.join(folder, "scene.json"), encoding="utf-8") as file:
             self.scene = json.load(file)
-        with open(os.path.join(folder, "points.bin"), "rb") as file:
-            self.numbers = file.read()
+        for model in self.scene["models"]:
+            model["surfaces"] = self.surfaces(model)
 
-    def array(self, surface, name, width, kind="<f4"):
-        count = surface["triangles"] if name == "corners" else surface["count"]
-        return np.frombuffer(self.numbers, kind, count * width, surface[name]).reshape(-1, width)
+    def surfaces(self, model):
+        """What is in the GLB file of a shape, with triangles that go around as the file has them."""
+        with open(os.path.join(self.folder, f"{model['key']}.glb"), "rb") as file:
+            content = file.read()
+        magic, version, length = struct.unpack_from("<4sII", content)
+        assert (magic, version, length) == (b"glTF", 2, len(content))
+        size = struct.unpack_from("<I", content, 12)[0]
+        document, start = json.loads(content[20:20 + size]), 20 + size + 8
+
+        def values(number):
+            accessor = document["accessors"][number]
+            width = {"SCALAR": 3, "VEC2": 2, "VEC3": 3}[accessor["type"]]
+            count = accessor["count"] * (1 if accessor["type"] == "SCALAR" else width)
+            at = start + document["bufferViews"][accessor["bufferView"]]["byteOffset"]
+            return np.frombuffer(content, {5126: "<f4", 5125: "<u4"}[accessor["componentType"]], count, at).reshape(-1, width)
+
+        names = {"POSITION": "points", "NORMAL": "normals", "TEXCOORD_0": "places", "COLOR_0": "colors"}
+        return [{"material": material, "corners": values(part["indices"]), **{names[key]: values(number) for key, number in part["attributes"].items()}}
+                for material, part in zip(model["materials"], document["meshes"][0]["primitives"])]
 
     def object(self, name):
         return next(entry for entry in self.scene["objects"] if entry["name"] == name)
@@ -41,7 +58,7 @@ class Read:
     def points(self, entry):
         """All points of an object, where the app shows them."""
         place = np.array(entry["place"]).reshape(4, 4)
-        shown = [self.array(surface, "points", 3) for surface in self.scene["models"][entry["model"]]["surfaces"]]
+        shown = [surface["points"] for surface in self.scene["models"][entry["model"]]["surfaces"]]
         return np.concatenate(shown) * entry["size"] @ place[:3, :3] + place[3, :3]
 
     def words(self, path=None):
@@ -157,11 +174,11 @@ class Objects(Files):
         surface = read.scene["models"][0]["surfaces"][0]
         points = read.points(entry)
         self.assertNear((points.min(axis=0)[0], points.max(axis=0)[0]), (-2, 0))
-        # Its front still looks at us: seen from there, the app goes around a triangle clockwise.
-        corners = read.array(surface, "corners", 3, "<i4")
+        # Its front still looks at us: seen from there, a triangle goes around the other way than a clock.
+        corners = surface["corners"]
         for a, b, c in points[corners]:
-            self.assertLess(np.cross(b - a, c - a)[2], 0)
-        self.assertNear(read.array(surface, "normals", 3) @ np.array(entry["place"]).reshape(4, 4)[:3, :3], [[0, 0, 1]] * surface["count"])
+            self.assertGreater(np.cross(b - a, c - a)[2], 0)
+        self.assertNear(surface["normals"] @ np.array(entry["place"]).reshape(4, 4)[:3, :3], [[0, 0, 1]] * len(surface["points"]))
 
     def test_what_is_one_object(self):
         stage = self.stage()
@@ -206,7 +223,7 @@ class Objects(Files):
         read = self.read(stage)
         self.assertEqual(read.summary["objects"], 1)
         self.assertNear(read.points(read.scene["objects"][0]).max(axis=0), (22, 1, 0))
-        self.assertEqual(read.scene["models"][0]["surfaces"][0]["triangles"], 6)
+        self.assertEqual(read.scene["models"][0]["triangles"], 6)
 
     def test_shapes_by_name(self):
         stage = self.stage()
@@ -224,9 +241,9 @@ class Objects(Files):
             self.assertNear(points.min(axis=0), [-value for value in high], 0.01)
             # The outside is outside.
             surface = read.scene["models"][read.object(name)["model"]]["surfaces"][0]
-            model, corners, normals = read.array(surface, "points", 3), read.array(surface, "corners", 3, "<i4"), read.array(surface, "normals", 3)
+            model, corners, normals = surface["points"], surface["corners"], surface["normals"]
             a, b, c = (model[corners[:, number]] for number in range(3))
-            around = -np.cross(b - a, c - a)
+            around = np.cross(b - a, c - a)
             large = np.linalg.norm(around, axis=1) > 1e-6
             self.assertTrue(((around * normals[corners[:, 0]]).sum(axis=1)[large] > 0).all(), name)
             if name != "Plane":
@@ -243,10 +260,10 @@ class Objects(Files):
         sharp.CreateCreaseSharpnessesAttr([10.0] * 12)
         cube(stage, "/World/Cube").CreateSubdivisionSchemeAttr("none")
         read = self.read(stage)
-        self.assertEqual(sum(surface["triangles"] for surface in read.scene["models"][read.object("Ball")["model"]]["surfaces"]), 6 * 16 * 2)
+        self.assertEqual(sum(len(surface["corners"]) for surface in read.scene["models"][read.object("Ball")["model"]]["surfaces"]), 6 * 16 * 2)
         self.assertLess(np.linalg.norm(read.points(read.object("Ball")), axis=1).max(), 1.25)
         self.assertNear(read.points(read.object("Sharp")).max(axis=0), (1, 1, 1))
-        self.assertEqual(sum(surface["triangles"] for surface in read.scene["models"][read.object("Cube")["model"]]["surfaces"]), 12)
+        self.assertEqual(sum(len(surface["corners"]) for surface in read.scene["models"][read.object("Cube")["model"]]["surfaces"]), 12)
 
     def test_dividing_as_catmull_and_clark(self):
         # Of a cube with corners at 1, the first step puts the corners at 5/9 and the middles of the edges at 3/4.
@@ -315,6 +332,14 @@ class Objects(Files):
         read = self.read(stage)
         self.assertTrue(read.words("/World/Hair") and read.words("/World/Dust"))
         self.assertTrue(any("gone.usda" in words for words in read.words()))
+
+    def test_unreadable_materials_are_listed(self):
+        with open(self.path("look.mtlx"), "w", encoding="utf-8") as file:
+            file.write('<materialx version="1.38"/>')
+        stage = self.stage()
+        board(stage, "/World/Board")
+        stage.DefinePrim("/World/Looks").GetReferences().AddReference("./look.mtlx", "/MaterialX")
+        self.assertTrue(any("MaterialX" in words for words in self.read(stage).words("/World/Looks")))
 
     def test_the_file_stays_as_it_is(self):
         stage = self.stage()
@@ -387,7 +412,7 @@ class Looks(Files):
         with open(os.path.join(read.folder, found["color"]["image"]), "rb") as file:
             self.assertEqual(file.read(), PIXEL)
         surface = read.scene["models"][0]["surfaces"][0]
-        at = {tuple(point[:2]): tuple(place) for point, place in zip(read.array(surface, "points", 3).round(3).tolist(), read.array(surface, "places", 2).tolist())}
+        at = {tuple(point[:2]): tuple(place) for point, place in zip(surface["points"].round(3).tolist(), surface["places"].tolist())}
         # The app counts images from the top.
         self.assertEqual(at[(0, 0)], (0, 1))
         self.assertEqual(at[(2, 1)], (1, 0))
@@ -412,7 +437,7 @@ class Looks(Files):
         subset = UsdGeom.Subset.CreateGeomSubset(mesh, "Lid", "face", [0, 1], "materialBind")
         UsdShade.MaterialBindingAPI.Apply(subset.GetPrim()).Bind(second)
         read = self.read(stage)
-        shown = {read.scene["materials"][surface["material"]]["name"]: surface["triangles"] for surface in read.scene["models"][0]["surfaces"]}
+        shown = {read.scene["materials"][surface["material"]]["name"]: len(surface["corners"]) for surface in read.scene["models"][0]["surfaces"]}
         self.assertEqual(shown, {"First": 8, "Second": 4})
         self.assertEqual(sorted(read.scene["objects"][0]["parts"]), ["/World/Cube", "/World/Cube/Lid"])
 
@@ -424,7 +449,7 @@ class Looks(Files):
         read = self.read(stage)
         many = read.scene["models"][read.object("Many")["model"]]["surfaces"][0]
         self.assertEqual(read.scene["materials"][many["material"]]["color"], {"points": True})
-        self.assertEqual(sorted(read.array(many, "colors", 3).tolist()), [[0, 0, 1], [0, 1, 0], [1, 0, 0], [1, 1, 1]])
+        self.assertEqual(sorted(many["colors"].tolist()), [[0, 0, 1], [0, 1, 0], [1, 0, 0], [1, 1, 1]])
         one = read.scene["models"][read.object("One")["model"]]["surfaces"][0]
         self.assertNear(read.scene["materials"][one["material"]]["color"]["value"], (0.25, 0.5, 0.75))
 
