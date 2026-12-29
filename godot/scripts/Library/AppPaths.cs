@@ -29,6 +29,9 @@ public sealed record AppPaths(string Root)
     /// <summary>Sounds that play with shots.</summary>
     public string Sounds => Path.Combine(Gallery, "sounds");
 
+    /// <summary>What is known about USD files that were opened, and the materials and images of their models.</summary>
+    public string Usd => Path.Combine(Gallery, "usd");
+
     public string Preferences => Path.Combine(Root, "preferences.json");
 
     public static AppPaths Create()

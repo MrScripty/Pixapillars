@@ -12,12 +12,31 @@ uniform sampler2D bumps : hint_normal, filter_linear_mipmap_anisotropic;
 uniform float bump_depth = 1.0;
 #endif
 uniform bool vertex_colors = false;
+#ifdef EXTRAS
+// For models from USD files: light of their own, holes, and glass.
+uniform sampler2D shine : source_color, filter_linear_mipmap_anisotropic, hint_default_white;
+uniform vec3 shine_color = vec3(0.0);
+uniform float cut = 0.0; // what is less opaque is a hole; at 0 it is glass
+uniform float moment = 0.0; // another number for each of the pictures that are averaged
+
+// A pattern of dots without clumps.
+float dots(vec2 place) {
+	return fract(52.9829189 * fract(dot(place, vec2(0.06711056, 0.00583715))));
+}
+#endif
 
 void fragment() {
 	vec3 own = texture(colors, UV).rgb * tint.rgb;
 	if (vertex_colors) {
 		own *= COLOR.rgb;
 	}
+#ifdef EXTRAS
+	// Glass lets as many of the averaged pictures through as it should. That needs no order, and its shadow is right too.
+	float opaque = texture(colors, UV).a * tint.a;
+	if (opaque < (cut > 0.0 ? cut : shows > 0 ? 0.5 : max(0.001, fract(dots(FRAGCOORD.xy) + moment * 0.61803399)))) {
+		discard;
+	}
+#endif
 	vec4 made = texture(surface, UV);
 	ALBEDO = color_of(own);
 	ROUGHNESS = clamp(made.g * roughness - gloss, SMOOTHEST, 1.0);
@@ -33,6 +52,9 @@ void fragment() {
 	CLEARCOAT = varnish;
 	CLEARCOAT_ROUGHNESS = SMOOTHEST;
 	EMISSION = ALBEDO * glow * own_light;
+#ifdef EXTRAS
+	EMISSION += texture(shine, UV).rgb * shine_color * own_light;
+#endif
 	SPECULAR = 0.5;
 	if (shows > 0) {
 		vec3 facing = NORMAL;

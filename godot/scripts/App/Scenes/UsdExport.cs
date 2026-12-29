@@ -199,7 +199,20 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
                     Bumps = made.NormalEnabled ? work.Texture($"{name} bumps", made.NormalTexture) : null,
                     BumpDepth = made.NormalScale,
                     HasPointColors = made.VertexColorUseAsAlbedo,
+                    Ends = !made.TextureRepeat,
                 }));
+                if (SceneStage.IsRich(made))
+                {
+                    var isShining = made!.EmissionEnabled;
+                    surfaces[^1] = (part, surfaces[^1].Item2 with
+                    {
+                        IsCutOut = made.Transparency != BaseMaterial3D.TransparencyEnum.Disabled,
+                        Cut = made.Transparency == BaseMaterial3D.TransparencyEnum.AlphaScissor ? made.AlphaScissorThreshold : 0,
+                        Opacity = made.AlbedoColor.A,
+                        Shine = isShining ? work.Texture($"{name} glow", made.EmissionTexture) : null,
+                        ShineColor = isShining ? Linear(made.Emission) * made.EmissionEnergyMultiplier : default,
+                    });
+                }
             }
         }
 

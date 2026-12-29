@@ -26,6 +26,7 @@ Pixapillars launcher
 Usage:
   ./launcher.sh                 Open Pixapillars, building it first when needed
   ./launcher.sh --run [-- ARGS] The same, passing ARGS to Godot
+  ./launcher.sh --open FILE     The same, with a USD file as a new scene
   ./launcher.sh --build         Build only
   ./launcher.sh --test          Run the automated tests
   ./launcher.sh --smoke         Start without a window and quit, to check that it runs
@@ -233,6 +234,12 @@ if [[ "${ACTION}" == "--run" ]]; then
         shift
     fi
     run "$@"
+fi
+
+if [[ "${ACTION}" == "--open" ]]; then
+    [[ $# -eq 1 ]] || { usage >&2; exit 2; }
+    [[ -f "$1" ]] || fail "$1 isn't there."
+    run -- "$(readlink -f "$1")"
 fi
 
 [[ $# -eq 0 ]] || { usage >&2; exit 2; }

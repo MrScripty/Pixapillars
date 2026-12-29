@@ -14,7 +14,7 @@
 | `Agents/` | What agents can ask for and in which form, the MCP server, the socket to the open app, changes to scenes | `Tracking/`, `Scenes/` |
 | `Crawl/` | How the caterpillar walks, rides images and falls | `Library/` (the wall layout) |
 | `Ui/` | Design tokens and reusable controls | Godot |
-| `App/` | The app's state (`Studio`) and its views, those of a scene in `App/Scenes/`, those of tracking in `App/Track/`, what is done for agents in `App/Agents/` | everything |
+| `App/` | The app's state (`Studio`) and its views, those of a scene in `App/Scenes/`, those of tracking in `App/Track/`, what is done for agents in `App/Agents/`, opening USD files in `App/Usd/` | everything |
 
 All but `Ui/` and `App/` don't use Godot. The test project compiles them without the
 engine, so a Godot type there breaks the build.
@@ -155,10 +155,17 @@ engine, so a Godot type there breaks the build.
 
 - OpenUSD is C++ and Python, so it runs in a program of its own: `godot/usd/pixusd`, which `UsdHelper` starts once for each task. A file
   that makes it crash doesn't end the app. It says one line of JSON for each thing, and its result is in files in a folder: `scene.json`
-  with what there is, and `points.bin` with all points. `UsdFile` checks both before anything is made of them.
+  with what there is, and a GLB for each shape. `UsdFile` checks it before anything is made of it.
 - The program never saves a file that it opened. What it changes to look at a pose is in the session layer.
 - One object of the app is one prim: a component, an instance or a single mesh. `reader.cut` decides that. Its shape is seen from the prim, so
   that copies share it; what turns can't express, such as being mirrored or slanted, goes into the shape. See `places.split`.
+- `UsdArrival` makes the scene and `UsdOrigin`, which is what everything was like in the file, for telling later what the user changed.
+  `Piece.Prim` is where an object is in the file, and `Scene.Usd` names the origin in `gallery/usd/scenes/`.
+- The GLBs only name their materials (`usd-` and an id). `SurfaceShelf` has these, by the sum of what they are, so hundreds of objects share a few
+  textures. `ShapeStage.ReadAsync` puts them on. A file for elsewhere needs `Imports.PackAsync`.
+- `shape_extras.gdshader` adds glow, holes and glass. Only USD materials use it (`SceneStage.IsRich`), so that older scenes and
+  what was approved in them stay as they are. Glass is drawn as dots that change with every sample.
+- Blender takes the opacity of a texture from its colors when these are scaled, so `UsdWriter` gives it a node of its own then.
 - Whatever isn't shown is added to `Missing` where it is noticed. Nothing is left out silently.
 - `launcher.sh --get-usd` installs what `godot/usd/requirements.txt` names, by its sums. A newer OpenUSD needs new sums there.
 

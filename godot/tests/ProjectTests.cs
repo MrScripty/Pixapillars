@@ -179,6 +179,18 @@ public static class ProjectTests
         Check.Equal((1, 2), (summary.Copied, summary.Unchanged), "only the new 3D model");
         Check.True(names.All(Files().Contains) && Files().Count(name => name.EndsWith(".glb")) == 1, string.Join(',', Files()));
 
+        // One without its materials is of no use elsewhere, so they are put in.
+        var shape = Samples.Shape($"2{AssetExport.SharesMaterials}");
+        await gallery.AddShapeAsync(walls[1], "b1", shape, Samples.Glb(), default);
+        walls[1].Change("b1", image => image with { Shape = shape });
+        for (var time = 0; time < 2; time++)
+        {
+            summary = await AssetExport.CopyAsync(gallery, [group], target, default, _ => Task.FromResult<byte[]>([1, 2, 3]));
+            Check.Equal(time == 0 ? 1 : 0, summary.Copied, "packed once");
+        }
+
+        Check.Equal(1, Directory.GetFiles(summary.Folder, "*.glb").Count(file => new FileInfo(file).Length == 3), "with what was packed");
+
         string[] Files() => Directory.GetFiles(summary.Folder).Select(path => Path.GetFileName(path)).Order().ToArray();
     });
 

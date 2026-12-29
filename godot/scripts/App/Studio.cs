@@ -69,6 +69,7 @@ public sealed class Studio : IRunSink, IDisposable
         Surrounds = new Surrounds(paths.Surrounds);
         ShotFiles = new ShotFiles(paths);
         Imports = new Imports(this);
+        Usd = new UsdDesk(this, paths.Usd);
         Agents = new AgentDesk(this, paths.Root);
         _preferencesStore = new PreferencesStore(paths.Preferences);
         (Preferences, PreferencesWereSetAside) = _preferencesStore.Load();
@@ -122,6 +123,9 @@ public sealed class Studio : IRunSink, IDisposable
 
     /// <summary>Where copies for other programs go.</summary>
     public string Exports { get; }
+
+    /// <summary>Opens USD files as scenes.</summary>
+    public UsdDesk Usd { get; }
 
     /// <summary>The panoramas that scenes can be lit with.</summary>
     public Surrounds Surrounds { get; }

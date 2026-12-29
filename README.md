@@ -34,7 +34,7 @@ You need:
 - A graphics card with Vulkan.
 - For videos and sounds, FFmpeg.
 - To open and edit USD files, OpenUSD: `./launcher.sh --get-usd` installs it into `redistributable/`, from PyPI and checked against
-  known sums. It needs Python 3.12 or later. Everything else works without it.
+  known sums. It needs Python 3.12 or later. Pixapillars also offers that when you open the first USD file. Everything else works without it.
 - For color grading, [Crispen](https://github.com/MrScripty/Crispen): `cargo build --release -p crispen-rpc` in its folder.
   Pixapillars finds it in `../../creative-media/Crispen`, on the `PATH`, or where `PIXAPILLARS_CRISPEN` says. Everything
   else works without it.
@@ -317,6 +317,24 @@ Shiny objects show a large lamp as a soft highlight, not as a sharp reflection. 
 what they fall on, and all cameras. A shot with its own light or looks gets a file of its own. Color grades,
 images that bulbs, spots, discs and tubes shine with, falloff and half-transparent shadows aren't included, since USD has no words for them. Blender 5.0 shows the main light four times too strong; divide its strength by 4 there.
 
+#### USD files
+
+**Open a USD file**, in the Projects panel, makes a scene of a `usd`, `usda`, `usdc` or `usdz` file. So does dropping it on the window, or
+`./launcher.sh --open FILE`. Models with their materials, lights and cameras come along; each camera is a shot. **In the scene** shows them
+under what they are in, as in the file: the arrow opens and closes a level, a click on its name selects all in it. The models are on
+a wall of their own too. Your file is only read, never changed.
+
+What the file calls one whole is one object, however many parts it has. Up to 500 fit into a scene.
+
+**USD**, above the list, says what isn't shown as it is in the file, and where. It also opens the file again **with every part by itself**.
+These are its limits:
+
+- What moves is shown in one pose, and of choices (variants) only the chosen one. Curves, points, volumes and NURBS aren't shown.
+- One far light and one light all around are shown. Glass doesn't bend light.
+- Materials are shown as far as they are made of USD's own preview surface. Those in MaterialX files are plain so far.
+- Smooth surfaces (subdivision) are made of triangles once; Loop subdivision is shown without smoothing.
+- Cameras that are tilted sideways stand upright, and all shots have the proportions of the first.
+
 ### Sort
 
 In the **Sort** panel you write questions and the labels that can answer them, one on each line. After a colon you can
@@ -389,7 +407,7 @@ In a scene:
 Every image is a full-size PNG in `.launcher-state/pixapillars/gallery/walls/`, one folder per prompt, and every
 3D model is a GLB file in its `models` folder. The folder button above the wall opens it. Set `PIXAPILLARS_STATE_ROOT`
 to keep them somewhere else. Projects with their scenes are small files in `gallery/projects/`,
-copied files and USD scenes go to `gallery/exports/`, rendered scenes to `gallery/renders/`, and panoramas to `gallery/surrounds/`. A run ends with a message when less than 512 MB of disk space is left.
+the materials of USD files are in `gallery/usd/`, copied files and exported USD scenes go to `gallery/exports/`, rendered scenes to `gallery/renders/`, and panoramas to `gallery/surrounds/`. A run ends with a message when less than 512 MB of disk space is left.
 
 ## If something goes wrong
 
