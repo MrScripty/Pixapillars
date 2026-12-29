@@ -39,6 +39,7 @@ KINDS = [
     kind("dotproduct", [("in1", None, "value"), ("in2", None, "value")], [("out", "float")], ALL[1:3]),
     kind("combine3", [("in1", "float", "value"), ("in2", "float", "value"), ("in3", "float", "value")], types=ALL[2:]),
     kind("normalmap", [("in", "vector3", "value"), ("scale", "float", "value")], [("out", "vector3")], []),
+    kind("normalize", [("in", None, "value")], types=ALL[1:3]),
     kind("texcoord", [], [("out", "vector2")], []),
     kind("separate3", [("in", "color3", "value")], [("outr", "float"), ("outg", "float"), ("outb", "float")], []),
     kind("magnitude", [("in", None, "value")], [("out", "float")], ALL[1:3]),

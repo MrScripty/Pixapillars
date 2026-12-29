@@ -380,7 +380,41 @@ class Writing(Changing):
             return {prim.GetName(): UsdShade.Shader(prim) for prim in material.GetPrim().GetChild("MaterialX").GetChildren()}
 
         self.assertEqual("ND_geompropvalue_color3", nodes("Points")["PointColors"].GetIdAttr().Get())
-        self.assertAlmostEqual(0.4, nodes("Leaf")["Own_opacity_image_cut"].GetInput("value2").Get(), 5)
+        again = self.read_file(self.said["file"], kinds=KINDS)
+        marble = next(entry["network"]["nodes"] for entry in again.scene["materials"] if "Marble" in entry["path"])
+        self.assertNotIn("normal", {node["kind"] for node in marble}, "room for bumps that aren't there is no node")
+        self.assertAlmostEqual(0.4, nodes("Leaf")["Own_opacity_image_cut"].GetInput("value1").Get(), 5)
+
+    def test_directions_come_back_as_they_were(self):
+        with open(os.path.join(os.path.dirname(__file__), "materials.usda"), encoding="utf-8") as file:
+            made = file.read()
+        for up, meters in (("Y", 1.0), ("Z", 0.01)):
+            stage = self.stage(f"facing{up}.usda", up, meters)
+            cube(stage, "/World/A").AddRotateXYZOp().Set(Gf.Vec3f(20, 30, 40))
+            home = moved(1, 2, 3, turn=0, size=0.5)
+            after = self.edit(self.saved(stage), {"/World/A": {"look": {"material": {"file": "materials.usda", "path": "/Pixapillars/Materials/Facing", "own": False, "home": home.reshape(-1).tolist()}}}},
+                              files={"materials.usda": made})
+            self.assertEqual([], self.said["problems"])
+            after = self.read_file(self.said["file"], kinds=KINDS)
+            network = next(entry["network"] for entry in after.scene["materials"] if "network" in entry)
+            nodes = {node["id"]: node for node in network["nodes"]}
+            self.assertNotIn("luminance", {node["kind"] for node in nodes.values()}, "the app does this by itself")
+            world = places.matrix(UsdGeom.Xformable(self.stage_after.GetPrimAtPath("/World/A")).ComputeLocalToWorldTransform(0))
+            of_mesh, bumps = np.array([0.48, 0.6, 0.64]), np.array([0.8, 0.0, 0.6])
+            of_object = of_mesh @ np.linalg.inv((world @ places.to_app(up, meters) @ home)[:3, :3]).T
+            expected = 0.25 * bumps + 0.75 * of_object / np.linalg.norm(of_object)
+
+            def of(name, output=None):
+                node = nodes[name]
+                given = {entry["name"]: of(entry["from"], entry.get("output")) if entry.get("from") else np.array(entry["value"]) for entry in node["inputs"]}
+                return {"normalmap": lambda: bumps, "normal": lambda: of_mesh, "dotproduct": lambda: np.dot(given["in1"], given["in2"]), "constant": lambda: given["value"],
+                        "combine3": lambda: np.array([given[f"in{number}"] for number in (1, 2, 3)]).reshape(3), "normalize": lambda: given["in"] / np.linalg.norm(given["in"]),
+                        "separate3": lambda: given["in"][["outr", "outg", "outb"].index(output or "outr")], "multiply": lambda: given["in1"] * given["in2"],
+                        "add": lambda: given["in1"] + given["in2"], "mix": lambda: given["fg"] * given["mix"] + given["bg"] * (1 - given["mix"])}[node["kind"]]()
+
+            surface = next(node for node in nodes.values() if node["kind"] == "standard_surface")
+            told = of(next(entry["from"] for entry in surface["inputs"] if entry["name"] == "normal"))
+            self.assertNear(expected / np.linalg.norm(expected), told / np.linalg.norm(told), 1e-4, up)
 
     def test_a_surface_that_is_stretched_faces_the_other_way_round(self):
         with open(os.path.join(os.path.dirname(__file__), "materials.usda"), encoding="utf-8") as file:

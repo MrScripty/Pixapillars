@@ -69,6 +69,10 @@ public sealed partial class ShapeStage : SubViewport
 
     /// <summary>Has the engine find out how images lie on surfaces, where a file doesn't say it.</summary>
     private const uint MakesTangents = 8;
+    private static readonly StringName LooseName = "is_loose";
+
+    /// <summary>Whether a mesh doesn't know how images lie on it.</summary>
+    public static bool IsLoose(Mesh mesh) => mesh.HasMeta(LooseName);
 
     /// <summary>Reads a GLB off the main thread. Returns null when the file is gone or can't be read.</summary>
     public static async Task<Node3D?> ReadAsync(string path)
@@ -76,9 +80,24 @@ public sealed partial class ShapeStage : SubViewport
         var document = new GltfDocument();
         var state = new GltfState();
         var shelf = SurfaceShelf.Shared;
-        if (!await ReadAsync(path, () => File.ReadAllBytes(path) is var glb ? document.AppendFromBuffer(glb, string.Empty, state, Glb.NeedsTangents(glb, name => shelf?.IsBumpy(name) == true) ? MakesTangents : 0) : Error.Failed) || Bare(document.GenerateScene(state)) is not { } model)
+        var (isMissing, isNeeded) = (false, false);
+        if (!await ReadAsync(path, () =>
+            {
+                var glb = File.ReadAllBytes(path);
+                (isMissing, isNeeded) = Glb.Tangents(glb, name => shelf?.IsBumpy(name) == true);
+                return document.AppendFromBuffer(glb, string.Empty, state, isNeeded ? MakesTangents : 0);
+            }) || Bare(document.GenerateScene(state)) is not { } model)
         {
             return null;
+        }
+
+        if (isMissing && !isNeeded)
+        {
+            // Finding it out for all points takes long, so shaders that want to know do it by themselves.
+            foreach (var part in model.FindChildren("*", nameof(MeshInstance3D), recursive: true, owned: false).OfType<MeshInstance3D>())
+            {
+                part.Mesh.SetMeta(LooseName, true);
+            }
         }
 
         if (shelf is not null)

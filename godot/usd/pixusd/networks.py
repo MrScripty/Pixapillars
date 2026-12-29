@@ -19,7 +19,7 @@ from .missing import Missing
 MOST_NODES = 300
 DEEPEST = 60
 LARGEST_FILE = 32 << 20
-MOST_INCLUDED = 50
+MOST_INCLUDED = 1000
 # The app takes no larger numbers.
 LARGEST = 1e9
 SURFACE = "standard_surface"
@@ -33,6 +33,8 @@ PARTS = {"separate2": ("outx", "outy"), "separate3": ("outr", "outg", "outb")}
 OWN_MARK = "pixapillars_own"
 # And on those that say what it does by itself between two nodes.
 BETWEEN_MARK = "pixapillars_between"
+# On files whose included files weren't read.
+LEFT_OUT = "pixapillars_left_out"
 # The inputs that say what a node works with, when what comes out of it doesn't.
 MAIN = ("in", "in1", "in2")
 SPACES = {"model": 0, "object": 0, "world": 1}
@@ -101,7 +103,9 @@ def open_file(path):
         found = search.find(name).asString() if isinstance(search, mx.FileSearchPath) else str(name)
         count.append(name)
         # Something else than a file, such as a pipe, could keep this waiting for ever.
-        if len(count) > MOST_INCLUDED or not os.path.isfile(found) or os.path.getsize(found) > LARGEST_FILE:
+        if len(count) > MOST_INCLUDED:
+            raise Unknown(f"It includes more than {MOST_INCLUDED} files")
+        if not os.path.isfile(found) or os.path.getsize(found) > LARGEST_FILE:
             raise Unknown("It includes a file that can't be read")
         mx.readFromXmlFile(inner, name, search, with_options)
 
@@ -121,6 +125,8 @@ def open_text(text):
     options.readXIncludeFunction = None
     try:
         mx.readFromXmlString(document, text, mx.FileSearchPath(), options)
+        if "<xi:include" in text:
+            document.setAttribute(LEFT_OUT, "true")
     except Exception as error:
         raise Unknown(f"MaterialX can't read this file. {str(error).splitlines()[0][:200]}") from error
     document.setDataLibrary(library())
@@ -620,8 +626,8 @@ class Network:
         """How opaque a surface of glTF is: that only counts when it says so, and it can have a limit for holes."""
         mode = self._term(node.getInput("alpha_mode"), spot, "integer") if node.getInput("alpha_mode") else None
         mode = int(mode["value"][0]) if mode and "value" in mode else 0
-        alpha = self._term(node.getInput("alpha"), spot, "float") if node.getInput("alpha") else None
-        if mode not in (1, 2) or alpha is None:
+        alpha = self._term(node.getInput("alpha"), spot, "float") if mode in (1, 2) and node.getInput("alpha") else None
+        if alpha is None:
             return {"value": [1.0]}
         if mode == 2:
             return alpha
@@ -638,9 +644,8 @@ class Network:
         for ours, theirs in SURFACES[category].items():
             theirs, factor = theirs if isinstance(theirs, tuple) else (theirs, 1)
             entry = node.getInput(theirs)
-            term = self._term(entry, spot, entry.getType()) if entry else None
-            if category == "gltf_pbr" and ours == "opacity":
-                term = self._opacity(node, spot)
+            is_alpha = category == "gltf_pbr" and ours == "opacity"
+            term = self._opacity(node, spot) if is_alpha else self._term(entry, spot, entry.getType()) if entry else None
             if category == "UsdPreviewSurface" and ours == "normal":
                 # That is seen from the surface, with parts from -1 to 1.
                 if term is None or term.get("value") == [0.0, 0.0, 1.0]:
@@ -798,6 +803,8 @@ def of_file(document, name, find, kinds, take, missing, where, change):
     node = document.getNode(name)
     if node is None:
         raise Unknown("It isn't in its file any more")
+    if document.getAttribute(LEFT_OUT):
+        missing.add(where, "What its MaterialX file includes isn't read from a package", "gone")
     network = Network(kinds, lambda path, entry, _: take(find(path, entry), where), missing, where)
     return _whole(network, network.of(node, name), kinds, change)
 
@@ -832,6 +839,8 @@ def of_material(material, time, kinds, take, missing, where, change):
             raise Unknown(f"It has more than {MOST_NODES} nodes")
         name = document.createValidChildName(prim.GetName())
         node = done[path] = document.addNodeInstance(definition, name)
+        if prim.GetCustomDataByKey(BETWEEN_MARK):
+            node.setAttribute(BETWEEN_MARK, "true")
         for entry in UsdShade.Shader(prim).GetInputs():
             wanted = definition.getActiveInput(entry.GetBaseName())
             if wanted is None:
@@ -841,6 +850,9 @@ def of_material(material, time, kinds, take, missing, where, change):
                 continue
             source = found[0]
             if UsdShade.Utils.GetType(source.GetName()) == UsdShade.AttributeType.Output:
+                if entry.GetBaseName() == "normal" and source.GetPrim().GetCustomDataByKey(OWN_MARK) == "normal" and UsdShade.Shader(source.GetPrim()).GetIdAttr().Get() == "ND_normal_vector3":
+                    # The app left room there for bumps that the object doesn't have.
+                    continue
                 inner = node_of(source.GetPrim())
                 if inner is not None:
                     to = node.addInput(entry.GetBaseName(), wanted.getType())
@@ -950,32 +962,23 @@ def _place(nodes, change):
     back = np.linalg.inv(change[:3, :3])
     if np.allclose(back, np.eye(3)):
         return
-    facing = [entry for node in nodes if node["kind"] in FACING for entry in node["inputs"] if entry["name"] == "normal" and entry.get("from")]
-    turned = set()
-    for node in [node for node in nodes if node["kind"] in ("position", "normal") and _space_of(node) == 1]:
-        others = [entry for other in nodes for entry in other["inputs"] if entry.get("from") == node["id"] and not (node["kind"] == "normal" and any(entry is known for known in facing))]
+    forth = change[:3, :3] / np.linalg.norm(change[:3, :3], axis=0)
+    facing = [entry for node in nodes if node["kind"] in FACING for entry in node["inputs"] if entry["name"] == "normal"]
+    # What is a direction in the world of the app already, and goes as it is to where the app wants one.
+    ready = {node["id"] for node in nodes if node["kind"] in ("bump", "normalmap") or node["kind"] == "normal" and _space_of(node) == 1}
+    for node in [node for node in nodes if node["id"] in ready or node["kind"] == "position" and _space_of(node) == 1]:
+        others = [entry for other in nodes for entry in other["inputs"] if entry.get("from") == node["id"] and not (node["id"] in ready and any(entry is known for known in facing))]
         if others:
-            turned.add(_turn(nodes, node, back if node["kind"] == "position" else back / np.linalg.norm(back, axis=0), "of_stage", others))
-    by_name = {node["id"]: node for node in nodes}
-    ways = {}
+            _turn(nodes, node, back if node["kind"] == "position" else back / np.linalg.norm(back, axis=0), "of_stage", others)
+    by_name, ways = {node["id"]: node for node in nodes}, {}
     for entry in facing:
-        source = by_name.get(entry["from"])
-        if source and source["kind"] not in ("bump", "normalmap") and _comes_from(by_name, source, turned):
-            ways.setdefault(source["id"], []).append(entry)
-    for name, entries in ways.items():
-        _turn(nodes, by_name[name], change[:3, :3] / np.linalg.norm(change[:3, :3], axis=0), "of_app", entries)
-
-
-def _comes_from(by_name, node, wanted):
-    waiting, seen = [node["id"]], set()
-    while waiting:
-        name = waiting.pop()
-        if name in wanted:
-            return True
-        if name in by_name and name not in seen:
-            seen.add(name)
-            waiting.extend(entry["from"] for entry in by_name[name]["inputs"] if entry.get("from"))
-    return False
+        if entry.get("value"):
+            whole = entry["value"] * 3 if len(entry["value"]) == 1 else [*entry["value"], 0.0, 0.0]
+            entry["value"] = [float(part) for part in np.array(whole[:3]) @ forth]
+        elif entry.get("from") in by_name and entry["from"] not in ready:
+            ways.setdefault((entry["from"], entry.get("output")), []).append(entry)
+    for (name, _), entries in ways.items():
+        _turn(nodes, by_name[name], forth, "of_app", entries)
 
 
 def _turn(nodes, node, rows, called, entries):

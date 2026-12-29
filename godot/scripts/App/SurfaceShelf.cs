@@ -103,7 +103,7 @@ public sealed class SurfaceShelf(string folder, Textures textures)
                 if (NetworkOf(material) is { } network)
                 {
                     // Scenes make their own of what the mesh has. This is for looking at the model by itself.
-                    part.SetSurfaceOverrideMaterial(surface, await ShownAsync(material, network, SceneStage.HasHome(mesh, surface)));
+                    part.SetSurfaceOverrideMaterial(surface, await ShownAsync(material, network, SceneStage.HasHome(mesh, surface), ShapeStage.IsLoose(mesh)));
                 }
             }
         }
@@ -127,11 +127,12 @@ public sealed class SurfaceShelf(string folder, Textures textures)
     public ShaderNetwork? NetworkOf(Material? material) =>
         material?.ResourceName is { } name && name.StartsWith(UsdModel.MaterialPrefix, StringComparison.Ordinal) ? _networks.GetValueOrDefault(name[UsdModel.MaterialPrefix.Length..]) : null;
 
-    private async Task<ShaderMaterial> ShownAsync(StandardMaterial3D made, ShaderNetwork network, bool hasHome)
+    private async Task<ShaderMaterial> ShownAsync(StandardMaterial3D made, ShaderNetwork network, bool hasHome, bool isLoose)
     {
         var material = SceneStage.From(made);
         var written = NetworkShaders.Write(network, null, made.NormalEnabled, SceneStage.IsRich(made), hasHome);
         material.Shader = NetworkShaders.Of(written);
+        material.SetShaderParameter("is_loose", isLoose);
         foreach (var value in written.Values)
         {
             material.SetShaderParameter(value.Name, NetworkShaders.Of(value));

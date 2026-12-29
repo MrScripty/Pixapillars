@@ -149,14 +149,20 @@ public static class MaterialFileTests
         var faces = Node("n", "normal", null, Value("space", 1));
         foreach (var target in new[] { Of(Node("s", NodeKinds.Surface, null, From("normal", "n")), faces), Of(Node("s", NodeKinds.Surface, null, From("metalness", "f")), Node("f", "facingratio", null, From("normal", "n")), faces) })
         {
-            var graph = FileGraphs.Of(target, new FileObject { IsMeasured = true });
+            var graph = FileGraphs.Of(target, new FileObject { IsMeasured = true, IsTurned = true });
             Same(["scene_nx", "scene_ny", "scene_nz", "scene_x", "scene_y", "scene_z"], graph.Nodes.SelectMany(node => node.Inputs).Select(input => input.Given).OfType<string>().Distinct().Order(StringComparer.Ordinal));
             Check.True(!FileGraphs.Of(target, new FileObject()).Nodes.Any(node => node.Category == "normalize"), "only there");
         }
 
         // Bumps are in the measure of the file already.
-        var bent = FileGraphs.Of(Of(Node("s", NodeKinds.Surface, null, From("normal", "b")), Node("b", "bump", null, From("height", "h")), Node("h", "noise3d", Wire.Number)), new FileObject { IsMeasured = true });
+        var bent = FileGraphs.Of(Of(Node("s", NodeKinds.Surface, null, From("normal", "b")), Node("b", "bump", null, From("height", "h")), Node("h", "noise3d", Wire.Number)), new FileObject { IsMeasured = true, IsTurned = true });
         Check.True(!bent.Nodes.SelectMany(node => node.Inputs).Any(input => input.Given?.StartsWith("scene", StringComparison.Ordinal) == true), "bumps stay");
+
+        // Where they are mixed with something of the app, all of it is turned.
+        var both = Of(Node("s", NodeKinds.Surface, null, From("normal", "x")), Node("x", "mix", Wire.Vector, From("fg", "b"), From("bg", "n"), Value("mix", 0.5f)), Node("b", "bump", null), faces);
+        var turned = FileGraphs.Of(both, new FileObject { IsMeasured = true, IsTurned = true });
+        Check.Equal(2, turned.Nodes.Count(node => node.Category == "combine3"), "the bumps and the direction");
+        Check.Equal(3, turned.Nodes.Count(node => node.Category == "multiply"), "and what comes of them back");
 
         // In a layer the bumps of the object are asked for where nothing else is wired.
         var later = FileGraphs.Of(Of(Node("s", NodeKinds.Surface, null)), new FileObject { IsMeasured = true, IsOwnLater = true });

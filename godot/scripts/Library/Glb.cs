@@ -52,29 +52,30 @@ public static class Glb
     public static JsonObject Describe(ReadOnlySpan<byte> glb) => Read(glb).Document;
 
     /// <summary>
-    /// Whether it has an image of its bumps but doesn't say how that lies on a surface. The engine would make something up then.
+    /// Whether it doesn't say how images lie on some of its surfaces, and whether it has images of bumps there, which need that. The
+    /// engine would make something up then.
     /// </summary>
     /// <param name="glb">The file. What isn't one needs nothing.</param>
     /// <param name="isBumpy">Whether a material has such an image that isn't in this file, by its name.</param>
-    public static bool NeedsTangents(ReadOnlySpan<byte> glb, Func<string, bool> isBumpy)
+    public static (bool IsMissing, bool IsNeeded) Tangents(ReadOnlySpan<byte> glb, Func<string, bool> isBumpy)
     {
         const int Start = HeaderLength + ChunkHeaderLength;
         if (glb.Length < Start || BinaryPrimitives.ReadUInt32LittleEndian(glb[(HeaderLength + 4)..]) != JsonChunk
             || BinaryPrimitives.ReadUInt32LittleEndian(glb[HeaderLength..]) is var length && length > glb.Length - Start)
         {
-            return false;
+            return default;
         }
 
         try
         {
             var document = JsonNode.Parse(glb.Slice(Start, (int)length));
             var bumpy = (document?["materials"] as JsonArray ?? []).Select(material => material?["normalTexture"] is not null || (material?["name"]?.GetValue<string>() is { } name && isBumpy(name))).ToArray();
-            return bumpy.Contains(true) && (document?["meshes"] as JsonArray ?? []).SelectMany(mesh => mesh?["primitives"] as JsonArray ?? [])
-                .Any(part => part?["attributes"]?["TANGENT"] is null && part?["material"]?.GetValue<int>() is { } number && number >= 0 && number < bumpy.Length && bumpy[number]);
+            var missing = (document?["meshes"] as JsonArray ?? []).SelectMany(mesh => mesh?["primitives"] as JsonArray ?? []).Where(part => part?["attributes"]?["TANGENT"] is null).ToArray();
+            return (missing.Length > 0, missing.Any(part => part?["material"]?.GetValue<int>() is { } number && number >= 0 && number < bumpy.Length && bumpy[number]));
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException)
         {
-            return false;
+            return default;
         }
     }
 

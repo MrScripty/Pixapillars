@@ -224,7 +224,7 @@ public static class UsdWriter
 
     private static void WriteMaterial(TextWriter to, string path, string name, UsdSurface surface, Look look, UsdNodes? nodes = null)
     {
-        var graph = nodes is null ? null : FileGraphs.Of(nodes.Network, new FileObject { Own = nodes.Own, IsOwnLater = nodes.Own is null, IsMeasured = true, Look = look });
+        var graph = nodes is null ? null : FileGraphs.Of(nodes.Network, new FileObject { Own = nodes.Own, IsOwnLater = nodes.Own is null, IsMeasured = true, IsTurned = nodes.Own is null, Look = look });
         var cover = look.Paint is null ? 0 : look.Cover ?? 1;
         var paint = look.Paint is null ? Vector3.Zero : Places.Linear(look.Paint) * cover;
         var tint = surface.Tint * (1 - cover);

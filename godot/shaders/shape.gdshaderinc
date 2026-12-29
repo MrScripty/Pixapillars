@@ -36,6 +36,7 @@ float dots(vec2 place) {
 #endif
 
 #ifdef NETWORK
+uniform bool is_loose = false; // it doesn't know how images lie on it
 uniform mat4 net_home = mat4(1.0); // to the middle of the object's foot, with its longest edge as 1
 varying vec3 net_point;
 varying vec3 net_normal;
@@ -93,11 +94,11 @@ void fragment() {
 	TANGENT = along;
 	BINORMAL = upward;
 #elif defined(NETWORK)
-	// Many files don't say how images lie on them, and the engine has something of its own there then.
+	// The engine has something of its own there when the file doesn't say it.
 	vec2 right = dFdx(UV);
 	vec2 down = dFdy(UV);
 	float turn = right.x * down.y - down.x * right.y;
-	if (turn != 0.0) {
+	if (is_loose && turn != 0.0) {
 		vec3 along = (dFdx(VERTEX) * down.y - dFdy(VERTEX) * right.y) * sign(turn);
 		vec3 upward = (dFdx(VERTEX) * down.x - dFdy(VERTEX) * right.x) * sign(turn);
 		along -= NORMAL * dot(along, NORMAL);

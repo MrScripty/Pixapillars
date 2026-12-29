@@ -24,13 +24,13 @@ public static class ModelFileTests
         }
 
         const string Bumps = "\"normalTexture\":{\"index\":0}";
-        Check.True(Glb.NeedsTangents(Of("\"POSITION\":0", Bumps), _ => false), "an image and nothing about how it lies");
-        Check.True(!Glb.NeedsTangents(Of("\"POSITION\":0,\"TANGENT\":1", Bumps), _ => false), "it says so");
-        Check.True(!Glb.NeedsTangents(Of("\"POSITION\":0", "\"name\":\"usd-1\""), _ => false), "no bumps");
-        Check.True(Glb.NeedsTangents(Of("\"POSITION\":0", "\"name\":\"usd-1\""), name => name == "usd-1"), "bumps that are elsewhere");
+        Check.Equal((true, true), Glb.Tangents(Of("\"POSITION\":0", Bumps), _ => false), "an image and nothing about how it lies");
+        Check.Equal((false, false), Glb.Tangents(Of("\"POSITION\":0,\"TANGENT\":1", Bumps), _ => false), "it says so");
+        Check.Equal((true, false), Glb.Tangents(Of("\"POSITION\":0", "\"name\":\"usd-1\""), _ => false), "no bumps");
+        Check.Equal((true, true), Glb.Tangents(Of("\"POSITION\":0", "\"name\":\"usd-1\""), name => name == "usd-1"), "bumps that are elsewhere");
         foreach (var damaged in new[] { [], new byte[30], Of("\"POSITION\":0", Bumps)[..^3], Of("\"POSITION\":0", "\"name\":1") })
         {
-            Check.True(!Glb.NeedsTangents(damaged, _ => true), "a damaged file");
+            Check.Equal((false, false), Glb.Tangents(damaged, _ => true), "a damaged file");
         }
 
         return Task.CompletedTask;

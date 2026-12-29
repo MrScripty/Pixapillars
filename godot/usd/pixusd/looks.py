@@ -247,7 +247,7 @@ class Looks:
                 numbers = value if isinstance(value, list) else [value] * 3
                 is_one = part in ("roughness", "metalness")
                 if part == "opacity" and read.get("cut"):
-                    numbers = [float(number > read["cut"]) for number in numbers]
+                    numbers = [float(number >= read["cut"]) for number in numbers]
                 UsdShade.Shader(prim).GetInput("value").Set(float(numbers[0]) if is_one else Gf.Vec3f(*numbers))
         for prim in graph.GetPrim().GetChildren():
             for entry in UsdShade.Shader(prim).GetInputs():
@@ -294,7 +294,7 @@ class Looks:
         if part == "opacity":
             if cut and kind == types.Float:
                 # Holes have sharp rims.
-                one = self._shader(graph, f"{name}_cut", "ND_ifgreater_float", [("value1", types.Float, one), ("value2", types.Float, float(cut)), ("in1", types.Float, 1.0), ("in2", types.Float, 0.0)], "out", types.Float)
+                one = self._shader(graph, f"{name}_cut", "ND_ifgreater_float", [("value1", types.Float, float(cut)), ("value2", types.Float, one), ("in1", types.Float, 0.0), ("in2", types.Float, 1.0)], "out", types.Float)
             return self._shader(graph, f"{name}_all", "ND_convert_float_color3", [("in", types.Float, one)], "out", types.Color3f) if kind == types.Float else one
         return one
 

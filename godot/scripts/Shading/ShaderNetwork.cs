@@ -111,7 +111,7 @@ public sealed record ShaderNetwork(string Id, string Name, IReadOnlyList<ShaderN
 
     /// <summary>Whether it looks different where the object stands elsewhere or is seen from another side.</summary>
     [JsonIgnore]
-    public bool DependsOnScene => Nodes.Any(node => node.Kind is "facingratio" || (node.Kind is "position" or "normal" && node.Find("space")?.Value is [>= 0.5f, ..]));
+    public bool DependsOnScene => Nodes.Any(node => node.Kind is "facingratio" || (node.Kind == NodeKinds.Surface && node.Find("sheen") is { } fuzz && (fuzz.From is not null || fuzz.Value is [not 0, ..])) || (node.Kind is "position" or "normal" && node.Find("space")?.Value is [>= 0.5f, ..]));
 
     /// <summary>
     /// Whether its form is right. A kind of node that isn't known, a wire from nowhere or one that goes around in a circle don't make it

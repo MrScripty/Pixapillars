@@ -44,6 +44,9 @@ public sealed record FileNode(string Name, string Category, string Type, string 
     public string? Own { get; init; }
 
     public bool IsSurface => Type == FileGraph.SurfaceType;
+
+    /// <summary>Whether it says what the app does by itself between two nodes, so that the app needn't show it.</summary>
+    public bool IsBetween => Origin is null && Own is null && Category is "separate2" or "separate3" or "luminance";
 }
 
 /// <summary>What the material of an object is made of in a file, and which node is its surface.</summary>
@@ -80,6 +83,9 @@ public sealed record FileObject
     /// right when the object stands on the origin and its longest edge is 1.
     /// </summary>
     public bool IsMeasured { get; init; }
+
+    /// <summary>Whether the world of the file has other axes than the app's, or could have.</summary>
+    public bool IsTurned { get; init; }
 
     /// <summary>What the look changes on top of the network.</summary>
     public Look? Look { get; init; }
@@ -294,7 +300,12 @@ public static class FileGraphs
 
             if (input?.From is { } from && Make(from, input.Output) is { } made && (made.Type != FileGraph.SurfaceType || type == FileGraph.SurfaceType))
             {
-                return (about.IsMeasured && slot.Given == Given.Normal && IsMeasuredBy(from) ? Back(Convert(made, type)) : Convert(made, type)).To(slot.Name);
+                if (about.IsTurned && IsOfFile(from, input.Output))
+                {
+                    return (slot.Given == Given.Normal ? made : Convert(Forth(made), type)).To(slot.Name);
+                }
+
+                return (about.IsTurned && slot.Given == Given.Normal ? Back(Convert(made, type)) : Convert(made, type)).To(slot.Name);
             }
 
             if (type == FileGraph.SurfaceType)
@@ -313,7 +324,7 @@ public static class FileGraphs
                 };
             }
 
-            return input?.Value is { } value ? Term.Of(type, [.. value]).To(slot.Name)
+            return input?.Value is { } value ? (about.IsTurned && slot.Given == Given.Normal ? Back(Term.Of(type, [.. value])) : Term.Of(type, [.. value])).To(slot.Name)
                 : Always.Contains((kind.Name, slot.Name)) ? Term.Of(type, slot.Usual).To(slot.Name)
                 : null;
         }
@@ -446,30 +457,15 @@ public static class FileGraphs
             return Node("normalize", "vector3", Node("add", "vector3", Node("add", "vector3", parts[0].To("in1"), parts[1].To("in2")).To("in1"), parts[2].To("in2")).To("in"));
         }
 
-        /// <summary>Whether what a node makes comes from places or directions as the app has them. Bumps are in the measure of the file already.</summary>
-        private bool IsMeasuredBy(string id)
+        /// <summary>A direction of the file as the app has it.</summary>
+        private Term Forth(Term direction)
         {
-            var (waiting, seen) = (new Stack<string>([id]), new HashSet<string>(StringComparer.Ordinal));
-            while (waiting.TryPop(out var next))
-            {
-                if (!seen.Add(next) || !_nodes.TryGetValue(next, out var node) || node.Kind is "bump" or "normalmap")
-                {
-                    continue;
-                }
-
-                if (node.Kind is "position" or "normal")
-                {
-                    return true;
-                }
-
-                foreach (var from in node.Inputs.Select(input => input.From).OfType<string>())
-                {
-                    waiting.Push(from);
-                }
-            }
-
-            return false;
+            var rows = FileGraph.Rows.Skip(4).Select((row, place) => Named("ND_dotproduct_vector3", "dotproduct", "float", direction.To("in1"), new Term("vector3") { Given = $"{FileGraph.InScene}_{row}" }.To("in2")).To($"in{place + 1}"));
+            return Node("normalize", "vector3", Node("combine3", "vector3", [.. rows]).To("in"));
         }
+
+        /// <summary>Whether a node makes a direction as the file has it, which is right where the file wants one. All else is in the measure of the app.</summary>
+        private bool IsOfFile(string id, string? output) => _nodes.TryGetValue(id, out var node) && (node.Kind is "bump" or "normalmap" || (node.Kind == NodeKinds.Own && NodeKinds.Find(node.Kind)!.Output(output)?.Name == "normal"));
 
         private Term OwnPart(string part)
         {

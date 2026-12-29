@@ -277,7 +277,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
     private async Task<UsdObject> WithNodesAsync(Work work, Piece piece, ShapeAsset shape, UsdObject made, Aabb box)
     {
         // Many objects can be the same but for where they stand, and each takes a second.
-        var key = (piece.Picture is { } picture ? studio.Desk.Find(picture)?.Shape?.File is { } model ? $"{picture} {model}" : null : null, made.Look.Material);
+        var key = (piece.Picture is { } picture ? studio.Desk.Find(picture)?.Shape?.File is { } model ? $"{picture} {model} {piece.Placement.Stretch}" : null : null, made.Look.Material);
         var canShare = key.Item1 is not null && !stage.DependsOnScene(piece);
         if (!canShare || !work.Baked.TryGetValue(key, out var baked))
         {

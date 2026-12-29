@@ -969,6 +969,7 @@ public sealed partial class SceneStage : SubViewport
                         var made = mesh.SurfaceGetMaterial(surface) as BaseMaterial3D;
                         var material = From(made);
                         material.SetShaderParameter("net_home", new Projection(HomeOf(shape.Box) * place));
+                        material.SetShaderParameter("is_loose", ShapeStage.IsLoose(mesh));
                         body.Surfaces.Add(new Surface(material, material.Shader, made is { NormalEnabled: true }, IsRich(made)) { OfFile = SurfaceShelf.Shared?.NetworkOf(made), HasHome = HasHome(mesh, surface) });
                         body.Materials.Add(material);
                         part.SetSurfaceOverrideMaterial(surface, material);

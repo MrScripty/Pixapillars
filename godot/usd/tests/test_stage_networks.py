@@ -154,6 +154,14 @@ class StageNetworks(Case):
         read = self.read_nodes(stage)
         self.assertEqual(1, len(read.scene["objects"]))
 
+    def test_alpha_that_doesnt_count_takes_no_nodes_away(self):
+        stage = self.stage()
+        with open(self.path("wood.png"), "wb") as file:
+            file.write(PIXEL)
+        self.material(stage, ("spots", "ND_noise3d_color3", {}), ("i", "ND_image_color4", {"file": (TYPES.Asset, Sdf.AssetPath("./wood.png"))}), ("parts", "ND_separate4_color4", {"in": (TYPES.Color4f, "i")}),
+                      {"base_color": (TYPES.Color3f, "spots"), "alpha": (TYPES.Float, "parts.outa")}, surface="ND_gltf_pbr_surfaceshader")
+        self.assertIn("noise3d", {node["kind"] for node in self.read_nodes(stage).scene["materials"][0]["network"]["nodes"]})
+
     def test_what_a_plain_surface_doesnt_show_is_said(self):
         for name, of, value in (("thin_film_thickness", TYPES.Float, 500.0), ("specular_color", TYPES.Color3f, Gf.Vec3f(1, 0, 0))):
             stage = self.stage(f"{name}.usda")

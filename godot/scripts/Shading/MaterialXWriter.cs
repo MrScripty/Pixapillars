@@ -13,7 +13,7 @@ public static class MaterialXWriter
     internal const string OwnMark = "pixapillars_own";
 
     /// <summary>What is written on nodes that say what the app does by itself between two others, so that it needn't show them.</summary>
-    private const string BetweenMark = "pixapillars_between";
+    internal const string BetweenMark = "pixapillars_between";
 
     /// <summary>How far apart places are in the app that are one apart in the file.</summary>
     private const float Step = 280;
@@ -113,7 +113,7 @@ public static class MaterialXWriter
                     xml.WriteAttributeString("uiname", Clean(label));
                 }
             }
-            else if (node.Category is "separate2" or "separate3" or "luminance")
+            else if (node.IsBetween)
             {
                 xml.WriteAttributeString(BetweenMark, "true");
             }
