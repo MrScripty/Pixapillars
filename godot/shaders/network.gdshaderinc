@@ -104,7 +104,20 @@ struct Spot {
 	vec3 bitangent;
 	vec3 view; // to the camera
 	vec3 color; // painted on the object
+#ifdef FILE_HOME
+	vec3 file_point; // in the measure of the file that the object came from
+	vec3 file_normal;
+#endif
 };
+
+// The same for a material that came with the object.
+Spot n_in_file(Spot spot) {
+#ifdef FILE_HOME
+	spot.point = spot.file_point;
+	spot.own_normal = spot.file_normal;
+#endif
+	return spot;
+}
 
 // What a surface is made of.
 struct Made {

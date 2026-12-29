@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Godot;
 using Pixapillars.Library;
+using Pixapillars.Shading;
 using Pixapillars.Usd;
 
 namespace Pixapillars.App;
@@ -9,7 +10,7 @@ namespace Pixapillars.App;
 /// The materials of models from USD files. A model only names its materials,
 /// so that hundreds of objects share the same images in memory.
 /// </summary>
-public sealed class SurfaceShelf(string folder)
+public sealed class SurfaceShelf(string folder, Textures textures)
 {
     private const int LargestEdge = 4096;
 
@@ -19,6 +20,9 @@ public sealed class SurfaceShelf(string folder)
 
     /// <summary>What is being read, so that all who ask meanwhile get the same.</summary>
     private readonly Dictionary<string, Task<Resource?>> _reading = new(StringComparer.Ordinal);
+
+    /// <summary>The nodes of the materials that were read, by their identifiers.</summary>
+    private readonly Dictionary<string, ShaderNetwork> _networks = new(StringComparer.Ordinal);
 
     /// <summary>What was read while someone wanted it to stay.</summary>
     private List<Resource>? _held;
@@ -84,7 +88,7 @@ public sealed class SurfaceShelf(string folder)
     public async Task DressAsync(Node3D model)
     {
         var named = model.FindChildren("*", nameof(MeshInstance3D), recursive: true, owned: false).OfType<MeshInstance3D>()
-            .SelectMany(part => Enumerable.Range(0, part.Mesh.GetSurfaceCount()).Select(surface => (part.Mesh, Surface: surface, Name: part.Mesh.SurfaceGetMaterial(surface)?.ResourceName ?? string.Empty)))
+            .SelectMany(part => Enumerable.Range(0, part.Mesh.GetSurfaceCount()).Select(surface => (Part: part, part.Mesh, Surface: surface, Name: part.Mesh.SurfaceGetMaterial(surface)?.ResourceName ?? string.Empty)))
             .Where(part => part.Name.StartsWith(UsdModel.MaterialPrefix, StringComparison.Ordinal)).ToArray();
         foreach (var group in named.GroupBy(part => part.Name))
         {
@@ -93,11 +97,38 @@ public sealed class SurfaceShelf(string folder)
                 continue;
             }
 
-            foreach (var (mesh, surface, _) in group)
+            foreach (var (part, mesh, surface, _) in group)
             {
                 mesh.SurfaceSetMaterial(surface, material);
+                if (NetworkOf(material) is { } network)
+                {
+                    // Scenes make their own of what the mesh has. This is for looking at the model by itself.
+                    part.SetSurfaceOverrideMaterial(surface, await ShownAsync(material, network, SceneStage.HasHome(mesh, surface)));
+                }
             }
         }
+    }
+
+    /// <summary>The nodes of a material that this gave out, or null when it has none.</summary>
+    public ShaderNetwork? NetworkOf(Material? material) =>
+        material?.ResourceName is { } name && name.StartsWith(UsdModel.MaterialPrefix, StringComparison.Ordinal) ? _networks.GetValueOrDefault(name[UsdModel.MaterialPrefix.Length..]) : null;
+
+    private async Task<ShaderMaterial> ShownAsync(StandardMaterial3D made, ShaderNetwork network, bool hasHome)
+    {
+        var material = SceneStage.From(made);
+        var written = NetworkShaders.Write(network, null, made.NormalEnabled, SceneStage.IsRich(made), hasHome);
+        material.Shader = NetworkShaders.Of(written);
+        foreach (var value in written.Values)
+        {
+            material.SetShaderParameter(value.Name, NetworkShaders.Of(value));
+        }
+
+        foreach (var image in written.Images)
+        {
+            material.SetShaderParameter(image.Name, await SharedAsync($"textures/{image.File}", () => textures.ReadAsync(image.File)) ?? default(Variant));
+        }
+
+        return material;
     }
 
     private Task<StandardMaterial3D?> ReadAsync(string id) => SharedAsync($"materials/{id}", () => MaterialAsync(id));
@@ -119,6 +150,11 @@ public sealed class SurfaceShelf(string folder)
         if (file is null)
         {
             return null;
+        }
+
+        if (file.Network is { } network)
+        {
+            _networks[id] = network;
         }
 
         var tint = new Color(file.Tint[0], file.Tint[1], file.Tint[2], file.Tint[3]).LinearToSrgb();
@@ -292,9 +328,36 @@ public sealed class SurfaceShelf(string folder)
             made = made with { ShineColor = [Bright(shine.X), Bright(shine.Y), Bright(shine.Z)] };
         }
 
+        if (material.Network is { } network)
+        {
+            var kept = new Dictionary<string, string?>(StringComparer.Ordinal);
+            foreach (var image in network.Images)
+            {
+                kept[image] = await TryAsync(Path.Combine(source, image));
+            }
+
+            made = made with { Network = network.WithImages(kept) };
+            if (kept.Values.Any(image => image is null))
+            {
+                return made with { Lacks = true };
+            }
+        }
+
         var wanted = new[] { material.Color, material.Opacity, material.Roughness, material.Metal, material.Bumps, material.Glow }
             .Select(value => value?.Image).OfType<string>().Distinct().ToArray();
         return wanted.Length > 0 && wanted.Any(image => !CanRead(Path.Combine(source, image))) ? made with { Lacks = true } : made;
+
+        async Task<string?> TryAsync(string path)
+        {
+            try
+            {
+                return await textures.AddAsync(path);
+            }
+            catch (InvalidDataException)
+            {
+                return null;
+            }
+        }
 
         static float Part(float value) => Math.Clamp(value, 0, 1);
 

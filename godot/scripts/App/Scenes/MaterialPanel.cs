@@ -290,7 +290,7 @@ public sealed partial class MaterialPanel : PanelContainer
         }
 
         Wire(network);
-        var notes = NetworkShaders.Write(network, false, false).Notes;
+        var notes = NetworkShaders.Write(null, network, false, false, false).Notes;
         _notes.Text = notes.Count > 1 ? $"{notes[0]} And {notes.Count - 1} more." : notes.FirstOrDefault() ?? string.Empty;
         _notes.TooltipText = string.Join("\n", notes);
         ShowPreview();

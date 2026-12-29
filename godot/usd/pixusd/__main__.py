@@ -1,6 +1,6 @@
 """What the app starts: one command, and one line of JSON for each thing that it says.
 
-    python -I pixusd read FILE FOLDER [--parts] [--most NUMBER]
+    python -I pixusd read FILE FOLDER [--parts] [--most NUMBER] [--kinds KINDS]
     python -I pixusd write EDITS
     python -I pixusd material FILE FOLDER KINDS
 """
@@ -29,6 +29,7 @@ def main():
     read.add_argument("folder")
     read.add_argument("--parts", action="store_true")
     read.add_argument("--most", type=int, default=480)
+    read.add_argument("--kinds")
     write = commands.add_parser("write")
     write.add_argument("edits")
     material = commands.add_parser("material")
@@ -55,11 +56,11 @@ def main():
         if chosen.command == "about":
             say(result={"version": VERSION, "usd": ".".join(str(part) for part in Usd.GetVersion()[1:])})
         elif chosen.command == "read":
-            say(result=reader.read(chosen.file, chosen.folder, chosen.parts, max(1, chosen.most), progress))
+            say(result=reader.read(chosen.file, chosen.folder, chosen.parts, max(1, chosen.most), progress, networks.described(chosen.kinds) if chosen.kinds else None))
         elif chosen.command == "write":
             say(result=writer.write(chosen.edits, progress))
         elif chosen.command == "material":
-            say(result=networks.read(chosen.file, chosen.folder, chosen.kinds))
+            say(result=networks.read(chosen.file, chosen.folder, networks.described(chosen.kinds)))
     except (reader.Unreadable, networks.Unknown) as error:
         say(error=str(error))
         return 2

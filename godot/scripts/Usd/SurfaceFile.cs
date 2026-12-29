@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Pixapillars.Scenes;
+using Pixapillars.Shading;
 
 namespace Pixapillars.Usd;
 
@@ -49,6 +50,12 @@ public sealed record SurfaceFile
     /// <summary>Set when an image of it couldn't be read. It is then made again the next time that it is met.</summary>
     public bool? Lacks { get; init; }
 
+    /// <summary>
+    /// The nodes it is made of, when it is more than the rest of this can say. Their images are among those of all materials. The rest is
+    /// then what is shown where nodes can't be.
+    /// </summary>
+    public ShaderNetwork? Network { get; init; }
+
     [JsonIgnore]
     public bool IsShining => ShineColor.Any(part => part > 0);
 
@@ -58,7 +65,7 @@ public sealed record SurfaceFile
     [JsonIgnore]
     public bool IsValid => Version == 1 && Name is not null && Tint is { Count: 4 } && Tint.All(part => Sound.Within(part, 0, 1)) && Sound.Within(Roughness, 0, 1)
         && Sound.Within(Metallic, 0, 1) && ShineColor is { Count: 3 } && ShineColor.All(part => Sound.Within(part, 0, 100_000)) && Sound.Within(Cut, 0, 1)
-        && Images.All(Sound.IsFileName);
+        && Images.All(Sound.IsFileName) && (Network is null or { IsValid: true });
 
     public string Write() => JsonSerializer.Serialize(this, Json);
 

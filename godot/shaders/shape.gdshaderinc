@@ -39,10 +39,18 @@ float dots(vec2 place) {
 uniform mat4 net_home = mat4(1.0); // to the middle of the object's foot, with its longest edge as 1
 varying vec3 net_point;
 varying vec3 net_normal;
+#ifdef FILE_HOME
+varying vec3 file_point;
+varying vec3 file_normal;
+#endif
 
 void vertex() {
 	net_point = (net_home * vec4(VERTEX, 1.0)).xyz;
 	net_normal = NORMAL;
+#ifdef FILE_HOME
+	file_point = CUSTOM0.xyz;
+	file_normal = CUSTOM1.xyz;
+#endif
 }
 #endif
 
@@ -67,6 +75,10 @@ void fragment() {
 	spot.world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	spot.normal = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
 	spot.own_normal = normalize(net_normal);
+#ifdef FILE_HOME
+	spot.file_point = file_point;
+	spot.file_normal = normalize(file_normal);
+#endif
 	spot.tangent = mat3(INV_VIEW_MATRIX) * TANGENT;
 	spot.bitangent = mat3(INV_VIEW_MATRIX) * BINORMAL;
 	spot.view = mat3(INV_VIEW_MATRIX) * VIEW;

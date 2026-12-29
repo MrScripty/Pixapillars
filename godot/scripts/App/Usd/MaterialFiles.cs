@@ -106,12 +106,8 @@ public sealed class MaterialFiles(Studio studio)
             }
         }
 
-        return file with { Materials = [.. file.Materials.Select(network => network with { Id = Guid.NewGuid().ToString("N"), Nodes = [.. network.Nodes.Select(node => WithImages(node, kept))] })], Notes = notes };
+        return file with { Materials = [.. file.Materials.Select(network => network.WithImages(kept) with { Id = Guid.NewGuid().ToString("N") })], Notes = notes };
     }
-
-    private static ShaderNode WithImages(ShaderNode node, IReadOnlyDictionary<string, string?> kept) => node.Inputs.All(input => input.Image is null)
-        ? node
-        : node with { Inputs = [.. node.Inputs.Select(input => input.Image is { } image ? input with { Image = kept[image] } : input).Where(input => input is not { Image: null, From: null, Value: null })] };
 
     /// <summary>Writes a material with its images into a folder of its own, and shows it.</summary>
     public async Task WriteAsync(ShaderNetwork network)

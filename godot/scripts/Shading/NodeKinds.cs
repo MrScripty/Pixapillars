@@ -264,6 +264,7 @@ public static class NodeKinds
         {
             name = slot.Name,
             type = slot.Type is { } type ? FileGraphs.TypeOf(type) : null,
+            given = slot.Given == Given.Nothing ? null : $"{slot.Given}",
             use = slot.IsImage ? "image" : slot.Choices is not null ? "choice" : slot.IsWhole ? "whole" : "value",
         }),
         outputs = kind.Outputs.Select(output => new { name = output.Name, type = output.Type is { } type ? FileGraphs.TypeOf(type) : null }),

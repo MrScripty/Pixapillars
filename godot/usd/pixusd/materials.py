@@ -5,7 +5,11 @@ import json
 import math
 import os
 
+import numpy as np
 from pxr import Ar, Sdf, Usd, UsdShade
+
+from . import networks
+from .missing import Missing
 
 LARGEST_TEXTURE = 400_000_000
 MOST_STEPS = 32
@@ -84,7 +88,10 @@ def _whole(value):
 
 
 class Materials:
-    def __init__(self, textures, missing, time):
+    def __init__(self, textures, missing, time, kinds=None, change=None):
+        """kinds are the nodes of the app. Without them, materials that are made of nodes are read as plain surfaces."""
+        self.kinds = kinds
+        self.change = np.eye(4) if change is None else change
         self.textures = textures
         self.missing = missing
         self.time = time
@@ -102,11 +109,43 @@ class Materials:
     def _add(self, material):
         """Two materials that look the same have the same id, whatever they are called and wherever their images are."""
         look = {name: {**part, "image": self.textures.sums[part["image"]]} if isinstance(part, dict) and "image" in part else part
-                for name, part in material.items() if name not in ("path", "name")}
+                for name, part in material.items() if name not in ("path", "name", "network")}
+        if "network" in material:
+            look["network"] = [{**node, "inputs": [{**entry, "image": self.textures.sums[entry["image"]]} if "image" in entry else entry for entry in node["inputs"]]}
+                               for node in material["network"]["nodes"]]
         material["id"] = hashlib.sha256(json.dumps([LOOK, look], sort_keys=True).encode()).hexdigest()[:32]
         self.list.append(material)
 
     def _read(self, material):
+        """What a material is as a plain surface, and the nodes it is made of when it is more than that."""
+        path, found = str(material.GetPath()), None
+        if self.kinds:
+            notes = Missing()
+            try:
+                found = networks.of_material(material, self.time, self.kinds, self.textures.take, notes, path, self.change)
+            except networks.Unknown as error:
+                self.missing.add(path, f"{error}, so it is shown with its plain values", "approximated")
+            if found and not found["is_plain"]:
+                for note in notes.list:
+                    self.missing.add(note["path"], note["words"], note["kind"])
+        if not found:
+            return self._plainly(material)
+        if found["is_plain"]:
+            return self._plainly(material, is_whole=True)
+        # What is missing of the plain surface isn't missing.
+        told, self.missing = self.missing, Missing()
+        try:
+            result = self._plainly(material)
+        finally:
+            said, self.missing = self.missing, told
+        for note in said.list:
+            if note["kind"] == "moving":
+                self.missing.add(note["path"], note["words"], note["kind"])
+        result["network"] = found["network"]
+        result["uses"] = {"measured": found["needs_points"], **({"places": found["places"]} if found["places"] else {})}
+        return result
+
+    def _plainly(self, material, is_whole=False):
         path = str(material.GetPath())
         result = {"path": path, "name": material.GetPrim().GetName()}
         shader, _, _ = material.ComputeSurfaceSource()
@@ -123,7 +162,8 @@ class Materials:
             names, usual = {name: name for name in (*PREVIEW, "normal")}, PREVIEW
         elif kind in MATERIALX:
             names, usual = MATERIALX[kind], {**PREVIEW, **USUAL.get(kind, {})}
-            self.missing.add(path, "This MaterialX surface is shown with its plain values and images", "approximated")
+            if not is_whole:
+                self.missing.add(path, "This MaterialX surface is shown with its plain values and images", "approximated")
         else:
             self.missing.add(path, f"The surface {kind or 'of this material'} can't be shown; it is gray", "gone")
             return {**result, "color": {"value": [0.5, 0.5, 0.5]}, "roughness": {"value": 0.6}}

@@ -6,6 +6,7 @@ using Godot;
 using Pixapillars.Generation;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
+using Pixapillars.Shading;
 using Pixapillars.Ui;
 using Pixapillars.Usd;
 
@@ -39,7 +40,7 @@ public sealed class UsdDesk
     {
         _studio = studio;
         _origins = Path.Combine(folder, "scenes");
-        _shelf = SurfaceShelf.Shared = new SurfaceShelf(folder);
+        _shelf = SurfaceShelf.Shared = new SurfaceShelf(folder, studio.Textures);
     }
 
     /// <summary>What it is at changed.</summary>
@@ -133,7 +134,9 @@ public sealed class UsdDesk
             var folder = Directory.CreateTempSubdirectory("pixapillars-usd-").FullName;
             try
             {
-                string[] arguments = ["read", path, folder, "--most", $"{Scene.MostPieces - 20}", .. byPart ? new[] { "--parts" } : []];
+                var kinds = Path.Combine(folder, "kinds.json");
+                await File.WriteAllTextAsync(kinds, NodeKinds.Describe(), cancellationToken);
+                string[] arguments = ["read", path, folder, "--kinds", kinds, "--most", $"{Scene.MostPieces - 20}", .. byPart ? new[] { "--parts" } : []];
                 await Helper(python).RunAsync(arguments, new Progress<UsdProgress>(step => Report($"Opening {name}", step.Words, step.Total > 1 ? (float)step.Done / step.Total / 2 : null)), cancellationToken);
                 var file = await UsdFile.ReadAsync(folder, cancellationToken);
                 if (file.Objects.Count == 0 && file.Lights.Count == 0 && file.Cameras.Count == 0)

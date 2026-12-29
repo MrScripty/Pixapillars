@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Pixapillars.Shading;
 
 namespace Pixapillars.Usd;
 
@@ -65,7 +66,10 @@ public sealed record UsdMaterial
     /// <summary>What is less opaque than this is a hole.</summary>
     public float? Cut { get; init; }
 
-    internal bool IsValid => Name is not null && UsdFile.IsKey(Id) && new[] { Color, Glow, Metal, Roughness, Opacity, Bumps }.All(value => value is null or { IsValid: true });
+    /// <summary>The nodes it is made of, when it is more than the rest of this can say. Its images are in the folder with the others.</summary>
+    public ShaderNetwork? Network { get; init; }
+
+    internal bool IsValid => (Network is null or { IsValid: true }) && Name is not null && UsdFile.IsKey(Id) && new[] { Color, Glow, Metal, Roughness, Opacity, Bumps }.All(value => value is null or { IsValid: true });
 }
 
 /// <summary>A shape that one or more objects have. It is in a GLB file called by its key, whose materials are only named there.</summary>

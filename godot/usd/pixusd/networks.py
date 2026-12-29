@@ -11,6 +11,7 @@ import re
 import sys
 
 import MaterialX as mx
+import numpy as np
 from pxr import Sdf, UsdShade
 
 from .missing import Missing
@@ -112,9 +113,7 @@ class Kinds:
     """The nodes that the app has."""
 
     def __init__(self, described):
-        self.known = {kind["name"]: kind for kind in described}
-        for kind in described:
-            kind["inputs"] = {entry["name"]: entry for entry in kind["inputs"]}
+        self.known = {kind["name"]: {**kind, "inputs": {entry["name"]: entry for entry in kind["inputs"]}} for kind in described}
 
     def find(self, category, outputs, inputs):
         """The node of the app for one of MaterialX, with the type it works with, or None."""
@@ -156,6 +155,8 @@ class Network:
     def __init__(self, kinds, take, missing, where, is_usd=False):
         self.is_usd = is_usd
         self.needs_alpha = False
+        # Which of the places on an object its images use.
+        self.places = "st"
         self.kinds = kinds
         self.take = take
         self.missing = missing
@@ -530,8 +531,10 @@ class Network:
         if category in ("geompropvalue", "geompropvalueuniform"):
             word = read("geomprop")
             name = word.get("word", "") if word else ""
-            if near[0] == "vector2" and re.fullmatch(r"(st|uv|UV|map)[A-Za-z0-9_]*", name):
-                if name not in ("st", "uv", "UV0", "UVMap", "map1", "st0", "uv0"):
+            if near[0] == "vector2" and (self.is_usd and name or re.fullmatch(r"(st|uv|UV|map)[A-Za-z0-9_]*", name)):
+                if self.is_usd:
+                    self.places = name
+                elif name not in ("st", "uv", "UV0", "UVMap", "map1", "st0", "uv0"):
                     self.note(f"Images lie on the object by its first places, not by “{name}”")
                 return {"from": self._add("texcoord", None, node)["id"], "type": "vector2"}
             if near[0] == "color3" and name in ("displayColor", "color", "Cd"):
@@ -674,13 +677,18 @@ def beside(folder):
     return find
 
 
+def described(path):
+    """The nodes of the app, from the file that it writes for this."""
+    with open(path, encoding="utf-8") as file:
+        return json.load(file)
+
+
 def read(path, folder, described):
     """Reads the materials of a MaterialX file for the app: their networks, copies of their images, and what isn't shown."""
     from .materials import Textures
 
     missing = Missing()
-    with open(described, encoding="utf-8") as file:
-        kinds = Kinds(json.load(file))
+    kinds = Kinds(described)
     document = open_file(path)
     textures, find = Textures(folder, missing), beside(os.path.dirname(os.path.abspath(path)))
     result = []
@@ -704,13 +712,22 @@ def read(path, folder, described):
 
 # From USD
 
-def of_material(material, time, kinds, take, missing, where):
-    """The network of a material of USD that is made of MaterialX's nodes."""
+FORMER = re.compile(r"ND_(swizzle|normalmap)(?:_(float|color3|color4|vector2|vector3|vector4)_(float|color3|vector2|vector3))?")
+# What a surface can have to be shown without nodes.
+PLAIN_INPUTS = {"base", "base_color", "metalness", "specular_roughness", "normal", "emission", "emission_color"}
+
+
+def of_material(material, time, kinds, take, missing, where, change):
+    """The network of a material of USD that is made of MaterialX's nodes, or None when it has none.
+
+    With it is said whether it is no more than values and images, and what it needs from the object. change turns places
+    of the stage into places of the app.
+    """
     document = mx.createDocument()
     document.setDataLibrary(library())
-    shader = material.ComputeSurfaceSource("mtlx")[0] or material.ComputeSurfaceSource()[0]
-    if not shader:
-        raise Unknown("It has no surface")
+    shader = material.ComputeSurfaceSource("mtlx")[0]
+    if not shader or not (shader.GetIdAttr().Get() or "").startswith("ND_"):
+        return None
     assets, done = {}, {}
 
     def node_of(prim):
@@ -719,6 +736,9 @@ def of_material(material, time, kinds, take, missing, where):
             return done[path]
         kind = UsdShade.Shader(prim).GetIdAttr().Get() or ""
         definition = library().getNodeDef(kind)
+        former = FORMER.fullmatch(kind) if definition is None else None
+        if former:
+            return older(prim, path, former)
         if definition is None:
             missing.add(where, f"What {kind or 'an unknown node'} makes isn't shown", "gone")
             done[path] = None
@@ -740,7 +760,7 @@ def of_material(material, time, kinds, take, missing, where):
                 if inner is not None:
                     to = node.addInput(entry.GetBaseName(), wanted.getType())
                     to.setNodeName(inner.getName())
-                    if len(inner.getNodeDef().getActiveOutputs()) > 1:
+                    if inner.getNodeDef() is not None and len(inner.getNodeDef().getActiveOutputs()) > 1:
                         to.setOutputString(UsdShade.Output(source).GetBaseName())
                 continue
             value = source.Get(time)
@@ -764,6 +784,43 @@ def of_material(material, time, kinds, take, missing, where):
                 to.setAttribute("colorspace", {"sRGB": "srgb_texture", "raw": "none", "auto": ""}.get(str(space), str(space)))
         return node
 
+    def older(prim, path, former):
+        """Nodes that MaterialX had until 1.38, said with those of today."""
+        name, category = document.createValidChildName(prim.GetName()), former[1]
+        node = done[path] = document.addNode("normalmap" if category == "normalmap" else "combine3", name, "vector3")
+        source = UsdShade.Shader(prim)
+        inner, output = None, ""
+        for entry in source.GetInputs():
+            found = UsdShade.Utils.GetValueProducingAttributes(entry)
+            if found and UsdShade.Utils.GetType(found[0].GetName()) == UsdShade.AttributeType.Output and entry.GetBaseName() == "in":
+                inner, output = node_of(found[0].GetPrim()), UsdShade.Output(found[0]).GetBaseName()
+        if category == "normalmap":
+            node.setType("vector3")
+            if inner is not None:
+                node.addInput("in", "vector3").setNodeName(inner.getName())
+            scale = source.GetInput("scale").Get(time) if source.GetInput("scale") else None
+            if isinstance(scale, float):
+                node.addInput("scale", "float").setValueString(repr(scale))
+            return node
+        channels = str(source.GetInput("channels").Get(time) or "") if source.GetInput("channels") else ""
+        node.setCategory({"float": "extract", "vector2": "combine2"}.get(former[3], "combine3"))
+        node.setType(former[3])
+        places = [{"r": 0, "g": 1, "b": 2, "a": 3, "x": 0, "y": 1, "z": 2, "w": 3}.get(letter) for letter in channels]
+        parts = {"float": 1, "vector2": 2}.get(former[3], 3)
+        if inner is None or len(places) < parts or None in places[:parts]:
+            missing.add(where, "One of its nodes can't be read", "gone")
+            return node
+        width = former[2]
+        for number, place in enumerate(places[:parts]):
+            part = node if parts == 1 else document.addNode("extract", document.createValidChildName(f"{name}_{'xyz'[number]}"), "float")
+            part.addInput("in", width).setNodeName(inner.getName())
+            if output not in ("", "out"):
+                part.getInput("in").setOutputString(output)
+            part.addInput("index", "integer").setValueString(str(place))
+            if parts > 1:
+                node.addInput(f"in{number + 1}", "float").setNodeName(part.getName())
+        return node
+
     surface = node_of(shader.GetPrim())
     if surface is None:
         raise Unknown("Its surface isn't one of MaterialX")
@@ -772,7 +829,42 @@ def of_material(material, time, kinds, take, missing, where):
     made = network.of(end, material.GetPrim().GetName())
     if network.needs_alpha:
         raise Unknown("Its holes come from an image")
-    return made
+    _place(made["nodes"], change)
+    given = {(node["kind"], entry["given"]) for node in made["nodes"] for entry in kinds.known.get(node["kind"], {"inputs": {}})["inputs"].values()
+             if entry.get("given") and not any(there["name"] == entry["name"] for there in node["inputs"])}
+    needs_points = any(where == "Point" for _, where in given) or any(node["kind"] in ("position", "normal") and _space_of(node) == 0 for node in made["nodes"])
+    needs_places = any(where == "Place" for _, where in given) or any(node["kind"] == "texcoord" for node in made["nodes"])
+    is_plain = all(node["kind"] in ("surfacematerial", SURFACE, "image", "tiledimage", "normalmap") for node in made["nodes"]) and all(
+        entry["name"] in PLAIN_INPUTS for node in made["nodes"] if node["kind"] == SURFACE for entry in node["inputs"]) and all(
+        entry["name"] in ("file", "in") for node in made["nodes"] if node["kind"] in ("image", "tiledimage", "normalmap") for entry in node["inputs"])
+    return {"network": {"id": made["id"], "name": made["name"], "nodes": made["nodes"]}, "is_plain": is_plain, "needs_points": needs_points, "places": network.places if needs_places else None}
+
+
+def _space_of(node):
+    return next((entry["value"][0] for entry in node["inputs"] if entry["name"] == "space" and entry.get("value")), 0)
+
+
+def _place(nodes, change):
+    """Places in the world of the app become those of the stage, which can be larger and have another axis that points up."""
+    back = np.linalg.inv(change[:3, :3])
+    if np.allclose(back, np.eye(3)):
+        return
+    names = {node["id"] for node in nodes}
+    for node in [node for node in nodes if node["kind"] in ("position", "normal") and _space_of(node) == 1]:
+        rows = back if node["kind"] == "position" else back / np.linalg.norm(back, axis=0)
+        made = []
+        for number in range(3):
+            made.append({"id": f"{node['id']}_{'xyz'[number]}", "kind": "dotproduct", "type": "Vector", "x": node["x"], "y": node["y"] + 160 * number,
+                         "inputs": [{"name": "in1", "from": node["id"]}, {"name": "in2", "value": [float(part) for part in rows[:, number]]}]})
+        whole = {"id": f"{node['id']}_of_stage", "kind": "combine3", "type": "Vector", "x": node["x"], "y": node["y"], "inputs": [{"name": f"in{number + 1}", "from": part["id"]} for number, part in enumerate(made)]}
+        if len(nodes) + 4 > MOST_NODES or names & {entry["id"] for entry in (*made, whole)}:
+            raise Unknown(f"It has more than {MOST_NODES} nodes")
+        for other in nodes:
+            for entry in other["inputs"]:
+                if entry.get("from") == node["id"]:
+                    entry["from"] = whole["id"]
+                    entry.pop("output", None)
+        nodes.extend((*made, whole))
 
 
 def _anchored(attribute, value, time):

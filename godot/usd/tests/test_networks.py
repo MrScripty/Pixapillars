@@ -18,7 +18,7 @@ ALL = [{"name": "Number", "type": "float"}, {"name": "Place", "type": "vector2"}
 def kind(name, inputs, outputs=(("out", None),), types=ALL):
     """A few of the nodes that the app has, described as it does."""
     return {"name": name, "types": types, "outputs": [{"name": output, "type": of} for output, of in outputs],
-            "inputs": [{"name": entry, "type": of, "use": use} for entry, of, use in inputs]}
+            "inputs": [{"name": entry, "type": of, "use": use, "given": {"position": "Point", "texcoord": "Place"}.get(entry)} for entry, of, use in inputs]}
 
 
 KINDS = [
@@ -33,6 +33,9 @@ KINDS = [
     kind("image", [("file", None, "image"), ("texcoord", "vector2", "value")]),
     kind("noise3d", [("amplitude", None, "value"), ("pivot", "float", "value"), ("position", "vector3", "value")]),
     kind("position", [("space", "float", "choice")], [("out", "vector3")], []),
+    kind("dotproduct", [("in1", None, "value"), ("in2", None, "value")], [("out", "float")], ALL[1:3]),
+    kind("combine3", [("in1", "float", "value"), ("in2", "float", "value"), ("in3", "float", "value")], types=ALL[2:]),
+    kind("normalmap", [("in", "vector3", "value"), ("scale", "float", "value")], [("out", "vector3")], []),
     kind("texcoord", [], [("out", "vector2")], []),
     kind("separate3", [("in", "color3", "value")], [("outr", "float"), ("outg", "float"), ("outb", "float")], []),
     kind("magnitude", [("in", None, "value")], [("out", "float")], ALL[1:3]),
@@ -53,7 +56,7 @@ class Networks(unittest.TestCase):
             for name, content in {"a.mtlx": text.encode(), "kinds.json": json.dumps(KINDS).encode(), **{name + ".png": content for name, content in files.items()}}.items():
                 with open(os.path.join(folder, name), "wb") as file:
                     file.write(content)
-            networks.read(path, made, kinds)
+            networks.read(path, made, networks.described(kinds))
             with open(os.path.join(made, "materials.json"), encoding="utf-8") as file:
                 self.result = json.load(file)
             self.images = sorted(name for name in os.listdir(made) if name != "materials.json")

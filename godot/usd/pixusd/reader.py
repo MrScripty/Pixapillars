@@ -9,7 +9,7 @@ import re
 import numpy as np
 from pxr import Kind, Sdf, Usd, UsdGeom, UsdLux, UsdShade, UsdUtils
 
-from . import VERSION, cameras, glb, lights, places
+from . import VERSION, cameras, glb, lights, networks, places
 from .geometry import Geometry, bound_box, is_solid, pose
 from .materials import Materials, Textures
 from .missing import Missing
@@ -103,7 +103,7 @@ def cut(stage, by_part, most):
     return sorted((branch.prim for branch in done), key=lambda prim: order[str(prim.GetPath())]), short
 
 
-def read(path, folder, by_part=False, most=480, say=lambda done, total, words: None):
+def read(path, folder, by_part=False, most=480, say=lambda done, total, words: None, kinds=None):
     stage = open_stage(path)
     if sum(1 for _ in itertools.islice(Usd.PrimRange(stage.GetPseudoRoot(), INSIDE), MOST_PRIMS + 1)) > MOST_PRIMS:
         raise Unreadable("This file is made of too many parts.")
@@ -126,7 +126,7 @@ def read(path, folder, by_part=False, most=480, say=lambda done, total, words: N
         missing.add("/", f"It has more than {most} parts, so some of them are one object here", "approximated")
 
     textures = Textures(folder, missing)
-    materials = Materials(textures, missing, time)
+    materials = Materials(textures, missing, time, networks.Kinds(kinds) if kinds else None, change)
     geometry = Geometry(stage, time, materials, missing)
     geometry.steps = _steps(chosen, time)
     models, objects, known, triangles = [], [], {}, 0

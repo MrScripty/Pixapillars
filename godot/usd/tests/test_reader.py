@@ -48,9 +48,12 @@ class Read:
             at = start + document["bufferViews"][accessor["bufferView"]]["byteOffset"]
             return np.frombuffer(content, {5126: "<f4", 5125: "<u4"}[accessor["componentType"]], count, at).reshape(-1, width)
 
-        names = {"POSITION": "points", "NORMAL": "normals", "TEXCOORD_0": "places", "COLOR_0": "colors"}
-        return [{"material": material, "corners": values(part["indices"]), **{names[key]: values(number) for key, number in part["attributes"].items()}}
-                for material, part in zip(model["materials"], document["meshes"][0]["primitives"])]
+        names = {"POSITION": "points", "NORMAL": "normals", "TEXCOORD_0": "places", "COLOR_0": "colors", **{f"TEXCOORD_{number}": f"four{number}" for number in range(2, 6)}}
+        result = [{"material": material, "corners": values(part["indices"]), **{names[key]: values(number) for key, number in part["attributes"].items()}}
+                  for material, part in zip(model["materials"], document["meshes"][0]["primitives"])]
+        for part in (part for part in result if "four2" in part):
+            part["home"], part["home_normals"] = (np.concatenate([part[f"four{number}"], part[f"four{number + 1}"]], axis=1)[:, :3] for number in (2, 4))
+        return result
 
     def object(self, name):
         return next(entry for entry in self.scene["objects"] if entry["name"] == name)

@@ -886,16 +886,16 @@ public sealed partial class SceneStage : SubViewport
     /// <summary>Shows a surface with a material made of nodes, or with none as its file has it.</summary>
     private void Dress(Surface surface, ShaderNetwork? network)
     {
-        if (network is null)
+        if (network is null && surface.OfFile is null)
         {
             surface.Material.Shader = surface.Plain;
             return;
         }
 
-        if (surface.Dressed != network)
+        if (surface.Written is null || surface.Dressed != network)
         {
             surface.Dressed = network;
-            surface.Written = NetworkShaders.Write(network, surface.IsBumpy, surface.IsRich);
+            surface.Written = NetworkShaders.Write(surface.OfFile, network, surface.IsBumpy, surface.IsRich, surface.HasHome);
             foreach (var value in surface.Written.Values)
             {
                 surface.Material.SetShaderParameter(value.Name, NetworkShaders.Of(value));
@@ -943,7 +943,7 @@ public sealed partial class SceneStage : SubViewport
                         var made = mesh.SurfaceGetMaterial(surface) as BaseMaterial3D;
                         var material = From(made);
                         material.SetShaderParameter("net_home", new Projection(HomeOf(shape.Box) * place));
-                        body.Surfaces.Add(new Surface(material, material.Shader, made is { NormalEnabled: true }, IsRich(made)));
+                        body.Surfaces.Add(new Surface(material, material.Shader, made is { NormalEnabled: true }, IsRich(made)) { OfFile = SurfaceShelf.Shared?.NetworkOf(made), HasHome = HasHome(mesh, surface) });
                         body.Materials.Add(material);
                         part.SetSurfaceOverrideMaterial(surface, material);
                     }
@@ -1052,8 +1052,11 @@ public sealed partial class SceneStage : SubViewport
     internal static bool IsRich(BaseMaterial3D? made) =>
         made?.ResourceName.StartsWith(UsdModel.MaterialPrefix, StringComparison.Ordinal) == true && (made.EmissionEnabled || !made.TextureRepeat || made.Transparency != BaseMaterial3D.TransparencyEnum.Disabled);
 
+    /// <summary>Whether the points of a surface know where they were in the file.</summary>
+    internal static bool HasHome(Mesh mesh, int surface) => mesh is ArrayMesh array && array.SurfaceGetFormat(surface).HasFlag(Mesh.ArrayFormat.FormatCustom0 | Mesh.ArrayFormat.FormatCustom1);
+
     /// <summary>The material of a file, in a form that looks can change.</summary>
-    private static ShaderMaterial From(BaseMaterial3D? made)
+    internal static ShaderMaterial From(BaseMaterial3D? made)
     {
         var isRich = IsRich(made);
         var isBumpy = made is { NormalEnabled: true };
@@ -1248,6 +1251,12 @@ public sealed partial class SceneStage : SubViewport
         public bool IsBumpy { get; } = isBumpy;
 
         public bool IsRich { get; } = isRich;
+
+        /// <summary>The nodes that its file has for it.</summary>
+        public ShaderNetwork? OfFile { get; init; }
+
+        /// <summary>Whether it knows where its points are in its file.</summary>
+        public bool HasHome { get; init; }
 
         public ShaderNetwork? Dressed { get; set; }
 
