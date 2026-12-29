@@ -8,7 +8,7 @@
 | `Library/` | Walls, projects, GLB files and preferences on disk, checking 3D models from elsewhere, copies for other programs, the wall layout | `Generation/`, `Reading/`, `Scenes/`, `Passes/` |
 | `Grading/` | Color corrections and the connection to Crispen | nothing here |
 | `Passes/` | EXR files, masks as Cryptomatte, and pictures of passes to look at | nothing here |
-| `Scenes/` | What a scene is, its shots, lights and rules, time and keys, how looks combine, undo, presets, cutting out and blending images, writing USD, PDF and the arguments for videos | `Grading/` |
+| `Scenes/` | What a scene is, its shots, lights and rules, mixing lights after rendering, time and keys, how looks combine, undo, presets, cutting out and blending images, writing USD, PDF and the arguments for videos | `Grading/` |
 | `Tracking/` | Statuses, notes, versions of shots, how two differ, which shot uses what, and their files | `Library/`, `Scenes/` |
 | `Agents/` | What agents can ask for and in which form, the MCP server, the socket to the open app, changes to scenes | `Tracking/`, `Scenes/` |
 | `Crawl/` | How the caterpillar walks, rides images and falls | `Library/` (the wall layout) |
@@ -95,6 +95,9 @@ engine, so a Godot type there breaks the build.
   image has there (`LampPicture`). `SceneStage.Split` turns diffuse light and shine into the engine's two numbers.
 - New settings of lights and lamps are null until someone sets them, and the usual value is stored as null: an approval holds a fingerprint of the scene, so
   a setting that is written with every scene would end all approvals.
+- Light is added up first and fitted to a screen last (`LightFitter`): in the stage after all samples, in the mixer (`MixStage`) after all lights. Done the
+  other way round, highlights that move from sample to sample would be cut off and vanish. The mixer shows small pictures of the lights from the graphics
+  card while something changes, and adds up the whole ones from the file when it rests. What it has to know is in the notes of the EXR file (`MixNotes`).
 - `SceneStage` draws the scene for both the canvas and `SceneRenderer`, so a render can't look different. It is linear light
   after the tone mapping, and `print.gdshader` turns it into sRGB.
 - The stage draws only after a change: a few frames that settle, then sixty that are averaged. In each of those the main

@@ -353,7 +353,7 @@ public static class AgentTests
                 {"add": {"asset": "asset", "position": [4, 0, 0]}},
                 {"addLamp": {"kind": "spot", "position": [0, 0, 2], "aimAt": [1, 0, 0], "strength": 3}},
                 {"addLamp": {"kind": "tube", "position": [0, 0, 2], "falloff": 2, "diffuse": 0, "shine": 2, "shadow": 0.5, "image": "asset"}},
-                {"light": {"diffuse": 0.5, "shine": 1, "shadow": 0}},
+                {"light": {"diffuse": 0.5, "shine": 1, "shadow": 0, "sunColor": "FF0000", "fillColor": "ffffff"}},
                 {"shot": {"action": "It rains", "length": 48}}
             ]
             """);
@@ -369,7 +369,7 @@ public static class AgentTests
         Check.Equal(("Vase", LampKind.Spot, 3f), (scene.Find("new0")!.Name, scene.Find("new1")!.Lamp!.Kind, scene.Find("new1")!.Lamp!.Strength), "what was added");
         Check.Equal(Lamp.Of(LampKind.Tube) with { Falloff = 2, Diffuse = 0, Shine = 2, Shadow = 0.5f, Picture = new PictureName("w", "i") }, scene.Find("new2")!.Lamp, "all a lamp can do");
         Check.Equal(1f, scene.Find("new2")!.Placement.Size, "a tube has a size");
-        Check.Equal((0.5f, null, 0f), (scene.Light.SunDiffuse, scene.Light.SunShine, scene.Light.SunShadow), "the main light, where the usual is as if never set");
+        Check.Equal((0.5f, null, 0f, "ff0000", null), (scene.Light.SunDiffuse, scene.Light.SunShine, scene.Light.SunShadow, scene.Light.SunColor, scene.Light.SurroundColor), "the main light, where the usual is as if never set");
         Check.True(Apply(scene, "1", 0, """[{"lamp": {"object": "new2", "image": "none"}}]""").Find("new2")!.Lamp!.Picture is null, "without its image");
         Refused(() => Apply(scene, "1", 0, """[{"lamp": {"object": "new2", "image": "gone"}}]"""));
         Check.Equal((48, "It rains"), (scene.FindShot("1")!.Length, scene.FindShot("1")!.Action), "the shot");

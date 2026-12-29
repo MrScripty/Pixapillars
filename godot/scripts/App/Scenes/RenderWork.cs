@@ -167,6 +167,31 @@ public sealed class RenderWork(Studio studio, SceneRenderer renderer)
         }
     }
 
+    /// <summary>Saves a picture with other lights beside the one it was made from. Returns whether that worked.</summary>
+    public async Task<bool> KeepMixAsync(RenderedPicture from, Godot.Image picture, Grading.Grade grade)
+    {
+        if (Doing is not null || studio.Desk.Project is not { } project)
+        {
+            return false;
+        }
+
+        Tell("Saving the image");
+        try
+        {
+            if (await renderer.KeepAsync(project, $"{Path.GetFileNameWithoutExtension(from.Before)} mix", picture, grade, studio.Closing) is not { } path)
+            {
+                return false;
+            }
+
+            _pictures.Add(new RenderedPicture(path, from.Before));
+            return true;
+        }
+        finally
+        {
+            Tell(null);
+        }
+    }
+
     private void Tell(string? doing)
     {
         Doing = doing;

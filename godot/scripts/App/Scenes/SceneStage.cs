@@ -48,7 +48,11 @@ public sealed partial class SceneStage : SubViewport
     private const int Stride = 37;
     private const float GoldenAngle = 2.3999632f;
 
-    /// <summary>For how many frames the last one before averaging counts, so the picture doesn't jump when that starts.</summary>
+    /// <summary>
+    /// The last frame before averaging only guesses at the light of large lamps. It stays on screen until this many
+    /// others were added up, and isn't one of them. When there are fewer in all, it counts like some of them instead.
+    /// </summary>
+    private const int LeastShown = 8;
     private const int FirstGuess = 3;
 
     /// <summary>How wide the softest main light looks, in degrees.</summary>
@@ -85,6 +89,7 @@ public sealed partial class SceneStage : SubViewport
         RenderTargetUpdateMode = UpdateMode.Disabled,
     };
 
+    private readonly LightFitter _fitter = new();
     private readonly ShaderMaterial _averaging = new() { Shader = GD.Load<Shader>("res://shaders/average.gdshader") };
     private readonly TextureRect _drawn = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
     private readonly SceneAssets _assets;
@@ -125,6 +130,7 @@ public sealed partial class SceneStage : SubViewport
     private IReadOnlyCollection<string>? _alone;
     private bool _plain;
     private bool _isDriven;
+    private bool _hidesHelpers;
     private string? _brushed;
     private bool _showsCut;
     private int _still;
@@ -151,7 +157,11 @@ public sealed partial class SceneStage : SubViewport
         _openSky.SetShaderParameter("ground", new Color("6b6a66"));
         _drawn.Material = _averaging;
         _averaging.SetShaderParameter("bleed", Bleed);
-        AddChild(_average);
+
+        // What is inside another is drawn first: the average takes the last frame of the stage, and the picture takes the average.
+        AddChild(_fitter);
+        _fitter.AddChild(_average);
+        _fitter.Take(_average.GetTexture());
         _average.AddChild(_drawn);
         _drawn.Texture = GetTexture();
         FrameSize = Vector2I.One;
@@ -167,8 +177,6 @@ public sealed partial class SceneStage : SubViewport
             SsilEnabled = true,
             SsilRadius = 2,
             SsilIntensity = 0.8f,
-            TonemapAgxContrast = 1.4f,
-            GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Softlight,
             SsrMaxSteps = 128,
             SdfgiCascades = 6,
             SdfgiUseOcclusion = true,
@@ -190,7 +198,15 @@ public sealed partial class SceneStage : SubViewport
     public event Action? Drawn;
 
     /// <summary>Hides what is only there to work with, for a finished picture.</summary>
-    public bool HidesHelpers { get; set; }
+    public bool HidesHelpers
+    {
+        get => _hidesHelpers;
+        set
+        {
+            _hidesHelpers = value;
+            Smooth();
+        }
+    }
 
     /// <summary>Whether files for the scene are still on their way.</summary>
     public bool IsLoading => _assets.Loading > 0;
@@ -208,6 +224,7 @@ public sealed partial class SceneStage : SubViewport
         set
         {
             _samples = value;
+            Smooth();
             Wake();
         }
     }
@@ -219,14 +236,14 @@ public sealed partial class SceneStage : SubViewport
         set
         {
             Size = value + (Vector2I.One * 2 * Bleed);
-            _average.Size = value;
+            _average.Size = _fitter.Size = value;
             _drawn.Size = value;
             Wake();
         }
     }
 
-    /// <summary>The frame in linear light. It gets better for as long as nothing changes.</summary>
-    public Texture2D Picture => _average.GetTexture();
+    /// <summary>The frame as it is fitted to a screen, in linear light. It gets better for as long as nothing changes.</summary>
+    public Texture2D Picture => _fitter.GetTexture();
 
     /// <summary>Whether the frame is as good as it gets.</summary>
     public bool IsFinished { get; private set; } = true;
@@ -324,8 +341,13 @@ public sealed partial class SceneStage : SubViewport
             }
 
             // The average is one frame behind.
+            _averaging.SetShaderParameter("weight", Weight(_samples + 1));
             _average.RenderTargetUpdateMode = UpdateMode.Once;
-            await Frames.DrawnAsync(screen);
+            await Frames.DrawnAsync(() =>
+            {
+                _fitter.Ask();
+                screen.QueueRedraw();
+            });
         }
         finally
         {
@@ -363,10 +385,18 @@ public sealed partial class SceneStage : SubViewport
         PlaceLamps(sample);
         AimCamera(sample);
         _sample = sample;
-        _averaging.SetShaderParameter("weight", _isLinear ? 1f / (PlaceInBatch(sample) + 1) : sample == 0 ? 1f : 1f / (sample + FirstGuess));
+        _averaging.SetShaderParameter("weight", _isLinear ? 1f / (PlaceInBatch(sample) + 1) : Weight(sample));
         _average.RenderTargetUpdateMode = UpdateMode.Once;
+        if (!_isDriven && (sample < 2 || sample > LeastShown || IsFinished))
+        {
+            _fitter.Ask();
+        }
+
         Drawn?.Invoke();
     }
+
+    /// <summary>How much a frame counts when it is added to the average, which happens during the next sample.</summary>
+    private float Weight(int sample) => sample < 2 ? 1 : _samples > LeastShown ? 1f / (sample - 1) : 1f / (sample + FirstGuess);
 
     /// <summary>The main light shines along its -Z.</summary>
     internal static Basis SunTurn(Lighting light) => Basis.FromEuler(new Vector3(-Mathf.DegToRad(Math.Max(1, light.SunHeight)), Mathf.DegToRad(light.SunTurn), 0));
@@ -993,7 +1023,8 @@ public sealed partial class SceneStage : SubViewport
     {
         var (r, g, b) = Kelvin.ToRgb(light.Warmth);
         var (whiteR, whiteG, whiteB) = Kelvin.ToRgb(6000);
-        return new Color(r / whiteR, g / whiteG, b / whiteB);
+        var color = new Color(r / whiteR, g / whiteG, b / whiteB);
+        return light.SunColor is { } filter ? (color.SrgbToLinear() * new Color(filter).SrgbToLinear()).LinearToSrgb() : color;
     }
 
     /// <summary>What is around the scene as a panorama. It must have been drawn before.</summary>
@@ -1020,13 +1051,14 @@ public sealed partial class SceneStage : SubViewport
         var isSky = light.Behind == Backdrop.Sky;
         var isAround = light.Behind == Backdrop.Surround && around is not null;
         var color = new Color(light.BackdropColor);
+        var filter = new Color(light.SurroundColor ?? LightGain.White).SrgbToLinear();
         foreach (var hidden in new[] { _studioSky, _surroundSky, _openSky })
         {
             hidden.SetShaderParameter("is_hidden", !(isAround || isSky) || !ShowsItself);
             hidden.SetShaderParameter("backdrop", ShowsItself ? color : Colors.Black);
 
             // The engine has a strength for ambient light, but leaves it out when that comes from a sky.
-            hidden.SetShaderParameter("strength", light.Surroundings);
+            hidden.SetShaderParameter("strength", new Vector3(filter.R, filter.G, filter.B) * light.Surroundings);
         }
 
         // The sky keeps its sun in one place while the light moves for soft shadows.
@@ -1048,12 +1080,8 @@ public sealed partial class SceneStage : SubViewport
         var tone = Colors.White.Lerp(new Color(color.R / strongest, color.G / strongest, color.B / strongest), 0.45f);
         _studioSky.SetShaderParameter("tone", new Color(tone.R, tone.G, tone.B));
         _environment.BackgroundEnergyMultiplier = 1;
-        _environment.TonemapMode = light.ExactColors || _isLinear || _brushed is not null ? Godot.Environment.ToneMapper.Linear : Godot.Environment.ToneMapper.Agx;
         _environment.TonemapExposure = _brushed is null ? MathF.Pow(2, light.Exposure) : 1;
-        _environment.GlowEnabled = light.Bloom > 0 && !_isLinear && _brushed is null;
-        _environment.GlowIntensity = 0.4f + light.Bloom;
-        _environment.GlowBloom = light.Bloom * 0.25f;
-        _environment.GlowHdrThreshold = 1.1f - (light.Bloom * 0.5f);
+        _fitter.Fit(light.ExactColors || _brushed is not null, _brushed is null ? light.Bloom : 0);
         _environment.SsrEnabled = backdrop is null && (light.Bounce > 0 || (light.Floor && light.FloorShine > 0.1f));
         _environment.SdfgiEnergy = light.Bounce;
         _environment.SdfgiMinCellSize = CellSize(scene);

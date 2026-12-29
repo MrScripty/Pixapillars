@@ -66,7 +66,7 @@ public sealed partial class ObjectPanel : VBoxContainer
         _lamp = new VBoxContainer().Gap(10).With(
             _lampKind,
             _lampColor,
-            _lampSet.Add("Strength", "How bright the lamp is.", (0, 40), 0.1, 1, lamp => lamp.Strength, (lamp, value) => lamp with { Strength = value }),
+            _lampSet.Add("Strength", "How bright the lamp is.", (0, Lamp.Strongest), 0.1, 1, lamp => lamp.Strength, (lamp, value) => lamp with { Strength = value }),
             _lampSet.Add("Reach", "How far its light goes.", (0.1, 20), 0.1, 1, lamp => lamp.Reach, (lamp, value) => lamp with { Reach = value }),
             _lampSet.Add("Falloff", "How fast it fades with distance. Real light has 2; at 0 it is as bright everywhere up to its reach.", (0, Lamp.MostFalloff), 0.05, 2, lamp => lamp.Falloff ?? Lamp.UsualFalloff, (lamp, value) => lamp with { Falloff = Lamp.Unless(value, Lamp.UsualFalloff) }),
             _spot,

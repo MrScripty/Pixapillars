@@ -279,6 +279,7 @@ Cryptomatte node that is set to Image to pick objects.
 - The main light's shadow on a floor that only catches shadows is part of "Background and glow", since that floor shows the picture behind it.
   The sun in the sky belongs there too, and its light to the surroundings.
 - Depth isn't smoothed at edges, on purpose. Depth, normals, masks and base color are sharp also where the image is out of focus; the light is blurred like the image.
+- Reflections that are more than 32 times as bright as white are held there, or single white dots would be left of them.
 - They show the scene without its glow and color grade, without what is drawn on a shot, and without its fades. A shot that
   shows an image or a video has none.
 - A floor that only catches shadows has depth, normals and a mask, but no color.
@@ -288,6 +289,16 @@ Cryptomatte node that is set to Image to pick objects.
 it should look like, how close it has to stay to the render, and how many versions you want. The render is kept, and you can
 compare the two. The mouse wheel makes a rendered image smaller, or larger down to its pixels; drag with the middle or right button to move
 it, and press **0** to fit the window again. Image models can't be told how much to change, so "Exact" is a request in words and not a guarantee.
+
+**Mix lights**, above an image that was rendered with a picture for each light, is a mixing desk for them. Give each light another brightness and
+color, turn it off or look at it alone, and the image follows at once, without rendering again. **Save image** keeps the mix as another
+image beside the render. **Apply to scene** gives the lights of the scene, or of the shot, the same brightness and color; rendered
+again, 99 of 100 pixels were the same to 3 %. It can be undone there, and doing it twice changes nothing more.
+
+- "Background and glow" can only be changed in the image: what is behind the scene and what shines by itself have no light of their own in it.
+- Where a light can't be as bright in the scene, it gets as bright as it can, and the app says so.
+- It works for the images rendered last, not for videos, for older files or for what an image model painted over; that shows the render's lights.
+- Glow from just outside the image is missing at its edges.
 
 Some things about lights are as far as the engine goes. The main light can't throw an image. Shadows can be made lighter, but not colored.
 In the view a large lamp is a small one with blurred shadows until the view rests; only then, and in rendered images, light comes from all over it.

@@ -62,6 +62,9 @@ public sealed partial class SceneStage
     /// <summary>All the parts of the light in the scene that is shown.</summary>
     internal IReadOnlyList<LightPart> LightParts(Func<string, string> plain) => LightPart.Of(_scene!, plain);
 
+    /// <summary>What to know about those parts for mixing them later.</summary>
+    internal MixNotes MixNotes(Func<string, string> plain) => Scenes.MixNotes.Of(_scene!, plain);
+
     /// <summary>Turns off all light but that of the part that is asked for.</summary>
     private void ShowOnly(LightLayers layers)
     {
@@ -140,13 +143,13 @@ public sealed partial class SceneStage
 
         void Take(int samples)
         {
-            using var image = Picture.GetImage();
+            using var image = _average.GetTexture().GetImage();
             image.Convert(Image.Format.Rgbah);
             add(image.GetData(), (float)samples / _samples);
         }
     }
 
-    /// <summary>Leaves the light as it is, for passes: nothing is made darker to fit a screen, and bright places don't glow.</summary>
+    /// <summary>Adds up the light of all frames exactly, for passes. The picture isn't made anew meanwhile.</summary>
     public bool IsLinear
     {
         get => _isLinear;
@@ -156,12 +159,17 @@ public sealed partial class SceneStage
             {
                 _isLinear = value;
 
-                // It holds back what is much brighter than its neighbours, so the pictures of single lights wouldn't add up.
-                UseTaa = !value;
+                Smooth();
                 Again();
             }
         }
     }
+
+    /// <summary>
+    /// While the user works the engine smooths over time. It holds back what is much brighter than its neighbours, so highlights would
+    /// be missing from finished pictures, and the pictures of single lights wouldn't add up. These have enough frames to be smooth without.
+    /// </summary>
+    private void Smooth() => UseTaa = !_isLinear && (!_hidesHelpers || _samples <= LeastShown);
 
     /// <summary>Gets ready to draw data of the scene that is shown. Returns what has which number, counted from 1.</summary>
     internal IReadOnlyList<MarkedThing> BeginData()

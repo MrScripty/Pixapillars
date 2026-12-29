@@ -41,8 +41,7 @@ public static class ShotChanges
 
         if (before.Light != after.Light)
         {
-            words.Add(before.Light with { Sun = 0, SunHeight = 0, SunTurn = 0, Warmth = 0, Softness = 0, Link = LightLink.Everything }
-                == after.Light with { Sun = 0, SunHeight = 0, SunTurn = 0, Warmth = 0, Softness = 0, Link = LightLink.Everything } ? "another main light" : "other surroundings or light");
+            words.Add(WithoutSun(before.Light) == WithoutSun(after.Light) ? "another main light" : "other surroundings or light");
         }
 
         if (before.Grade != after.Grade)
@@ -151,4 +150,18 @@ public static class ShotChanges
         left.Count == right.Count && left.All(pair => right.TryGetValue(pair.Key, out var other) && other == pair.Value);
 
     private static string Seconds(int frames, Scene scene) => $"{(frames / (double)scene.FrameRate).ToString("0.0", CultureInfo.InvariantCulture)} s";
+
+    private static Lighting WithoutSun(Lighting light) => light with
+    {
+        Sun = 0,
+        SunHeight = 0,
+        SunTurn = 0,
+        Warmth = 0,
+        Softness = 0,
+        Link = LightLink.Everything,
+        SunColor = null,
+        SunDiffuse = null,
+        SunShine = null,
+        SunShadow = null,
+    };
 }

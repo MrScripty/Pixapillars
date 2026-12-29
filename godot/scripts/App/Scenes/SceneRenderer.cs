@@ -67,17 +67,7 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
                 var size = new Vector2I(width, height);
                 using var picture = await DrawAsync(scene, size, cancellationToken);
                 var target = NewFile(project, name, ".png");
-                if (scene.Grade.IsNeutral)
-                {
-                    using var print = await PrintAsync(picture, scene.Grade, size);
-                    await SaveAsync(print, target);
-                }
-                else
-                {
-                    var exr = await Task.Run(() => ToExr(picture), cancellationToken);
-                    await studio.Grader.FinishAsync(exr, scene.Grade, target, cancellationToken);
-                }
-
+                await PrintAsync(picture, scene.Grade, target, cancellationToken);
                 made.Add(target);
                 if (!isCovered && studio.Preferences.Passes is { IsOn: true } passes)
                 {
@@ -371,11 +361,55 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
         await stage.FinishAsync(canvas, cancellationToken);
     }
 
-    /// <summary>The picture as sRGB with 8 bits, by the same shader that shows it on screen.</summary>
-    private async Task<Image> PrintAsync(Image picture, Grade grade, Vector2I size)
+    /// <summary>Saves a picture that is already there, such as one with other lights. Returns its path, or null when something went wrong, which it says.</summary>
+    /// <param name="project">The project it belongs to.</param>
+    /// <param name="name">For its file.</param>
+    /// <param name="picture">In linear light.</param>
+    /// <param name="grade">Its color grading.</param>
+    /// <param name="cancellationToken">Ends it early.</param>
+    public async Task<string?> KeepAsync(Project project, string name, Image picture, Grade grade, CancellationToken cancellationToken)
     {
+        if (IsBusy)
+        {
+            return null;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var target = NewFile(project, name, ".png");
+            await PrintAsync(picture, grade, target, cancellationToken);
+            return target;
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (Exception error) when (error is CrispenException or IOException or UnauthorizedAccessException)
+        {
+            studio.Say($"The picture couldn't be saved. {error.Message.TrimEnd('.')}.");
+            return null;
+        }
+        finally
+        {
+            IsBusy = false;
+            _composer.Rest();
+        }
+    }
+
+    /// <summary>Saves a picture as sRGB with 8 bits. Without a grade the shader makes it that shows it on screen, otherwise Crispen.</summary>
+    private async Task PrintAsync(Image picture, Grade grade, string target, CancellationToken cancellationToken)
+    {
+        if (!grade.IsNeutral)
+        {
+            var exr = await Task.Run(() => ToExr(picture), cancellationToken);
+            await studio.Grader.FinishAsync(exr, grade, target, cancellationToken);
+            return;
+        }
+
         using var texture = ImageTexture.CreateFromImage(picture);
-        return await _composer.ComposeAsync(texture, grade, size, layer => layer.Show(null, 0, 24), canvas);
+        using var print = await _composer.ComposeAsync(texture, grade, picture.GetSize(), layer => layer.Show(null, 0, 24), canvas);
+        await SaveAsync(print, target);
     }
 
     /// <summary>

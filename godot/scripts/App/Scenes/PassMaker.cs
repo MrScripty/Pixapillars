@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Godot;
 using Pixapillars.Passes;
+using Pixapillars.Scenes;
 
 namespace Pixapillars.App;
 
@@ -42,6 +43,7 @@ public sealed class PassMaker(SceneStage stage, SceneCanvas canvas, Func<string,
             channels.AddRange(Color(string.Empty, await LightAsync(new float[size.X * size.Y * PixelStore.Parts], cancel), size.X, ExrKind.Half));
             if (choice.Lights)
             {
+                notes[MixNotes.Name] = stage.MixNotes(PassNames.Plain).Write();
                 var store = lights = new PixelStore(path + ".lights", size.X, size.Y);
                 var light = new float[size.X * size.Y * PixelStore.Parts];
                 foreach (var part in stage.LightParts(PassNames.Plain))

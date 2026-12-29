@@ -31,6 +31,8 @@ public sealed record Lamp(string Color, float Strength, float Reach)
     public const float UsualFalloff = 1.4f;
     public const float MostFalloff = 4;
 
+    public const float Strongest = 40;
+
     /// <summary>The most that the diffuse light or the shine of a light can be raised to.</summary>
     public const float MostShare = 4;
 
@@ -76,7 +78,7 @@ public sealed record Lamp(string Color, float Strength, float Reach)
     public static float? Unless(float value, float usual) => value == usual ? null : value;
 
     [JsonIgnore]
-    public bool IsValid => Sound.IsColor(Color) && Sound.Within(Strength, 0, 40) && Sound.Within(Reach, 0.1f, 100)
+    public bool IsValid => Sound.IsColor(Color) && Sound.Within(Strength, 0, Strongest) && Sound.Within(Reach, 0.1f, 100)
         && Enum.IsDefined(Kind) && Sound.Within(Cone, NarrowestCone, WidestCone) && Sound.Within(Edge, 0, 1) && Link is { IsValid: true }
         && Picture is null or { Wall.Length: > 0, Image.Length: > 0 } && AreShares(Diffuse, Shine, Shadow) && Sound.Within(Falloff ?? 0, 0, MostFalloff);
 

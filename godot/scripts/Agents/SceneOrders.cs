@@ -43,7 +43,7 @@ public static class SceneOrders
     private static readonly Field[] LampFields =
     [
         new("color", new Paint()),
-        new("strength", new Amount(0, 40)),
+        new("strength", new Amount(0, Lamp.Strongest)),
         new("reach", new Amount(0.1, 100, "How far its light goes")),
         new("cone", new Amount(Lamp.NarrowestCone, Lamp.WidestCone, "For a spot: its angle in degrees")),
         new("edge", new Amount(0, 1, "For a spot: how gradually its light ends")),
@@ -78,13 +78,15 @@ public static class SceneOrders
             new Field("lamp", new Fields([new Field("object", ObjectName, IsNeeded: true), .. LampFields], "Changes a lamp")),
             new Field("light", new Fields(
             [
-                new Field("sun", new Amount(0, 8, "Strength of the main light")),
+                new Field("sun", new Amount(0, Lighting.StrongestSun, "Strength of the main light")),
                 new Field("sunTurn", new Amount(-360, 360, "Where it comes from around the scene, in degrees. 0 is from the front")),
                 new Field("sunHeight", new Amount(0, 90, "Degrees above the floor")),
                 new Field("warmth", new Amount(1500, 15000, "Its color temperature in Kelvin")),
+                new Field("sunColor", new Paint("A color its light goes through. ffffff is none")),
                 new Field("softness", new Amount(0, 1, "Of its shadows")),
                 .. ShareFields,
-                new Field("fill", new Amount(0, 4, "Light from all around")),
+                new Field("fill", new Amount(0, Lighting.StrongestSurroundings, "Light from all around")),
+                new Field("fillColor", new Paint("A color that light goes through. ffffff is none")),
                 new Field("bounce", new Amount(0, 2, "Light that surfaces throw on each other")),
                 new Field("exposure", new Amount(-4, 4, "In stops")),
                 new Field("bloom", new Amount(0, 1, "Light spilling from bright places")),
@@ -456,7 +458,9 @@ public static class SceneOrders
             SunHeight = what.Number("sunHeight") ?? light.SunHeight,
             Warmth = what.Number("warmth") ?? light.Warmth,
             Softness = what.Number("softness") ?? light.Softness,
+            SunColor = what.Text("sunColor") is { } sunColor ? LightGain.Unless(sunColor) : light.SunColor,
             Surroundings = what.Number("fill") ?? light.Surroundings,
+            SurroundColor = what.Text("fillColor") is { } fillColor ? LightGain.Unless(fillColor) : light.SurroundColor,
             Bounce = what.Number("bounce") ?? light.Bounce,
             Exposure = what.Number("exposure") ?? light.Exposure,
             Bloom = what.Number("bloom") ?? light.Bloom,
