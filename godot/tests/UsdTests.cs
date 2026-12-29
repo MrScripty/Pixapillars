@@ -89,6 +89,20 @@ public static class UsdTests
         Has(Scene(Empty with { Lights = [light with { Cone = 40, Edge = 0.5f }] }), "shaping:cone:angle = 20");
         Has(Scene(Empty with { Lights = [light with { Kind = UsdLightKind.Rectangle }] }), "inputs:width = 2");
         Check.True(!Scene(Empty with { Lights = [light] }).Contains("ShapingAPI", StringComparison.Ordinal), "a bulb has no cone");
+        var plain = Scene(Empty with { Lights = [light] });
+        Check.True(!plain.Contains("inputs:diffuse =", StringComparison.Ordinal) && !plain.Contains("ShadowAPI", StringComparison.Ordinal), "nothing is said that is usual");
+        var disc = Scene(Empty with { Lights = [light with { Kind = UsdLightKind.Disc, Sides = Vector2.One, HasShadow = false, Diffuse = 0, Specular = 2 }] });
+        Has(disc, "def DiskLight");
+        Has(disc, "inputs:radius = 0.5");
+        Has(disc, "\"ShadowAPI\"");
+        Has(disc, "inputs:shadow:enable = 0");
+        Has(disc, "inputs:diffuse = 0");
+        Has(disc, "inputs:specular = 2");
+        var tube = Scene(Empty with { Lights = [light with { Kind = UsdLightKind.Tube, Sides = new Vector2(2, 0.1f) }] });
+        Has(tube, "def CylinderLight");
+        Has(tube, "inputs:length = 2");
+        Has(tube, "inputs:radius = 0.05");
+        Has(Scene(Empty with { Lights = [light with { Kind = UsdLightKind.Rectangle, File = "textures/a.png" }] }), "inputs:texture:file = @./textures/a.png@");
         return Task.CompletedTask;
     }
 

@@ -31,6 +31,15 @@ public static class SceneOrders
         new("glow", new Amount(0, 8, "Light of its own")),
     ];
 
+    private const string NoImage = "none";
+
+    private static readonly Field[] ShareFields =
+    [
+        new("diffuse", new Amount(0, Lamp.MostShare, "How much of it surfaces scatter, where 1 is usual")),
+        new("shine", new Amount(0, Lamp.MostShare, "How strong it shows in what shines, where 1 is usual")),
+        new("shadow", new Amount(0, 1, "How dark its shadows are. 0 is none")),
+    ];
+
     private static readonly Field[] LampFields =
     [
         new("color", new Paint()),
@@ -39,6 +48,9 @@ public static class SceneOrders
         new("cone", new Amount(Lamp.NarrowestCone, Lamp.WidestCone, "For a spot: its angle in degrees")),
         new("edge", new Amount(0, 1, "For a spot: how gradually its light ends")),
         new("aimAt", new Three(-10_000, 10_000, "A place it is turned to")),
+        new("falloff", new Amount(0, Lamp.MostFalloff, "How fast it fades with distance. Real light has 2, usual here is 1.4, and 0 is as bright everywhere up to its reach")),
+        .. ShareFields,
+        new("image", new Words(200, $"An asset whose image a bulb or a spot throws, and a panel, a disc or a tube shines with. {NoImage} takes it away")),
     ];
 
     private static readonly Form ObjectName = new Words(200, ObjectAbout);
@@ -71,6 +83,7 @@ public static class SceneOrders
                 new Field("sunHeight", new Amount(0, 90, "Degrees above the floor")),
                 new Field("warmth", new Amount(1500, 15000, "Its color temperature in Kelvin")),
                 new Field("softness", new Amount(0, 1, "Of its shadows")),
+                .. ShareFields,
                 new Field("fill", new Amount(0, 4, "Light from all around")),
                 new Field("bounce", new Amount(0, 2, "Light that surfaces throw on each other")),
                 new Field("exposure", new Amount(-4, 4, "In stops")),
@@ -112,7 +125,7 @@ public static class SceneOrders
             ], "Puts an asset of the project in the scene")),
             new Field("addLamp", new Fields(
             [
-                new Field("kind", new Choice(["bulb", "spot", "panel"]), IsNeeded: true),
+                new Field("kind", new Choice(["bulb", "spot", "panel", "disc", "tube"], "A tube lies along its X axis"), IsNeeded: true),
                 new Field("name", new Words(100)),
                 new Field("position", new Three(-10_000, 10_000), IsNeeded: true),
                 new Field("size", new Amount(Placement.Smallest, Placement.Largest, "Larger ones have softer shadows")),
@@ -351,7 +364,7 @@ public static class SceneOrders
             var position = Axes.Stored(what.Triple("position")!.Value);
             var turn = what.Triple("aimAt") is { } target ? Scenes.Aim.From(position, Axes.Stored(target)) : default;
             return Put(
-                new Piece(NewId(), what.Text("name") ?? $"{kind}", PieceKind.Lamp, new Placement(position, turn, what.Number("size") ?? (kind == LampKind.Panel ? 1 : 0.15f))) { Lamp = Of(Lamp.Of(kind), what) },
+                new Piece(NewId(), what.Text("name") ?? $"{kind}", PieceKind.Lamp, new Placement(position, turn, what.Number("size") ?? (Lamp.Of(kind).IsWide ? 1 : 0.15f))) { Lamp = Of(Lamp.Of(kind), what) },
                 what);
         }
 
@@ -414,8 +427,18 @@ public static class SceneOrders
             };
         }
 
-        private static Lamp Of(Lamp lamp, JsonElement what) => lamp with
+        private Lamp Of(Lamp lamp, JsonElement what) => lamp with
         {
+            Falloff = what.Number("falloff") is { } falloff ? Lamp.Unless(falloff, Lamp.UsualFalloff) : lamp.Falloff,
+            Diffuse = what.Number("diffuse") is { } diffuse ? Lamp.Unless(diffuse, 1) : lamp.Diffuse,
+            Shine = what.Number("shine") is { } shine ? Lamp.Unless(shine, 1) : lamp.Shine,
+            Shadow = what.Number("shadow") is { } shadow ? Lamp.Unless(shadow, 1) : lamp.Shadow,
+            Picture = what.Text("image") switch
+            {
+                null => lamp.Picture,
+                NoImage => null,
+                { } name => Assets(name)?.Picture ?? throw new AgentException($"The project has no asset \"{name}\". list_assets lists them."),
+            },
             Color = what.Text("color")?.ToLowerInvariant() ?? lamp.Color,
             Strength = what.Number("strength") ?? lamp.Strength,
             Reach = what.Number("reach") ?? lamp.Reach,
@@ -426,6 +449,9 @@ public static class SceneOrders
         private static Lighting Of(Lighting light, JsonElement what) => light with
         {
             Sun = what.Number("sun") ?? light.Sun,
+            SunDiffuse = what.Number("diffuse") is { } diffuse ? Lamp.Unless(diffuse, 1) : light.SunDiffuse,
+            SunShine = what.Number("shine") is { } shine ? Lamp.Unless(shine, 1) : light.SunShine,
+            SunShadow = what.Number("shadow") is { } shadow ? Lamp.Unless(shadow, 1) : light.SunShadow,
             SunTurn = what.Number("sunTurn") ?? light.SunTurn,
             SunHeight = what.Number("sunHeight") ?? light.SunHeight,
             Warmth = what.Number("warmth") ?? light.Warmth,

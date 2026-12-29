@@ -287,28 +287,46 @@ public static class UsdWriter
     private static void WriteLight(TextWriter to, string name, UsdLight light, Dictionary<string, List<string>> paths)
     {
         const string Inside = "            ";
-        var type = light.Kind switch { UsdLightKind.Sun => "DistantLight", UsdLightKind.Rectangle => "RectLight", _ => "SphereLight" };
+        var type = light.Kind switch { UsdLightKind.Sun => "DistantLight", UsdLightKind.Rectangle => "RectLight", UsdLightKind.Disc => "DiskLight", UsdLightKind.Tube => "CylinderLight", _ => "SphereLight" };
         to.Write($"        def {type} \"{name}\" (\n            displayName = {Quote(light.Name)}\n");
-        if (light.Cone is not null)
+        string[] more = [.. light.Cone is null ? Array.Empty<string>() : ["ShapingAPI"], .. light.HasShadow ? Array.Empty<string>() : ["ShadowAPI"]];
+        if (more.Length > 0)
         {
-            to.Write("            prepend apiSchemas = [\"ShapingAPI\"]\n");
+            to.Write($"            prepend apiSchemas = [{string.Join(", ", more.Select(schema => $"\"{schema}\""))}]\n");
         }
 
         to.Write("        )\n        {\n");
         WritePlace(to, light.Place, Inside);
 
-        // Normalized, so the strength doesn't depend on the size. A ball sends its light to all sides, the others to one.
-        var strength = light.Strength * MathF.PI * (light.Kind == UsdLightKind.Ball ? 4 : 1);
+        // Normalized, so the strength doesn't depend on the size. A ball sends its light to all sides, a tube around itself, the others to one side.
+        var strength = light.Strength * MathF.PI * light.Kind switch { UsdLightKind.Ball => 4, UsdLightKind.Tube => MathF.PI, _ => 1 };
         to.Write($"{Inside}color3f inputs:color = {Text(light.Color)}\n{Inside}float inputs:intensity = {Number(strength)}\n{Inside}bool inputs:normalize = 1\n");
         to.Write(light.Kind switch
         {
             UsdLightKind.Sun => $"{Inside}float inputs:angle = {Number(light.Size)}\n",
             UsdLightKind.Ball => $"{Inside}float inputs:radius = {Number(light.Size)}\n",
+            UsdLightKind.Disc => $"{Inside}float inputs:radius = {Number(MathF.Sqrt(light.Sides.X * light.Sides.Y) / 2)}\n",
+            UsdLightKind.Tube => $"{Inside}float inputs:length = {Number(light.Sides.X)}\n{Inside}float inputs:radius = {Number(light.Sides.Y / 2)}\n",
             _ => $"{Inside}float inputs:width = {Number(light.Sides.X)}\n{Inside}float inputs:height = {Number(light.Sides.Y)}\n",
         });
         if (light.Cone is { } cone)
         {
             to.Write($"{Inside}float inputs:shaping:cone:angle = {Number(cone / 2)}\n{Inside}float inputs:shaping:cone:softness = {Number(light.Edge)}\n");
+        }
+
+        if (light.File is { } file)
+        {
+            to.Write($"{Inside}asset inputs:texture:file = {Asset(file)}\n");
+        }
+
+        if (light.Diffuse != 1 || light.Specular != 1)
+        {
+            to.Write($"{Inside}float inputs:diffuse = {Number(light.Diffuse)}\n{Inside}float inputs:specular = {Number(light.Specular)}\n");
+        }
+
+        if (!light.HasShadow)
+        {
+            to.Write($"{Inside}bool inputs:shadow:enable = 0\n");
         }
 
         if (light.Link.Mode != LinkMode.Everything)

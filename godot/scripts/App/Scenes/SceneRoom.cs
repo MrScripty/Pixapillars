@@ -109,7 +109,7 @@ public sealed partial class SceneRoom : Control
         _canvas.Cover(_review.Pins);
         _pages =
         [
-            Page(new ObjectPanel(_desk, _canvas, popovers, new ImageFields(studio, popovers, work), new RedrawField(studio, guide, work))),
+            Page(new ObjectPanel(studio, _canvas, popovers, new ImageFields(studio, popovers, work), new RedrawField(studio, guide, work))),
             Page(new LookPanel(_desk, popovers)),
             Page(_light),
             Page(new GradePanel(_desk, studio.Grader)),
@@ -125,6 +125,8 @@ public sealed partial class SceneRoom : Control
             ("Bulb", "lamp", () => _desk.AddLamp(LampKind.Bulb)),
             ("Spot", "spot", () => _desk.AddLamp(LampKind.Spot)),
             ("Panel", "panel", () => _desk.AddLamp(LampKind.Panel)),
+            ("Disc", "disc", () => _desk.AddLamp(LampKind.Disc)),
+            ("Tube", "tube", () => _desk.AddLamp(LampKind.Tube)),
         ]);
         var listScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }.Grow(vertical: true);
         listScroll.AddChild(Layouts.Pad(new SceneList(_desk), 0, 0, 8, 8).Grow());

@@ -1,5 +1,4 @@
 using Godot;
-using Pixapillars.Library;
 using Pixapillars.Scenes;
 using Pixapillars.Ui;
 
@@ -47,6 +46,9 @@ public sealed partial class LightPanel : VBoxContainer
                 Slider("Strength", "How bright it is.", (0, 8), light => light.Sun, (light, value) => light with { Sun = value }),
                 Slider("Warmth", "In Kelvin: a candle has 1900, daylight 5600, a blue sky 10000.", (1500, 15000), light => light.Warmth, (light, value) => light with { Warmth = value }, 50),
                 Slider("Softness", "Soft shadows of a large lamp or hard ones of a small one.", (0, 1), light => light.Softness, (light, value) => light with { Softness = value }),
+                Slider("Diffuse light", "How much of it surfaces scatter. At 0 it only shows in what shines.", (0, Lamp.MostShare), light => light.SunDiffuse ?? 1, (light, value) => light with { SunDiffuse = Lamp.Unless(value, 1) }),
+                Slider("Shine", "How strong it shows in what shines.", (0, Lamp.MostShare), light => light.SunShine ?? 1, (light, value) => light with { SunShine = Lamp.Unless(value, 1) }),
+                Slider("Shadows", "How dark its shadows are. At 0 it throws none.", (0, 1), light => light.SunShadow ?? 1, (light, value) => light with { SunShadow = Lamp.Unless(value, 1) }),
                 _link),
             Sections.Section(
                 "Surroundings",
@@ -97,31 +99,8 @@ public sealed partial class LightPanel : VBoxContainer
         string label, string help, (double, double) range, Func<Lighting, float> get, Func<Lighting, float, Lighting> set, double step = 0.01) =>
         _sliders.Add(label, help, range, step, step < 1 ? 2 : 0, get, set);
 
-    /// <summary>Offers all images of the project.</summary>
-    private void ChoosePicture(Control anchor)
-    {
-        const int Columns = 4;
-        const float Edge = 60;
-        var grid = new GridContainer { Columns = Columns };
-        foreach (var image in _desk.Project!.Images.Reverse())
-        {
-            var tile = new PictureTile(_studio, image, Edge, asImage: true) { AccessibilityName = $"Image {image.Number}" };
-            tile.Pressed += () =>
-            {
-                _popovers.Close();
-                _desk.ChangeLight(light => light with { Behind = Backdrop.Picture, BackdropPicture = new PictureName(image.Wall.Id, image.Id) });
-            };
-            grid.AddChild(tile);
-        }
-
-        if (grid.GetChildCount() == 0)
-        {
-            _popovers.Open(anchor, Layouts.Pad(Layouts.Paragraph("Add images to a group of this project first."), 8, 8, 8, 8), null, GroupMenu.Width);
-            return;
-        }
-
-        _popovers.Open(anchor, Layouts.Pad(grid, 6, 6, 6, 6), (Control)grid.GetChild(0), (Columns * (Edge + 4)) + 32);
-    }
+    private void ChoosePicture(Control anchor) => PictureMenu.Open(
+        _studio, _popovers, anchor, picture => _desk.ChangeLight(light => light with { Behind = Backdrop.Picture, BackdropPicture = picture }));
 
     /// <summary>Adds a panorama and lights the scene with it.</summary>
     public Task UsePanoramaAsync(string path) => _surround.AddAsync(path);
