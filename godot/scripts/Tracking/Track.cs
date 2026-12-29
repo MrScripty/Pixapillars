@@ -12,6 +12,9 @@ public sealed record Track
 {
     public const int LongestKey = 200;
     public const int MostVersions = 20_000;
+
+    /// <summary>As many as Fire Moss reads.</summary>
+    public const int MostNotes = 2000;
     private const int MostStatuses = 100_000;
 
     public static Track Empty { get; } = new();
@@ -25,8 +28,13 @@ public sealed record Track
     /// <summary>In the order they were kept.</summary>
     public IReadOnlyList<ShotVersion> Versions { get; init; } = [];
 
+    /// <summary>By their identifiers. The name of this field and what is in it are those of Fire Moss.</summary>
+    [JsonPropertyName("comments")]
+    public IReadOnlyDictionary<string, Note> Notes { get; init; } = new Dictionary<string, Note>();
+
     [JsonIgnore]
     public bool IsValid => AreValid(Shots) && AreValid(Assets)
+        && Notes is { Count: <= MostNotes } && Notes.All(pair => pair.Value is { IsValid: true } note && note.Id == pair.Key)
         && Versions is { Count: <= MostVersions } && Versions.All(version => version is { IsValid: true }) && Versions.DistinctBy(version => version.Id).Count() == Versions.Count;
 
     public IReadOnlyList<ShotVersion> VersionsOf(ShotName shot) => Versions.Where(version => version.Of == shot).ToArray();
@@ -57,6 +65,90 @@ public sealed record Track
         var number = VersionsOf(shot).Select(version => version.Number).Append(0).Max() + 1;
         var version = new ShotVersion(id, shot.Scene, shot.Shot, number, print, by, at) { Words = words[..Math.Min(words.Length, ShotVersion.LongestWords)] };
         return this with { Versions = [.. Versions, version] };
+    }
+
+    /// <summary>Pins a new note.</summary>
+    public Track AddNote(string id, NoteAnchor anchor, string about, string text, Author by, DateTimeOffset at)
+    {
+        if (Notes.Count >= MostNotes)
+        {
+            throw new TrackingException($"A project can have {MostNotes:N0} notes. Delete some that are resolved.");
+        }
+
+        about = about.ReplaceLineEndings(" ").Trim();
+        var number = Notes.Values.Select(note => note.Number).Append(0).Max() + 1;
+        return With(new Note(id, number, anchor, new NotePlace(0, 0), about[..Math.Min(about.Length, Note.LongestAbout)], [Message(id, text, by, at)]));
+    }
+
+    /// <summary>Adds an answer. When a person answers a note that was resolved, it is open again.</summary>
+    public Track Reply(string note, string id, string text, Author by, DateTimeOffset at)
+    {
+        var found = Find(note);
+        if (found.Messages.Count >= Note.MostMessages)
+        {
+            throw new TrackingException($"A note can have {Note.MostMessages} messages. Begin a new one.");
+        }
+
+        return With(found with { Messages = [.. found.Messages, Message(id, text, by, at)], Resolved = by.IsAgent ? found.Resolved : null });
+    }
+
+    /// <summary>Changes the words of a message. Only its author can.</summary>
+    public Track Edit(string note, string message, string text, Author by)
+    {
+        var (found, old) = Find(note, message);
+        if (old.By != by.Id)
+        {
+            throw new TrackingException("Only who wrote it can change it.");
+        }
+
+        return old.Text == Clean(text) ? this : With(found with { Messages = found.Messages.Select(other => other.Id == message ? other with { Text = Clean(text), Edited = true } : other).ToArray() });
+    }
+
+    /// <summary>Empties a message, or takes the note away with its last one. People can also delete what an agent wrote.</summary>
+    public Track Delete(string note, string message, Author by)
+    {
+        var (found, old) = Find(note, message);
+        if (old.By != by.Id && (by.IsAgent || !old.IsAgent))
+        {
+            throw new TrackingException("Only who wrote it can delete it.");
+        }
+
+        var next = found with { Messages = found.Messages.Select(other => other.Id == message ? other with { Text = string.Empty, Deleted = true, Edited = false } : other).ToArray() };
+        return next.Messages.All(other => other.Deleted) ? this with { Notes = Notes.Where(pair => pair.Key != note).ToDictionary() } : With(next);
+    }
+
+    /// <summary>Says that a note is done, or open again. That is up to people, since they see whether it is what they meant.</summary>
+    public Track Resolve(string note, bool isResolved, Author by, DateTimeOffset at)
+    {
+        if (by.IsAgent)
+        {
+            throw new TrackingException("Only a person can resolve a note. Reply to it instead.");
+        }
+
+        return With(Find(note) with { Resolved = isResolved ? new NoteResolved(by.Name, at.ToUnixTimeMilliseconds()) : null });
+    }
+
+    private static string Clean(string text)
+    {
+        text = text.ReplaceLineEndings("\n").Trim();
+        return text.Length == 0 ? throw new TrackingException("A note needs some words.")
+            : text.Length > NoteMessage.LongestText ? throw new TrackingException($"A message can have {NoteMessage.LongestText:N0} characters.")
+            : text;
+    }
+
+    private static NoteMessage Message(string id, string text, Author by, DateTimeOffset at) =>
+        new(id, by.Id, by.Name, $"#{by.Color}", Clean(text), at.ToUnixTimeMilliseconds()) { IsAgent = by.IsAgent };
+
+    private Track With(Note note) => note.IsValid
+        ? this with { Notes = new Dictionary<string, Note>(Notes) { [note.Id] = note } }
+        : throw new TrackingException("This place can't have a note.");
+
+    private Note Find(string note) => Notes.GetValueOrDefault(note) ?? throw new TrackingException("This note isn't there any more.");
+
+    private (Note Note, NoteMessage Message) Find(string note, string message)
+    {
+        var found = Find(note);
+        return (found, found.Messages.FirstOrDefault(other => other.Id == message && !other.Deleted) ?? throw new TrackingException("This message isn't there any more."));
     }
 
     private static (Progress, bool) Now(StatusRecord? status, string print) => status switch

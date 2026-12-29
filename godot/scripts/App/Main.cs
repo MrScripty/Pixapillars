@@ -78,6 +78,9 @@ public partial class Main : Control
 
         switch (key.Keycode)
         {
+            case Key.Enter or Key.KpEnter when GetViewport().GuiGetFocusOwner()?.IsInGroup(NotesPanel.Sends) == true:
+                // The words of a note are sent with it.
+                return;
             case Key.Enter or Key.KpEnter:
                 _runBar.Toggle();
                 break;
@@ -202,6 +205,7 @@ public partial class Main : Control
         _viewer.ShotAsked += ShowShot;
         track.ShotAsked += ShowShot;
         track.AssetAsked += ShowAsset;
+        track.NoteAsked += ShowNote;
         _header.LookDevAsked += anchor => LookDevMenu.Open(_studio, popovers, anchor, [], OpenScene);
         _viewer.LookDevAsked += (anchor, images) => LookDevMenu.Open(_studio, popovers, anchor, images, OpenScene);
         _selection.LookDevAsked += (anchor, images) => LookDevMenu.Open(_studio, popovers, anchor, images, (project, scene, chosen) =>
@@ -251,6 +255,32 @@ public partial class Main : Control
             }
 
             _room.GoTo(shot.Id);
+        }
+
+        void ShowNote(Library.Project project, Tracking.Note note)
+        {
+            var scene = project.Scenes.FirstOrDefault(scene => scene.Id == note.Anchor.Scene);
+            if (scene is not null && (note.Anchor.OfShot is not { } name || scene.FindShot(name.Shot) is not null))
+            {
+                track.Close();
+                _viewer.Close();
+                if (_studio.Desk.Whole?.Id != scene.Id)
+                {
+                    _room.Close();
+                    _room.Open(project, scene, []);
+                }
+
+                _room.GoTo(note);
+            }
+            else if (note.Anchor.OfImage is { } id && _studio.Tracker.FindImage(id) is { } image)
+            {
+                ShowAsset(project, image);
+                _viewer.Choose(note);
+            }
+            else
+            {
+                _studio.Say("What this note is about isn't there any more.");
+            }
         }
 
         void ShowAsset(Library.Project project, GalleryImage image)

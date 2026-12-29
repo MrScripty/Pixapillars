@@ -30,6 +30,12 @@ public static class TrackTests
         ("a shot uses what it shows, and says what is outside the picture", Uses),
         ("a moving camera uses what it passes", UsesOverTime),
         ("versions of an image are one asset", AssetKeys),
+        ("a note is about a spot, and has replies", Notes),
+        ("people resolve notes, and agents only reply", NoteRights),
+        ("only the author changes what they wrote", NoteAuthors),
+        ("notes can be filtered", NoteFilters),
+        ("a note can't be about nothing", NoteAnchors),
+        ("notes are written as Fire Moss reads them", FireMossForm),
         ("tracking survives a restart", Restart),
         ("tracking that can't be read is left alone", Unreadable),
     ];
@@ -247,6 +253,109 @@ public static class TrackTests
 
         void Says(string words, Scene after) => Check.Equal(words, string.Join("; ", ShotChanges.Between(before, ShotStill.Of(after, after.Shots[0]))), words);
     }
+
+    private static NoteAnchor AtFrame => new() { Kind = NoteAnchor.Time, Item = "1", Scene = "s", Seconds = 0.5, Frame = 12, Area = new NoteArea(0.25, 0.75), Print = "x" };
+
+    private static NoteAnchor OnPicture => new() { Kind = NoteAnchor.Point, Item = "image1", Area = NoteArea.Whole };
+
+    private static NoteAnchor OnObject => new() { Kind = NoteAnchor.Spot, Item = "image1", X = 0.1, Y = -0.2, Z = 3, View = new NoteView(0.3, 0.2, 1), Scene = "s", Shot = "1", Piece = "a" };
+
+    private static Track Noted => Track.Empty.AddNote("n1", AtFrame, "Front, frame 12", " The spout is \r\n too long ", Person, Now)
+        .AddNote("n2", OnPicture, "A teapot", "Warmer", Agent, Now).AddNote("n3", OnObject, "Teapot in Front", "A crack here", Person, Now);
+
+    private static Task Notes()
+    {
+        var track = Noted.Reply("n1", "r1", "Shortened it", Agent, Now.AddMinutes(1));
+        var note = track.Notes["n1"];
+        Check.Equal("The spout is \n too long", note.Opening.Text, "words");
+        Check.Equal("Shortened it", note.Latest.Text, "reply");
+        Check.Equal("1 2 3", string.Join(' ', track.Notes.Values.Select(other => other.Number)), "numbers");
+        Check.Equal(Front, note.Anchor.OfShot!.Value, "its shot");
+        Check.Equal(Front, track.Notes["n3"].Anchor.OfShot!.Value, "the shot in which an object was pointed at");
+        Check.True(note.Anchor.OfImage is null && track.Notes["n3"].Anchor.OfImage == "image1", "its image");
+        Check.True(track.IsValid, "valid");
+        return Task.CompletedTask;
+    }
+
+    private static async Task NoteRights()
+    {
+        await Check.Throws<TrackingException>(() => Task.FromResult(Noted.Resolve("n1", true, Agent, Now)), "an agent");
+        var done = Noted.Resolve("n1", true, Person, Now);
+        Check.Equal("Someone", done.Notes["n1"].Resolved!.Name, "resolved");
+        Check.True(done.Reply("n1", "r", "Thanks", Agent, Now).Notes["n1"].Resolved is not null, "an agent's reply doesn't open it");
+        Check.True(done.Reply("n1", "r", "Not yet", Person, Now).Notes["n1"].Resolved is null, "a person's does");
+        Check.True(done.Resolve("n1", false, Person, Now).Notes["n1"].Resolved is null, "open again");
+    }
+
+    private static async Task NoteAuthors()
+    {
+        var track = Noted.Reply("n1", "r1", "Done", Agent, Now);
+        var other = Person with { Id = "q" };
+        Check.True(track.Edit("n1", "n1", "Shorter", Person).Notes["n1"].Opening is { Text: "Shorter", Edited: true }, "their own");
+        Check.True(!track.Edit("n1", "n1", "The spout is \n too long", Person).Notes["n1"].Opening.Edited, "the same words");
+        await Check.Throws<TrackingException>(() => Task.FromResult(track.Edit("n1", "n1", "x", other)), "someone else's");
+        await Check.Throws<TrackingException>(() => Task.FromResult(track.Delete("n1", "n1", other)), "deleting someone else's");
+        await Check.Throws<TrackingException>(() => Task.FromResult(track.Delete("n1", "n1", Agent)), "an agent deleting a person's");
+        var left = track.Delete("n1", "n1", Person);
+        Check.Equal("Done", left.Notes["n1"].Opening.Text, "a reply stays");
+        Check.True(left.IsValid, "valid");
+        Check.True(!left.Delete("n1", "r1", Person).Notes.ContainsKey("n1"), "gone with the last message, which a person can delete though an agent wrote it");
+        foreach (var text in new[] { "  ", new string('x', NoteMessage.LongestText + 1) })
+        {
+            await Check.Throws<TrackingException>(() => Task.FromResult(track.Reply("n1", "r2", text, Person, Now)), "words");
+        }
+
+        await Check.Throws<TrackingException>(() => Task.FromResult(track.Reply("gone", "r2", "x", Person, Now)), "a deleted note");
+    }
+
+    private static Task NoteFilters()
+    {
+        var track = Noted.Reply("n1", "r1", "Done", Agent, Now).Resolve("n3", true, Person, Now);
+        Shows("n1 n2", new NoteFilter(), "open");
+        Shows("n3", new NoteFilter { Resolved = true }, "resolved");
+        Shows("n1 n2", new NoteFilter { Resolved = null, LastByAgent = true }, "an agent had the last word");
+        Shows("n3", new NoteFilter { Resolved = null, LastByAgent = false }, "a person had");
+        Shows("n1", new NoteFilter { Text = "SPOUT long" }, "words");
+        Shows("n2", new NoteFilter { Text = "#2" }, "a number");
+        return Task.CompletedTask;
+
+        void Shows(string ids, NoteFilter filter, string what) => Check.Equal(ids, string.Join(' ', track.Notes.Values.Where(filter.Has).Select(note => note.Id)), what);
+    }
+
+    private static async Task NoteAnchors()
+    {
+        foreach (var anchor in new[]
+        {
+            AtFrame with { Kind = "cell" }, AtFrame with { Scene = null }, AtFrame with { Seconds = null }, AtFrame with { Seconds = double.NaN }, AtFrame with { Area = new NoteArea(2, 0) }, AtFrame with { Frame = -1 },
+            AtFrame with { Item = new string('x', 65) }, OnPicture with { Area = null }, OnObject with { X = null }, OnObject with { Y = double.PositiveInfinity }, OnObject with { View = null }, OnObject with { View = new NoteView(0, 2, 1) },
+        })
+        {
+            await Check.Throws<TrackingException>(() => Task.FromResult(Track.Empty.AddNote("n", anchor, string.Empty, "x", Person, Now)), anchor.ToString());
+        }
+    }
+
+    /// <summary>The names and units that its thread.ts asks for.</summary>
+    private static Task FireMossForm() => InFolder(async folder =>
+    {
+        var store = new TrackStore(folder);
+        var track = Noted.Resolve("n3", true, Person, Now);
+        await store.SaveAsync("p", track, CancellationToken.None);
+        using var json = System.Text.Json.JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(store.FolderOf("p"), "track.json")));
+        var notes = json.RootElement.GetProperty("track").GetProperty("comments");
+        var note = notes.GetProperty("n1");
+        Check.Equal("time 1 0.5 0.25 0.75 0 0", Values(note.GetProperty("anchor"), "kind", "item", "time") + " " + Values(note.GetProperty("anchor").GetProperty("area"), "x", "y", "w", "h"), "a frame");
+        Check.Equal("0 0", Values(note.GetProperty("place"), "x", "y"), "place");
+        Check.Equal("Front, frame 12", note.GetProperty("about").GetString()!, "about");
+        Check.Equal("n1 p Someone #ffb224 86400000 False False", Values(note.GetProperty("messages")[0], "id", "by", "name", "color", "at", "edited", "deleted"), "message");
+        Check.Equal("spot 0.1 -0.2 3", Values(notes.GetProperty("n3").GetProperty("anchor"), "kind", "x", "y", "z"), "an object");
+        Check.Equal("0.3 0.2 1", Values(notes.GetProperty("n3").GetProperty("anchor").GetProperty("view"), "yaw", "pitch", "distance"), "its view");
+        Check.Equal("Someone 86400000", Values(notes.GetProperty("n3").GetProperty("resolved"), "name", "at"), "resolved");
+        var again = (await store.LoadAsync("p", CancellationToken.None))!;
+        Check.Equal(track.Notes["n3"].Anchor, again.Notes["n3"].Anchor, "read again");
+        Check.Equal(track.Notes["n1"].Opening, again.Notes["n1"].Opening, "read again");
+
+        static string Values(System.Text.Json.JsonElement element, params string[] names) => string.Join(' ', names.Select(name => element.GetProperty(name).ToString()));
+    });
 
     private static Task AssetKeys() => InFolder(async folder =>
     {

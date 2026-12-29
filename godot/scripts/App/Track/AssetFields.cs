@@ -37,11 +37,7 @@ public sealed partial class AssetFields : VBoxContainer
         _tiles.AddThemeConstantOverride("h_separation", 6);
         _tiles.AddThemeConstantOverride("v_separation", 6);
         AddChild(_painter);
-        _progress.Chosen += progress => _tracker.Try(() =>
-        {
-            _tracker.SetAsset(_project!, _key, progress, _tracker.Me);
-            return Task.CompletedTask;
-        });
+        _progress.Chosen += progress => _tracker.Try(() => _tracker.SetAsset(_project!, _key, progress, _tracker.Me));
         _compareButton.Pressed += Compare;
         _use.Pressed += () =>
         {
