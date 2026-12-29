@@ -57,6 +57,7 @@ public partial class Main : Control
         }
 
         _studio.Sorting.Advance();
+        _studio.Tracker.Advance(delta);
         _toasts.Area = _room.IsOpen ? _room.PictureArea : new Rect2(_wallArea.GlobalPosition, _wallArea.Size - new Vector2(0, _viewer.IsOpen ? 0 : _selection.Covered));
         _sinceSave += delta;
         if (_sinceSave > SaveInterval)
@@ -64,6 +65,7 @@ public partial class Main : Control
             _sinceSave = 0;
             _ = _studio.SavePreferencesAsync();
             _ = _studio.Book.SaveChangedAsync();
+            _ = _studio.Tracker.SaveChangedAsync();
         }
     }
 
@@ -120,7 +122,9 @@ public partial class Main : Control
     {
         var popovers = new PopoverLayer();
         _wall = new WallView(_studio) { RowHeight = (float)_studio.Preferences.TileHeight };
-        _viewer = new Viewer(_studio, _wall, popovers);
+        var versions = new VersionPictures(_studio.Tracker);
+        var compare = new CompareView(popovers);
+        _viewer = new Viewer(_studio, _wall, popovers, compare);
         _selection = new SelectionBar(_studio, popovers, _wall);
         _runBar = new RunBar(_studio);
         _toasts = new Toasts();
@@ -173,8 +177,14 @@ public partial class Main : Control
         var crawler = new CaterpillarLayer(_studio, _wall, brand, panel).Fill();
         AddChild(crawler);
         AddChild(_viewer.Fill());
-        _room = new SceneRoom(_studio, popovers);
+        var stills = new StillMaker(_studio, this);
+        AddChild(stills);
+        _studio.Tracker.Stills = stills;
+        _room = new SceneRoom(_studio, popovers, stills, versions, compare);
         AddChild(_room.Fill());
+        var track = new TrackView(_studio, popovers, versions) { Current = shot => _room.PictureOf(shot) };
+        AddChild(track.Fill());
+        AddChild(compare.Fill());
         AddChild(_settings.Fill());
         AddChild(popovers.Fill());
         AddChild(_toasts.Fill());
@@ -186,6 +196,12 @@ public partial class Main : Control
         projects.ChangeAsked += AskForChange;
         projects.Opened += () => _viewer.Close();
         projects.SceneOpened += OpenScene;
+        projects.TrackAsked += track.Open;
+        _room.ProjectAsked += track.Open;
+        _room.AssetAsked += ShowAsset;
+        _viewer.ShotAsked += ShowShot;
+        track.ShotAsked += ShowShot;
+        track.AssetAsked += ShowAsset;
         _header.LookDevAsked += anchor => LookDevMenu.Open(_studio, popovers, anchor, [], OpenScene);
         _viewer.LookDevAsked += (anchor, images) => LookDevMenu.Open(_studio, popovers, anchor, images, OpenScene);
         _selection.LookDevAsked += (anchor, images) => LookDevMenu.Open(_studio, popovers, anchor, images, (project, scene, chosen) =>
@@ -222,6 +238,27 @@ public partial class Main : Control
         {
             _viewer.Close();
             _room.Open(project, scene, images);
+        }
+
+        void ShowShot(Library.Project project, Scenes.Scene scene, Scenes.Shot shot)
+        {
+            track.Close();
+            _viewer.Close();
+            if (_studio.Desk.Whole?.Id != scene.Id)
+            {
+                _room.Close();
+                _room.Open(project, scene, []);
+            }
+
+            _room.GoTo(shot.Id);
+        }
+
+        void ShowAsset(Library.Project project, GalleryImage image)
+        {
+            track.Close();
+            _room.Close();
+            _studio.Show(project.Find(image.Id) is null ? image.Wall : project);
+            _viewer.Open(image);
         }
 
         void AskForChange()

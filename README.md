@@ -2,7 +2,7 @@
 
 Write one prompt and get an endless wall of images or 3D models, until you stop it. Then sort them,
 collect the good ones into groups for your projects, turn whole groups into 3D models, and arrange them in scenes where you
-set materials, light and colors, and plan a film with a shot board and a timeline.
+set materials, light and colors, plan a film with a shot board and a timeline, and keep track of its shots and their versions.
 
 ![A group of the best images from many walls: whales, fox astronauts, ceramic monsters, beetles and greenhouses](docs/group.webp)
 
@@ -191,6 +191,23 @@ shot. **Export board** makes a PDF or PNG pages with the pictures and texts.
 
 **Make AI video**, in the Shot panel, has a video model bring the first picture of the shot to life, by what you wrote under What
 happens. It makes up to ten seconds. The clip then takes the place of the scene in that shot, and **Shows** switches back.
+
+#### Status and versions
+
+Every shot has a status: to do, in progress, needs review or approved. Change it on its card on the **Board** or in the **Shot**
+panel. An approval counts for what was approved: when anything in the picture changes afterwards, the shot is in progress again,
+and undoing the change brings the approval back.
+
+**Keep version** in the Shot panel keeps the shot as it is, with a few words about what is new; approving it does so too. Click
+a version to compare it with the shot as it is now, or to bring it back. In the comparison you can choose any two versions, drag the
+edge between them or hold **C**, and read what differs. Bringing a version back changes that shot alone. An object that other shots
+show differently comes back as a copy, which only this shot shows.
+
+**What it uses** shows the images and 3D models in the picture of a shot. Click one to see its own status and versions, and every
+shot that uses it. **Use in all scenes** there swaps one version for another everywhere.
+
+**Whole project**, above the board, or **Shots and assets** in the menu of a project lists all of them, by status if you like. The name that
+stands beside your versions is in the settings.
 
 #### Timeline
 

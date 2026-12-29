@@ -1,5 +1,6 @@
 using Godot;
 using Pixapillars.Library;
+using Pixapillars.Scenes;
 using Pixapillars.Ui;
 
 namespace Pixapillars.App;
@@ -31,6 +32,7 @@ public partial class Viewer : Control
     private readonly UiButton _group = new("Add to group", "plus");
     private readonly UiButton _lookDev = new("Look dev", "scene") { TooltipText = "Put it in a scene and work on its material, light and color" };
     private readonly UiButton _takeOut = new("Take out", "minus") { TooltipText = "Takes it out of what is open. The image stays on its wall." };
+    private readonly AssetFields _asset;
     private readonly Label _hint = Layouts.Paragraph("Drag to turn it, scroll to come closer.", 13);
     private readonly UiButton _close = UiButton.OfIcon("close", "Close (Esc)", ButtonKind.Filled);
     private readonly UiButton _newer = UiButton.OfIcon("left", "Newer image (Left)", ButtonKind.Filled);
@@ -43,11 +45,14 @@ public partial class Viewer : Control
     private float _shown;
     private bool _open;
 
-    public Viewer(Studio studio, WallView wallView, PopoverLayer popovers)
+    public Viewer(Studio studio, WallView wallView, PopoverLayer popovers, CompareView compare)
     {
         _studio = studio;
         _wallView = wallView;
         _popovers = popovers;
+        _asset = new AssetFields(studio, popovers, compare);
+        _asset.VersionAsked += Show;
+        _asset.ShotAsked += (project, scene, shot) => ShotAsked?.Invoke(project, scene, shot);
         Visible = false;
         FocusMode = FocusModeEnum.All;
         AccessibilityName = "Image viewer";
@@ -149,6 +154,9 @@ public partial class Viewer : Control
             _shown = 0;
         }
     }
+
+    /// <summary>The user wants to go to a shot that uses the image.</summary>
+    public event Action<Project, Scene, Shot>? ShotAsked;
 
     /// <summary>The user wants the image in a scene. Comes with the button, to open a list at.</summary>
     public event Action<Control, IReadOnlyList<GalleryImage>>? LookDevAsked;
@@ -274,7 +282,7 @@ public partial class Viewer : Control
         {
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         }.Grow(vertical: true);
-        promptScroll.AddChild(new VBoxContainer().Gap(22).With(new VBoxContainer().Gap(8).With(_looks, _hint), _prompt.Grow(), _facts).Grow());
+        promptScroll.AddChild(new VBoxContainer().Gap(22).With(new VBoxContainer().Gap(8).With(_looks, _hint), _prompt.Grow(), _asset, _facts).Grow());
         _details.AddChild(new VBoxContainer().Gap(8).With(
             Layouts.Pad(new Control(), 0, 32, 0, 0),
             promptScroll,
@@ -471,6 +479,7 @@ public partial class Viewer : Control
         _older.Disabled = index <= 0;
         _takeOut.Visible = _set is not Wall;
         ShowFacts();
+        _asset.Show(_image);
         RefreshShapeButton();
     }
 

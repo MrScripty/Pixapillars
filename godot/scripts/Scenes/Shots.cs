@@ -189,7 +189,7 @@ public sealed record Shot(string Id, string Name, Viewpoint View)
     }
 
     /// <summary>The scene as this shot has it, with every object where it stands when nothing moves it.</summary>
-    private Scene Unmoved(Scene scene)
+    public Scene Unmoved(Scene scene)
     {
         if (Light is { } light)
         {

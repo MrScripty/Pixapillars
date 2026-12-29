@@ -1,5 +1,6 @@
 using Godot;
 using Pixapillars.Scenes;
+using Pixapillars.Tracking;
 using Pixapillars.Ui;
 
 namespace Pixapillars.App;
@@ -7,22 +8,34 @@ namespace Pixapillars.App;
 /// <summary>All shots of a scene as pictures in their order, with what happens in them.</summary>
 public sealed partial class BoardView : PanelContainer
 {
+    private const string AnyStatus = "any";
+    private const string Empty = "The board shows the shots of this scene. Add one for each picture of the story: a view of the scene, an image, a video, or a drawing on paper.\n\nYou can also drop images and videos here.";
     private static readonly float[] Widths = [190, 270, 400];
     private readonly Studio _studio;
     private readonly SceneDesk _desk;
     private readonly ShotPictures _pictures;
     private readonly HFlowContainer _cards = new();
     private readonly Label _total = Layouts.Text(string.Empty, 14, Palette.Muted);
-    private readonly Label _empty = Layouts.Paragraph(
-        "The board shows the shots of this scene. Add one for each picture of the story: a view of the scene, an image, a video, or a drawing on paper.\n\nYou can also drop images and videos here.", 15);
+    private readonly Label _empty = Layouts.Paragraph(string.Empty, 15);
 
+    private readonly PopoverLayer _popovers;
+    private readonly Dropdown _status;
     private readonly Segmented _size = new("Size of the pictures", ("Small", null), ("Medium", null), ("Large", null));
     private string[] _shown = [];
+    private string _filter = AnyStatus;
     private float _width;
 
     public BoardView(Studio studio, ShotPictures pictures, PopoverLayer popovers)
     {
-        (_studio, _desk, _pictures) = (studio, studio.Desk, pictures);
+        (_studio, _desk, _pictures, _popovers) = (studio, studio.Desk, pictures, popovers);
+        _status = new Dropdown(popovers, "Status") { CustomMinimumSize = new Vector2(170, 36) };
+        _status.Chosen += value =>
+        {
+            _filter = value;
+            Refresh();
+        };
+        var all = new UiButton("Whole project", "tag") { TooltipText = "All shots and assets of the project, with their statuses" };
+        all.Pressed += () => ProjectAsked?.Invoke();
         AddThemeStyleboxOverride("panel", Boxes.Round(Palette.Wall, 0));
         _cards.AddThemeConstantOverride("h_separation", 16);
         _cards.AddThemeConstantOverride("v_separation", 18);
@@ -40,18 +53,22 @@ public sealed partial class BoardView : PanelContainer
         ]);
         _size.Chosen += index => studio.ChangePreferences(preferences => preferences with { BoardSize = index });
         _total.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        var bar = new HBoxContainer().Gap(10).With(_total.Grow(), _size, add, export);
+        var bar = new HBoxContainer().Gap(10).With(_total.Grow(), all, _status, _size, add, export);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }.Grow(vertical: true);
         scroll.AddChild(Layouts.Pad(new VBoxContainer().With(_empty, _cards.Grow()).Grow(), 20, 4, 20, 20).Grow());
         AddChild(new VBoxContainer().Gap(0).With(Layouts.Pad(bar, 20, 12, 20, 12), scroll));
         _desk.Changed += Refresh;
         studio.Changed += Refresh;
+        studio.Tracker.Changed += Refresh;
         pictures.Changed += Redraw;
         VisibilityChanged += Refresh;
     }
 
     /// <summary>The user wants the board as a file: as a PDF, or as images.</summary>
     public event Action<bool>? ExportAsked;
+
+    /// <summary>The user wants to see the work on the whole project.</summary>
+    public event Action? ProjectAsked;
 
     /// <summary>The user wants to work on the open shot in the scene.</summary>
     public event Action? SceneAsked;
@@ -75,9 +92,13 @@ public sealed partial class BoardView : PanelContainer
 
         var width = Widths[Math.Clamp(_studio.Preferences.BoardSize, 0, Widths.Length - 1)];
         _size.Selected = Array.IndexOf(Widths, width);
-        _empty.Visible = scene.Shots.Count == 0;
         _total.Text = scene.Shots.Count == 0 ? string.Empty : $"{Words.Count(scene.Shots.Count, "shot", "shots")}, {Timeline.Code(_desk.Timeline.Length, scene.FrameRate)} long";
-        var next = scene.Shots.Select(shot => shot.Id).ToArray();
+        var states = scene.Shots.ToDictionary(shot => shot.Id, shot => _studio.Tracker.Of(_desk.Project!, scene, shot).Progress);
+        _status.Visible = scene.Shots.Count > 0;
+        _status.Show([new Choice(AnyStatus, "Every status"), .. ProgressLook.All.Select(progress => new Choice($"{progress}", $"{progress.Name()} ({states.Values.Count(state => state == progress)})"))], _filter, string.Empty);
+        var next = scene.Shots.Select(shot => shot.Id).Where(id => _filter == AnyStatus || $"{states[id]}" == _filter).ToArray();
+        _empty.Visible = next.Length == 0;
+        _empty.Text = scene.Shots.Count == 0 ? Empty : "No shot has this status.";
         if (!next.SequenceEqual(_shown) || width != _width)
         {
             var focused = _cards.GetChildren().OfType<Card>().FirstOrDefault(card => card.HasFocus())?.Id;
@@ -88,7 +109,7 @@ public sealed partial class BoardView : PanelContainer
                 old.QueueFree();
             }
 
-            _cards.With(scene.Shots.Select(shot => new Card(this, shot.Id, width)).ToArray<Control>());
+            _cards.With(next.Select(id => new Card(this, id, width)).ToArray<Control>());
             _cards.GetChildren().OfType<Card>().FirstOrDefault(card => card.Id == focused)?.GrabFocus();
         }
 
@@ -114,6 +135,7 @@ public sealed partial class BoardView : PanelContainer
         private readonly BoardView _board;
         private readonly SceneDesk _desk;
         private readonly float _pictureHeight;
+        private readonly ProgressButton _progress;
         private Shot? _shot;
         private int _number;
         private bool _isOpen;
@@ -127,6 +149,9 @@ public sealed partial class BoardView : PanelContainer
             CustomMinimumSize = new Vector2(width, _pictureHeight + WordsHeight + (2 * Inset));
             MouseDefaultCursorShape = CursorShape.PointingHand;
             Pressed += () => _desk.Enter(id);
+            _progress = new ProgressButton(board._popovers, isOnPicture: true) { Position = new Vector2(Inset + 6, Inset + 6) };
+            _progress.Chosen += progress => board._studio.Tracker.Try(() => board._studio.Tracker.SetAsync(_desk.Project!, _desk.Whole!.Id, id, progress, board._studio.Tracker.Me));
+            AddChild(_progress);
             Follow();
         }
 
@@ -140,7 +165,9 @@ public sealed partial class BoardView : PanelContainer
             }
 
             (_shot, _number, _isOpen) = (shot, _desk.Timeline.Find(Id)!.Index + 1, _desk.OpenShot?.Id == Id);
-            AccessibilityName = $"{_number}, {shot.Name}, {Length(shot)}{(shot.Action.Length > 0 ? $", {shot.Action}" : string.Empty)}{(_isOpen ? ", open" : string.Empty)}";
+            var (progress, hasChanged) = _board._studio.Tracker.Of(_desk.Project!, _desk.Whole!, shot);
+            _progress.Show(progress, hasChanged, !_board._studio.Tracker.IsLocked(_desk.Project!));
+            AccessibilityName = $"{_number}, {shot.Name}, {progress.Name()}, {Length(shot)}{(shot.Action.Length > 0 ? $", {shot.Action}" : string.Empty)}{(_isOpen ? ", open" : string.Empty)}";
             QueueRedraw();
         }
 
