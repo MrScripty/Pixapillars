@@ -255,6 +255,25 @@ earlier one. The **Render** panel can do all shots in one go.
 **Make video** there saves all shots, or the open one, as an MP4 with their sounds, or as numbered images. **Fine** has
 softer shadows and less flicker, but can take several seconds for each frame in which something moves. Mist, grain, detail and sharpness of a grade show in single images only.
 
+**Render passes** save an EXR file beside each image, and beside each frame when a video is saved as images. It has the light
+before it is fitted to a screen, brighter than white where it is, and what you choose:
+
+| Pass | In the file | |
+| --- | --- | --- |
+| Depth | `Depth.Z` | The distance from the camera's plane in meters, and 1e10 where there is nothing |
+| Normals | `Normal.X` `.Y` `.Z` | Which way surfaces face in the scene, with Z up |
+| Masks | `CryptoObject…`, `CryptoGroup…` | Cryptomatte for objects and for groups, by the names they have in the scene |
+| Base color | `BaseColor.R` `.G` `.B` | The colors of surfaces without light |
+
+Choose a pass above a rendered image to look at it. In Blender, add an Image node to the compositor for the passes, and a
+Cryptomatte node that is set to Image to pick objects.
+
+- Depth isn't smoothed at edges, on purpose, and all passes are sharp also where the image is out of focus.
+- They show the scene without its glow and color grade, without what is drawn on a shot, and without its fades. A shot that
+  shows an image or a video has none.
+- A floor that only catches shadows has depth and normals, but no color and no mask.
+- The names of masks have no commas and quotes, because Blender couldn't find them. A mask holds up to six objects per pixel.
+
 **Finish with an image model** gives the render to a model that takes images, such as FLUX.3, and has it painted over. Say what
 it should look like, how close it has to stay to the render, and how many versions you want. The render is kept, and you can
 compare the two. The mouse wheel makes a rendered image smaller, or larger down to its pixels; drag with the middle or right button to move

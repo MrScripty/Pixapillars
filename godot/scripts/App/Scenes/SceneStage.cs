@@ -59,6 +59,8 @@ public sealed partial class SceneStage : SubViewport
     /// neighbours or earlier frames go wrong at the edge, which isn't shown.
     /// </summary>
     private const int Bleed = 8;
+    /// <summary>How long to draw before the app may go on, in milliseconds.</summary>
+    internal const ulong Burst = 60;
     internal const float LampSize = 0.16f;
 
     /// <summary>Stands for the image of an asset that has none yet.</summary>
@@ -123,6 +125,7 @@ public sealed partial class SceneStage : SubViewport
     private ISceneSource? _source;
     private IReadOnlyCollection<string>? _alone;
     private bool _plain;
+    private bool _isDriven;
     private string? _brushed;
     private bool _showsCut;
     private int _still;
@@ -278,6 +281,49 @@ public sealed partial class SceneStage : SubViewport
 
     public override void _Process(double delta)
     {
+        if (!_isDriven)
+        {
+            Step();
+        }
+    }
+
+    /// <summary>
+    /// Draws until the picture is finished, without showing each frame on the
+    /// screen, which is much faster. The app goes on in between.
+    /// </summary>
+    /// <param name="screen">Something on screen, to ask for frames with.</param>
+    /// <param name="cancel">Ends it early.</param>
+    public async Task FinishAsync(CanvasItem screen, CancellationToken cancel)
+    {
+        _isDriven = true;
+        try
+        {
+            // What was moved reaches the engine with an ordinary frame. Lights and cameras, which move for each sample, are sent at once.
+            await FrameComposer.DrawnAsync(screen);
+            while (!IsFinished)
+            {
+                cancel.ThrowIfCancellationRequested();
+                for (var started = Time.GetTicksMsec(); !IsFinished && Time.GetTicksMsec() - started < Burst;)
+                {
+                    Step();
+                    RenderingServer.ForceDraw(swapBuffers: false);
+                }
+
+                await FrameComposer.DrawnAsync(screen);
+            }
+
+            // The average is one frame behind.
+            _average.RenderTargetUpdateMode = UpdateMode.Once;
+            await FrameComposer.DrawnAsync(screen);
+        }
+        finally
+        {
+            _isDriven = false;
+        }
+    }
+
+    private void Step()
+    {
         if (IsFinished || _scene is null)
         {
             return;
@@ -327,6 +373,8 @@ public sealed partial class SceneStage : SubViewport
             _sun.RotateObjectLocal(Vector3.Right, Mathf.DegToRad(away * MathF.Cos(point * GoldenAngle)));
             _sun.RotateObjectLocal(Vector3.Up, Mathf.DegToRad(away * MathF.Sin(point * GoldenAngle)));
         }
+
+        _sun.ForceUpdateTransform();
     }
 
     /// <summary>
@@ -337,10 +385,8 @@ public sealed partial class SceneStage : SubViewport
     private void AimCamera(int sample)
     {
         var pixel = 2 * MathF.Tan(Mathf.DegToRad(_camera.Fov / 2)) / Size.Y;
-        var aside = HidesHelpers && sample > 0
-            ? new Vector2(Mathf.PosMod(sample * 0.7548777f, 1) - 0.5f, Mathf.PosMod(sample * 0.5698403f, 1) - 0.5f) * pixel
-            : Vector2.Zero;
-        _camera.GlobalTransform = _seenFrom * new Transform3D(Basis.FromEuler(new Vector3(aside.Y, aside.X, 0)), Vector3.Zero);
+        _camera.GlobalTransform = _seenFrom * new Transform3D(Basis.FromEuler(HidesHelpers ? Aside(sample, pixel) : Vector3.Zero), Vector3.Zero);
+        _camera.ForceUpdateTransform();
     }
 
     /// <summary>The same for lamps, whose light comes from all over the bulb or the panel.</summary>
@@ -369,6 +415,7 @@ public sealed partial class SceneStage : SubViewport
 
             body.Light!.LightSize = radius;
             body.Light.GlobalTransform = body.Aim * new Transform3D(Downward, place);
+            body.Light.ForceUpdateTransform();
             index++;
         }
     }
@@ -860,9 +907,9 @@ public sealed partial class SceneStage : SubViewport
         _studioSky.SetShaderParameter("tone", new Color(tone.R, tone.G, tone.B));
         _environment.AmbientLightEnergy = light.Fill;
         _environment.BackgroundEnergyMultiplier = 1;
-        _environment.TonemapMode = light.ExactColors || _brushed is not null ? Godot.Environment.ToneMapper.Linear : Godot.Environment.ToneMapper.Agx;
+        _environment.TonemapMode = light.ExactColors || _isLinear || _brushed is not null ? Godot.Environment.ToneMapper.Linear : Godot.Environment.ToneMapper.Agx;
         _environment.TonemapExposure = _brushed is null ? MathF.Pow(2, light.Exposure) : 1;
-        _environment.GlowEnabled = light.Bloom > 0 && _brushed is null;
+        _environment.GlowEnabled = light.Bloom > 0 && !_isLinear && _brushed is null;
         _environment.GlowIntensity = 0.4f + light.Bloom;
         _environment.GlowBloom = light.Bloom * 0.25f;
         _environment.GlowHdrThreshold = 1.1f - (light.Bloom * 0.5f);

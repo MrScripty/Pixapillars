@@ -2,6 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
+    <!-- The launcher runs the debug build, which would otherwise work through pixels several times slower. -->
+    <Optimize>true</Optimize>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Pixapillars</RootNamespace>
     <LangVersion>12.0</LangVersion>
