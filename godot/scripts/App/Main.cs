@@ -47,6 +47,10 @@ public partial class Main : Control
         Build();
         ApplyZoom();
         await _studio.OpenAsync();
+        if (OS.GetCmdlineUserArgs().FirstOrDefault(UsdDesk.CanBe) is { } usd)
+        {
+            await _studio.Usd.OpenAsync(usd);
+        }
     }
 
     public override void _Process(double delta)
@@ -190,6 +194,7 @@ public partial class Main : Control
         AddChild(compare.Fill());
         AddChild(_settings.Fill());
         AddChild(popovers.Fill());
+        AddChild(new UsdCard(_studio.Usd).Fill());
         AddChild(_toasts.Fill());
 
         _wall.Opened += _viewer.Open;
@@ -199,6 +204,17 @@ public partial class Main : Control
         projects.ChangeAsked += AskForChange;
         projects.Opened += () => _viewer.Close();
         projects.SceneOpened += OpenScene;
+        _studio.Usd.Opened += (project, scene) =>
+        {
+            if (_settings.IsOpen || _viewer.IsOpen || track.Visible)
+            {
+                // The user is at something else meanwhile. The scene is in its project.
+                return;
+            }
+
+            _room.Close();
+            OpenScene(project, scene, []);
+        };
         projects.TrackAsked += track.Open;
         _room.ProjectAsked += track.Open;
         _room.AssetAsked += ShowAsset;
@@ -312,10 +328,16 @@ public partial class Main : Control
             return;
         }
 
+        if (paths.FirstOrDefault(UsdDesk.CanBe) is { } usd)
+        {
+            await _studio.Usd.OpenAsync(usd);
+            return;
+        }
+
         var models = paths.Where(ModelFile.CanBe).ToArray();
         if (models.Length == 0)
         {
-            _studio.Say("3D models can be dropped here as GLB, glTF or FBX files.");
+            _studio.Say("3D models can be dropped here as GLB, glTF or FBX files, and scenes as USD files.");
         }
         else if (await _studio.Imports.AddAsync(models) is { Count: > 0 } added && !_viewer.IsOpen && !_room.IsOpen)
         {

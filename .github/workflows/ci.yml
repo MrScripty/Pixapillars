@@ -37,9 +37,11 @@ jobs:
           path: |
             redistributable
             ~/.nuget/packages
-          key: ${{ runner.os }}-${{ hashFiles('launcher.sh', 'godot/**/*.csproj') }}
+          key: ${{ runner.os }}-${{ hashFiles('launcher.sh', 'godot/**/*.csproj', 'godot/usd/requirements.txt') }}
       - name: Get Godot
         run: ./launcher.sh --get-godot
+      - name: Get OpenUSD
+        run: ./launcher.sh --get-usd
 
       - name: Check the commits
         if: github.event_name == 'pull_request'

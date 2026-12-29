@@ -2,6 +2,7 @@ using Godot;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
 using Pixapillars.Tracking;
+using Pixapillars.Usd;
 
 namespace Pixapillars.App;
 
@@ -80,6 +81,8 @@ public sealed partial class SceneStage : SubViewport
     private const float PanelAngle = 75;
     private static readonly Lazy<Shader> ShapeShader = new(() => GD.Load<Shader>("res://shaders/shape.gdshader"));
     private static readonly Lazy<Shader> BumpyShapeShader = new(() => GD.Load<Shader>("res://shaders/shape_bumps.gdshader"));
+    private static readonly Lazy<Shader> RichShapeShader = new(() => GD.Load<Shader>("res://shaders/shape_extras.gdshader"));
+    private static readonly Lazy<Shader> RichBumpyShapeShader = new(() => GD.Load<Shader>("res://shaders/shape_bumps_extras.gdshader"));
     private static readonly Lazy<Shader> PictureShader = new(() => GD.Load<Shader>("res://shaders/picture.gdshader"));
     private readonly SubViewport _average = new()
     {
@@ -387,6 +390,11 @@ public sealed partial class SceneStage : SubViewport
         AimSun(_scene.Light, sample);
         PlaceLamps(sample);
         AimCamera(sample);
+        foreach (var material in _bodies.Values.SelectMany(body => body.Materials).Where(material => material.Shader == RichShapeShader.Value || material.Shader == RichBumpyShapeShader.Value))
+        {
+            material.SetShaderParameter("moment", (float)sample);
+        }
+
         _sample = sample;
         _averaging.SetShaderParameter("weight", _isLinear ? 1f / (PlaceInBatch(sample) + 1) : Weight(sample));
         _average.RenderTargetUpdateMode = UpdateMode.Once;
@@ -997,10 +1005,22 @@ public sealed partial class SceneStage : SubViewport
         body.Solid.CreateFromFaces(body.Triangles);
     }
 
+    /// <summary>
+    /// Whether a surface shines by itself, has holes or glass that are shown, or images that end at their rims.
+    /// Only those from USD files do, so that older scenes stay as they are.
+    /// </summary>
+    internal static bool IsRich(BaseMaterial3D? made) =>
+        made?.ResourceName.StartsWith(UsdModel.MaterialPrefix, StringComparison.Ordinal) == true && (made.EmissionEnabled || !made.TextureRepeat || made.Transparency != BaseMaterial3D.TransparencyEnum.Disabled);
+
     /// <summary>The material of a file, in a form that looks can change.</summary>
     private static ShaderMaterial From(BaseMaterial3D? made)
     {
-        var material = new ShaderMaterial { Shader = made is { NormalEnabled: true } ? BumpyShapeShader.Value : ShapeShader.Value };
+        var isRich = IsRich(made);
+        var isBumpy = made is { NormalEnabled: true };
+        var material = new ShaderMaterial
+        {
+            Shader = (isRich ? isBumpy ? RichBumpyShapeShader : RichShapeShader : isBumpy ? BumpyShapeShader : ShapeShader).Value,
+        };
         if (made is null)
         {
             material.SetShaderParameter("roughness", 0.8f);
@@ -1017,6 +1037,18 @@ public sealed partial class SceneStage : SubViewport
         {
             material.SetShaderParameter("bumps", made.NormalTexture);
             material.SetShaderParameter("bump_depth", made.NormalScale);
+        }
+
+        if (isRich)
+        {
+            material.SetShaderParameter("ends", !made.TextureRepeat);
+            material.SetShaderParameter("cut", made.Transparency == BaseMaterial3D.TransparencyEnum.AlphaScissor ? made.AlphaScissorThreshold : 0);
+            if (made.EmissionEnabled)
+            {
+                var shine = made.Emission.SrgbToLinear() * made.EmissionEnergyMultiplier;
+                material.SetShaderParameter("shine", made.EmissionTexture);
+                material.SetShaderParameter("shine_color", new Vector3(shine.R, shine.G, shine.B));
+            }
         }
 
         return material;

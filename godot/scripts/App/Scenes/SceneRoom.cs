@@ -15,6 +15,9 @@ namespace Pixapillars.App;
 public sealed partial class SceneRoom : Control
 {
     private const float ListWidth = 208;
+
+    /// <summary>A hierarchy needs more room than groups.</summary>
+    private const float TreeWidth = 272;
     private const int ShotPage = 4;
     private const int PlaceScene = 0;
     private const int PlaceGuide = 1;
@@ -46,6 +49,7 @@ public sealed partial class SceneRoom : Control
     private readonly UiButton _compare = UiButton.OfIcon("compare", "Hold to see it without looks and grading (C)");
     private readonly UiButton _camera = new("Camera", "camera");
     private readonly UiButton _floor = new("Floor", "eye");
+    private readonly UiButton _usdFile = new("USD", height: 28) { Visible = false };
     private readonly Dropdown _frame;
     private readonly UiButton _render = new("Render image", null, ButtonKind.Primary);
     private readonly ScrollContainer[] _pages;
@@ -64,6 +68,7 @@ public sealed partial class SceneRoom : Control
     private readonly ScrollContainer _reviewPage;
     private readonly Control[] _onlyScene;
     private readonly Control _trayBox;
+    private readonly Control _list;
     private readonly Label _placeTitle = Layouts.Text(string.Empty, 15, font: Fonts.Strong);
     private bool _framesAll;
     private bool _wasBrushing;
@@ -130,7 +135,17 @@ public sealed partial class SceneRoom : Control
         ]);
         var listScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }.Grow(vertical: true);
         listScroll.AddChild(Layouts.Pad(new SceneList(_desk), 0, 0, 8, 8).Grow());
-        var left = Side(ListWidth, new VBoxContainer().Gap(10).With(new ShotList(studio, popovers), Layouts.Text("In the scene", 15, font: Fonts.Strong), listScroll, lamp), 16, 8);
+        _usdFile.TooltipText = "The USD file of this scene, what you changed in it, and what of it isn't shown as it is there";
+        _usdFile.Pressed += OpenSheet;
+        studio.Usd.Saved += id =>
+        {
+            if (IsVisibleInTree() && _desk.Whole?.Id == id)
+            {
+                OpenSheet();
+            }
+        };
+        var heading = new HBoxContainer().Gap(8).With(Layouts.Text("In the scene", 15, font: Fonts.Strong).Grow(), _usdFile);
+        var left = Side(ListWidth, new VBoxContainer().Gap(10).With(new ShotList(studio, popovers), heading, listScroll, lamp), 16, 8);
         var right = Side(PanelWidth, new VBoxContainer().Gap(14).With(_placeTitle, Layouts.Pad(_tabs, 0, 0, 2, 0)).With(_pages).With(_guidePage).With(_reviewPage), 20, 8);
 
         var tray = new PanelContainer();
@@ -144,6 +159,7 @@ public sealed partial class SceneRoom : Control
         var middle = new VBoxContainer().Gap(0).With(_canvas, below, tray, _board).Grow(vertical: true);
         _trayBox = tray;
         var bar = Bar();
+        _list = left;
         _onlyScene = [_tool, _floor, _alone, _compare, _camera, left, _canvas, below];
         AddChild(new VBoxContainer().Gap(0).With(bar, new HBoxContainer().Gap(0).With(left, middle, right).Grow(vertical: true), _timeline).Fill());
 
@@ -203,6 +219,8 @@ public sealed partial class SceneRoom : Control
     public bool IsOpen => Visible;
 
     /// <summary>Whether the stage is needed for something else than the user's work.</summary>
+    private void OpenSheet() => UsdSheet.Open(_studio, _popovers, _usdFile, (project, scene, origin) => _ = _usd.SaveEditsAsync(project, scene, origin));
+
     private bool IsBusy => _renderer.IsBusy || _usd.IsBusy;
 
     private bool IsOnBoard => _place.Selected == PlaceBoard;
@@ -267,6 +285,12 @@ public sealed partial class SceneRoom : Control
             return;
         }
 
+        if (paths.FirstOrDefault(UsdDesk.CanBe) is { } usd)
+        {
+            _ = _studio.Usd.OpenAsync(usd, _desk.Project);
+            return;
+        }
+
         var models = paths.Where(ModelFile.CanBe).ToArray();
         var sounds = paths.Where(ShotFiles.IsSound).ToArray();
         if (IsOnBoard && paths.Any(path => ShotFiles.IsPicture(path) || ShotFiles.IsClip(path)))
@@ -288,7 +312,7 @@ public sealed partial class SceneRoom : Control
         }
         else
         {
-            _studio.Say("Drop 3D models as GLB, glTF or FBX files here, a panorama to light the scene with, or sounds for the timeline.");
+            _studio.Say("Drop 3D models as GLB, glTF or FBX files here, a USD file to open it as a scene, a panorama to light the scene with, or sounds for the timeline.");
         }
     }
 
@@ -708,6 +732,8 @@ public sealed partial class SceneRoom : Control
 
         _title.Text = scene.Name;
         _project.Text = _desk.Project!.Name;
+        _usdFile.Visible = scene.Usd is not null;
+        _list.CustomMinimumSize = new Vector2(scene.Usd is null ? ListWidth : TreeWidth, 0);
         _undo.Disabled = !_desk.CanUndo;
         _redo.Disabled = !_desk.CanRedo;
         _tool.Selected = _desk.IsBrushing ? -1 : (int)_desk.Tool;

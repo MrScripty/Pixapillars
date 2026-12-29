@@ -32,6 +32,19 @@ public sealed record UsdSurface
     /// <summary>Whether the alpha of the colors cuts holes.</summary>
     public bool IsCutOut { get; init; }
 
+    /// <summary>What is less opaque than this is a hole. At 0 it is glass.</summary>
+    public float Cut { get; init; } = 0.5f;
+
+    public float Opacity { get; init; } = 1;
+
+    /// <summary>The image of its own light, which has the color below.</summary>
+    public string? Shine { get; init; }
+
+    public Vector3 ShineColor { get; init; }
+
+    /// <summary>Whether its images end at their rims instead of beginning again.</summary>
+    public bool Ends { get; init; }
+
     /// <summary>Shows its colors whatever light falls on it.</summary>
     public bool IsUnlit { get; init; }
 }

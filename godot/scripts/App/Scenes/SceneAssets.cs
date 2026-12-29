@@ -160,6 +160,9 @@ public sealed class SceneAssets(GalleryStore store, Surrounds surrounds)
     private readonly HashSet<string> _coming = new(StringComparer.Ordinal);
     private readonly LinkedList<string> _pictures = new();
     private readonly SemaphoreSlim _readers = new(3, 3);
+
+    /// <summary>Models without images of their own are small, and there can be hundreds of them.</summary>
+    private readonly SemaphoreSlim _smallReaders = new(16, 16);
     private int _generation;
 
     /// <summary>Something finished loading.</summary>
@@ -170,7 +173,7 @@ public sealed class SceneAssets(GalleryStore store, Surrounds surrounds)
 
     /// <summary>The 3D model if it is there. Otherwise it is loaded, unless its file can't be read.</summary>
     public ShapeAsset? Shape(GalleryImage image) => image.Shape is { } shape
-        ? Get(shape.File, () => ReadShapeAsync(store.ShapePath(image.Wall, shape))) as ShapeAsset
+        ? Get(shape.File, () => ReadShapeAsync(store.ShapePath(image.Wall, shape)), shape.File.EndsWith(AssetExport.SharesMaterials, StringComparison.Ordinal)) as ShapeAsset
         : null;
 
     public PictureAsset? Picture(GalleryImage image)
@@ -212,23 +215,23 @@ public sealed class SceneAssets(GalleryStore store, Surrounds surrounds)
         Loading = 0;
     }
 
-    private object? Get(string key, Func<Task<object?>> read)
+    private object? Get(string key, Func<Task<object?>> read, bool isSmall = false)
     {
         if (!_loaded.TryGetValue(key, out var asset))
         {
             _loaded[key] = null;
             _coming.Add(key);
-            _ = LoadAsync(key, read);
+            _ = LoadAsync(key, read, isSmall ? _smallReaders : _readers);
         }
 
         return asset;
     }
 
-    private async Task LoadAsync(string key, Func<Task<object?>> read)
+    private async Task LoadAsync(string key, Func<Task<object?>> read, SemaphoreSlim readers)
     {
         var generation = _generation;
         Loading++;
-        await _readers.WaitAsync();
+        await readers.WaitAsync();
         object? asset = null;
         try
         {
@@ -239,7 +242,7 @@ public sealed class SceneAssets(GalleryStore store, Surrounds surrounds)
         }
         finally
         {
-            _readers.Release();
+            readers.Release();
         }
 
         if (generation == _generation)

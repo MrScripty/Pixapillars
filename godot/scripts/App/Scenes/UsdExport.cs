@@ -1,8 +1,8 @@
-using System.Runtime.InteropServices;
 using Godot;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
 using Pixapillars.Ui;
+using Pixapillars.Usd;
 
 namespace Pixapillars.App;
 
@@ -69,6 +69,90 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
         }
     }
 
+    /// <summary>Writes what was changed in a scene as a layer that lies on top of the USD file it came from.</summary>
+    public async Task SaveEditsAsync(Project project, Scene whole, UsdOrigin origin)
+    {
+        if (IsBusy || canvas.IsRendering || studio.Usd.Step is not null || UsdDesk.FindPython() is not { } python)
+        {
+            return;
+        }
+
+        UsdSaved? result = null;
+        var title = $"Saving edits of {Path.GetFileName(origin.File)}";
+        await studio.Usd.WorkAsync(title, async cancellationToken =>
+        {
+            var folder = Directory.CreateTempSubdirectory("pixapillars-edits-").FullName;
+            IsBusy = canvas.IsRendering = true;
+            try
+            {
+                var edits = new UsdEdits(whole with { OpenShot = null }, origin, UsdDesk.Sizes, studio.Desk.TextOf);
+                studio.Usd.Report(title, "What is new", null);
+                var (fresh, lost) = await FreshAsync(edits, whole with { OpenShot = null }, Path.Combine(folder, "new"), cancellationToken);
+                string[] places = [Path.GetDirectoryName(origin.File)!, Path.Combine(studio.Exports, AssetExport.SafeName(project.Name))];
+                var description = Path.Combine(folder, "edits.json");
+                await File.WriteAllTextAsync(description, edits.Write(places, fresh), cancellationToken);
+                var steps = new Progress<UsdProgress>(step => studio.Usd.Report(title, step.Words, step.Total > 1 ? (float)step.Done / step.Total : null));
+                var saved = UsdSaved.Read(await UsdDesk.Helper(python).RunAsync(["write", description], steps, cancellationToken));
+                result = saved with { Missed = [.. saved.Missed, .. lost.Select(name => new UsdNote("/", $"The files of {name} are gone", "left out"))] };
+            }
+            finally
+            {
+                Directory.Delete(folder, recursive: true);
+                IsBusy = canvas.IsRendering = false;
+                canvas.Refresh();
+                stage.Again();
+            }
+        }, Path.GetFileName(origin.File));
+        if (result is not null)
+        {
+            studio.Usd.Remember(whole, result);
+        }
+    }
+
+    /// <summary>Writes the files of what the USD file doesn't have, and says whose files are gone.</summary>
+    private async Task<(UsdFresh Fresh, IReadOnlyList<string> Lost)> FreshAsync(UsdEdits edits, Scene whole, string folder, CancellationToken cancellationToken)
+    {
+        const string Objects = "objects.usda";
+        var pictures = edits.Pictures.ToArray();
+        if (!edits.HasNewObjects && !edits.NeedsAround && pictures.Length == 0)
+        {
+            return (UsdFresh.None, []);
+        }
+
+        Directory.CreateDirectory(Path.Combine(folder, ModelFolder));
+        Directory.CreateDirectory(Path.Combine(folder, TextureFolder));
+        var work = new Work(folder);
+        var paths = UsdFresh.None.Paths;
+        if (edits.HasNewObjects)
+        {
+            var (objects, floor) = await ObjectsAsync(work, edits.NewObjects);
+            paths = await Task.Run(() =>
+            {
+                using var to = new StreamWriter(Path.Combine(folder, Objects));
+                return UsdWriter.WriteScene(to, new UsdStage("New", 1, objects, [], null, [], floor));
+            }, cancellationToken);
+        }
+
+        string? around = null;
+        if (edits.NeedsAround)
+        {
+            await ShowAsync(whole);
+            around = Dome(work, whole.Light)?.File;
+        }
+
+        var copies = new Dictionary<PictureName, string>();
+        foreach (var picture in pictures)
+        {
+            if (studio.Desk.Find(picture) is { } image && studio.Store.ImagePath(image.Wall, image) is var path && File.Exists(path))
+            {
+                copies[picture] = work.Copy(path);
+            }
+        }
+
+        var lost = whole.Pieces.Where(piece => work.Lost.Contains(piece.Id)).Select(piece => piece.Name).ToArray();
+        return (new UsdFresh(Path.GetFileName(folder), edits.HasNewObjects ? Objects : null, paths, copies, around), lost);
+    }
+
     private static string Missing(Work work)
     {
         var parts = new List<string>();
@@ -92,7 +176,18 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
 
     private async Task WriteAsync(Work work, string name, Scene scene, IReadOnlyList<(string Name, Viewpoint View)> cameras)
     {
-        // The stage loads the files, and its sky can only be read once it was drawn.
+        var (objects, floor) = await ObjectsAsync(work, scene);
+        var document = new UsdStage(name, scene.FrameShape.Aspect, objects, Lights(work, scene.Lit(studio.Desk.TextOf)), Dome(work, scene.Light), cameras.Select(Camera).ToArray(), floor);
+        await Task.Run(() =>
+        {
+            using var to = new StreamWriter(Path.Combine(work.Folder, $"{AssetExport.SafeName(name)}.usda"));
+            UsdWriter.WriteScene(to, document);
+        });
+    }
+
+    /// <summary>Has the stage load the files of a scene. Its sky can only be read once it was drawn.</summary>
+    private async Task ShowAsync(Scene scene)
+    {
         stage.Show(scene, studio.Desk);
         do
         {
@@ -100,7 +195,12 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
             await Frames.DrawnAsync(canvas);
         }
         while (stage.IsLoading || stage.IsMeasuring);
+    }
 
+    /// <summary>Writes the models of a scene, and says where they stand and what color its floor has.</summary>
+    private async Task<(IReadOnlyList<UsdObject> Objects, System.Numerics.Vector3? Floor)> ObjectsAsync(Work work, Scene scene)
+    {
+        await ShowAsync(scene);
         var objects = new List<UsdObject>();
         foreach (var piece in scene.Pieces.Where(piece => !piece.Hidden && piece.Kind != PieceKind.Lamp))
         {
@@ -117,12 +217,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
 
         var light = scene.Light;
         var floor = light.Floor && light.Behind is Backdrop.Color or Backdrop.Sky ? Linear(new Color(light.FloorColor)) : (System.Numerics.Vector3?)null;
-        var document = new UsdStage(name, scene.FrameShape.Aspect, objects, Lights(work, scene.Lit(studio.Desk.TextOf)), Dome(work, light), cameras.Select(Camera).ToArray(), floor);
-        await Task.Run(() =>
-        {
-            using var to = new StreamWriter(Path.Combine(work.Folder, $"{AssetExport.SafeName(name)}.usda"));
-            UsdWriter.WriteScene(to, document);
-        });
+        return (objects, floor);
     }
 
     /// <summary>Writes the 3D model or board that an object shows, unless another object had the same.</summary>
@@ -199,7 +294,20 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
                     Bumps = made.NormalEnabled ? work.Texture($"{name} bumps", made.NormalTexture) : null,
                     BumpDepth = made.NormalScale,
                     HasPointColors = made.VertexColorUseAsAlbedo,
+                    Ends = !made.TextureRepeat,
                 }));
+                if (SceneStage.IsRich(made))
+                {
+                    var isShining = made!.EmissionEnabled;
+                    surfaces[^1] = (part, surfaces[^1].Item2 with
+                    {
+                        IsCutOut = made.Transparency != BaseMaterial3D.TransparencyEnum.Disabled,
+                        Cut = made.Transparency == BaseMaterial3D.TransparencyEnum.AlphaScissor ? made.AlphaScissorThreshold : 0,
+                        Opacity = made.AlbedoColor.A,
+                        Shine = isShining ? work.Texture($"{name} glow", made.EmissionTexture) : null,
+                        ShineColor = isShining ? Linear(made.Emission) * made.EmissionEnergyMultiplier : default,
+                    });
+                }
             }
         }
 
@@ -360,7 +468,22 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
                 using var image = texture.GetImage();
                 if (image.IsCompressed())
                 {
+                    // Compressed normal maps only have two of their three numbers.
+                    var isFlat = image.GetFormat() == Image.Format.RgtcRg;
                     image.Decompress();
+                    if (isFlat)
+                    {
+                        image.ClearMipmaps();
+                        image.Convert(Image.Format.Rgb8);
+                        var pixels = image.GetData();
+                        for (var at = 0; at < pixels.Length; at += 3)
+                        {
+                            var (x, y) = ((pixels[at] / 127.5f) - 1, (pixels[at + 1] / 127.5f) - 1);
+                            pixels[at + 2] = (byte)((MathF.Sqrt(Math.Max(0, 1 - (x * x) - (y * y))) * 127.5f) + 128);
+                        }
+
+                        image.SetData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgb8, pixels);
+                    }
                 }
 
                 image.ClearMipmaps();

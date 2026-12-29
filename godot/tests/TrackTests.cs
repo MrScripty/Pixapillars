@@ -170,6 +170,10 @@ public static class TrackTests
         Check.Equal(5, back.Pieces.Count, "the changed and the deleted object as copies");
         Check.True(back.Pieces.Skip(3).All(piece => piece.Hidden), "which the scene doesn't show");
 
+        var withPaths = before with { Pieces = before.Pieces.Select(piece => piece with { Prim = "/A/" + piece.Id }).ToArray() };
+        var again = Restore(withPaths, "1", kept);
+        Check.Equal(withPaths.Pieces.Count, again.Pieces.Count, "objects of a USD file aren't copied when nothing changed");
+
         var trimmed = after with { Shots = [after.Shots[0] with { Clip = new ShotClip("c", 48, 24), ClipSkip = 5 }, .. after.Shots.Skip(1)] };
         Check.Equal(5, Restore(trimmed, "1", kept).Shots[0].ClipSkip, "how a video that isn't shown was trimmed");
         return Task.CompletedTask;

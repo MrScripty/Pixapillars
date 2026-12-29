@@ -33,6 +33,8 @@ You need:
 - Godot 4.6.2 with .NET support. `./launcher.sh --get-godot` downloads it into `redistributable/`, or name your own in `GODOT`.
 - A graphics card with Vulkan.
 - For videos and sounds, FFmpeg.
+- To open and edit USD files, OpenUSD: `./launcher.sh --get-usd` installs it into `redistributable/`, from PyPI and checked against
+  known sums. It needs Python 3.12 or later. Pixapillars also offers that when you open the first USD file. Everything else works without it.
 - For color grading, [Crispen](https://github.com/MrScripty/Crispen): `cargo build --release -p crispen-rpc` in its folder.
   Pixapillars finds it in `../../creative-media/Crispen`, on the `PATH`, or where `PIXAPILLARS_CRISPEN` says. Everything
   else works without it.
@@ -315,6 +317,38 @@ Shiny objects show a large lamp as a soft highlight, not as a sharp reflection. 
 what they fall on, and all cameras. A shot with its own light or looks gets a file of its own. Color grades,
 images that bulbs, spots, discs and tubes shine with, falloff and half-transparent shadows aren't included, since USD has no words for them. Blender 5.0 shows the main light four times too strong; divide its strength by 4 there.
 
+#### USD files
+
+**Open a USD file**, in the Projects panel, makes a scene of a `usd`, `usda`, `usdc` or `usdz` file. So does dropping it on the window, or
+`./launcher.sh --open FILE`. Models with their materials, lights and cameras come along; each camera is a shot. **In the scene** shows them
+under what they are in, as in the file: the arrow opens and closes a level, a click on its name selects all in it. The models are on
+a wall of their own too. Your file is only read, never changed.
+
+What the file calls one whole is one object, however many parts it has. Up to 500 fit into a scene.
+
+**USD**, above the list, says what you changed, and what isn't shown as it is in the file, and where. It also opens the file again
+**with every part by itself**.
+
+**Save edits as a layer**, in there, writes a second file beside yours: `room.usdz` gets `room edits.usda`. It has only what you changed
+and takes the rest from your file, so whatever can't be shown here is still in it. Open the new file in Blender or another
+program to see both together, and keep the two in the same folder. It can say what was moved, turned, resized, hidden, renamed, painted or
+taken out, changed lights and cameras, and new objects, lamps and shots, whose files go into `room edits files`. Saving again replaces the
+edits of that scene. If you or another program added something to them since, they stay and the new ones get another name. Things
+in the file that are made of what you changed, such as copies, stay as they were. If the folder can't be written to, the layer goes to `gallery/exports/`. OpenUSD
+then checks the result, and **USD** shows what it found and what couldn't be written.
+
+What USD has no words for stays in the scene here: color corrections, falloff, half-transparent shadows, images that lamps other than panels
+shine with, what moves in shots, light and looks that a single shot has for itself, and the backdrop.
+
+These are the limits of what is shown:
+
+- What moves is shown in one pose, and of choices (variants) only the chosen one. Curves, points, volumes and NURBS aren't shown.
+- Groups of scattered copies are shown up to 20,000 parts or 4 million triangles each, and a file with more than 2 million parts isn't opened.
+- One far light and one light all around are shown. Glass doesn't bend light.
+- Materials are shown as far as they are made of USD's own preview surface. Those in MaterialX files are plain so far.
+- Smooth surfaces (subdivision) are made of triangles once; Loop subdivision is shown without smoothing.
+- Cameras that are tilted sideways stand upright, and all shots have the proportions of the first.
+
 ### Sort
 
 In the **Sort** panel you write questions and the labels that can answer them, one on each line. After a colon you can
@@ -387,7 +421,7 @@ In a scene:
 Every image is a full-size PNG in `.launcher-state/pixapillars/gallery/walls/`, one folder per prompt, and every
 3D model is a GLB file in its `models` folder. The folder button above the wall opens it. Set `PIXAPILLARS_STATE_ROOT`
 to keep them somewhere else. Projects with their scenes are small files in `gallery/projects/`,
-copied files and USD scenes go to `gallery/exports/`, rendered scenes to `gallery/renders/`, and panoramas to `gallery/surrounds/`. A run ends with a message when less than 512 MB of disk space is left.
+the materials of USD files are in `gallery/usd/`, copied files and exported USD scenes go to `gallery/exports/`, rendered scenes to `gallery/renders/`, and panoramas to `gallery/surrounds/`. A run ends with a message when less than 512 MB of disk space is left.
 
 ## If something goes wrong
 
@@ -407,7 +441,7 @@ Pumas doesn't report progress for images, so the time left is estimated from the
 [godot/scripts/README.md](godot/scripts/README.md).
 
 Run `./launcher.sh --hooks` once in a new clone. Commits are then checked for their message, layout, large files and secrets, and
-pushes also for a build and passing tests. GitHub does the same for every pull request, and checks that the app starts. It
+pushes also for a build and passing tests. GitHub does the same for every pull request, with OpenUSD, and checks that the app starts. It
 has no Crispen and no graphics card, so run the tests on your own computer too, and look at what you changed.
 
 The Figtree typeface is included under the [SIL Open Font License](godot/assets/fonts/OFL.txt).

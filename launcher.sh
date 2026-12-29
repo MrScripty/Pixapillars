@@ -14,6 +14,8 @@ GODOT_URL="https://github.com/godotengine/godot/releases/download/${GODOT_VERSIO
 # From SHA512-SUMS.txt of that release.
 GODOT_SHA512="3f945f0e28a0bb36b8502df28450a9b89080b3e2e90d831a48e89bd8830fc7d6f958e44097400167e2809945ed1e05cd54c42ac0a62bd08c457c0dd9f8307b99"
 BUNDLED_GODOT="${PROJECT_ROOT}/redistributable/${GODOT_NAME}/Godot_v${GODOT_VERSION}-stable_mono_linux.x86_64"
+USD_FOLDER="${PROJECT_ROOT}/redistributable/usd"
+USD_WANTED="${GODOT_PROJECT_DIR}/usd/requirements.txt"
 CRISPEN_NEXT_DOOR="${PROJECT_ROOT}/../../creative-media/Crispen/target/release/crispen-rpc"
 STATE_ROOT="${PIXAPILLARS_STATE_ROOT:-${PROJECT_ROOT}/.launcher-state/pixapillars}"
 
@@ -24,11 +26,14 @@ Pixapillars launcher
 Usage:
   ./launcher.sh                 Open Pixapillars, building it first when needed
   ./launcher.sh --run [-- ARGS] The same, passing ARGS to Godot
+  ./launcher.sh --open FILE     The same, with a USD file as a new scene
   ./launcher.sh --build         Build only
   ./launcher.sh --test          Run the automated tests
   ./launcher.sh --smoke         Start without a window and quit, to check that it runs
   ./launcher.sh --mcp           Let an agent talk to the open app; agents start this
   ./launcher.sh --get-godot     Download Godot into redistributable/ if it isn't there
+  ./launcher.sh --get-usd       Install OpenUSD into redistributable/, to open and
+                                edit USD files; it needs Python 3.12 or later
   ./launcher.sh --hooks         Check every commit and push you make here
   ./launcher.sh --shortcut      Add Pixapillars to your applications menu
   ./launcher.sh --help
@@ -41,6 +46,8 @@ Environment:
   PIXAPILLARS_CRISPEN     Use this crispen-rpc program for color grading
                           (default: the one built in the Crispen folder next
                           to this project, or else the one on the PATH)
+  PIXAPILLARS_USD         Use this Python, which has OpenUSD, for USD files
+                          (default: the one from --get-usd)
   GODOT                   Use this Godot .NET program instead of the bundled one
 
 Exit codes:
@@ -88,6 +95,56 @@ get_godot() {
     printf 'Godot %s is in %s\n' "${GODOT_VERSION}" "${folder}"
 }
 
+has_usd() {
+    [[ -x "${USD_FOLDER}/bin/python" ]] && cmp --silent "${USD_WANTED}" "${USD_FOLDER}/installed.txt" \
+        && "${USD_FOLDER}/bin/python" -I -c 'import numpy, pxr.Usd' 2>/dev/null
+}
+
+get_usd() {
+    local candidate python="" folder="${PROJECT_ROOT}/redistributable"
+    if has_usd; then
+        printf 'OpenUSD is already there.\n'
+        return
+    fi
+    for candidate in python3 python3.14 python3.13 python3.12; do
+        if command -v "${candidate}" >/dev/null 2>&1 \
+            && "${candidate}" -I -c 'import sys, venv, ensurepip; sys.exit(not (3, 12) <= sys.version_info[:2] <= (3, 14))' 2>/dev/null; then
+            python="${candidate}"
+            break
+        fi
+    done
+    [[ -n "${python}" ]] || fail "OpenUSD needs Python 3.12, 3.13 or 3.14 with venv. On Debian and Ubuntu: sudo apt install python3-venv"
+    [[ ! -e "${USD_FOLDER}" || -f "${USD_FOLDER}/pyvenv.cfg" ]] || fail "${USD_FOLDER} isn't from this launcher. Move it away and try again."
+    mkdir -p "${folder}"
+    # Made where it will be, since what is in it knows its own place. Without its last file it doesn't count.
+    rm -f "${USD_FOLDER}/installed.txt"
+    "${python}" -m venv --clear "${USD_FOLDER}" || fail "The folder for OpenUSD couldn't be made."
+    "${USD_FOLDER}/bin/python" -I -m pip install --quiet --disable-pip-version-check --no-input --require-hashes --only-binary :all: \
+        --requirement "${USD_WANTED}" || fail "OpenUSD couldn't be installed."
+    "${USD_FOLDER}/bin/python" -I "${GODOT_PROJECT_DIR}/usd/pixusd" about >/dev/null || fail "OpenUSD was installed but doesn't run."
+    cp "${USD_WANTED}" "${USD_FOLDER}/installed.txt"
+    printf 'OpenUSD is in %s\n' "${USD_FOLDER}"
+}
+
+use_usd() {
+    if [[ -z "${PIXAPILLARS_USD:-}" ]] && has_usd; then
+        export PIXAPILLARS_USD="${USD_FOLDER}/bin/python"
+    fi
+}
+
+# Those of the app, and those of the program that reads USD where OpenUSD is.
+run_tests() {
+    require_dotnet
+    use_crispen
+    use_usd
+    dotnet run --project "${TEST_PROJ}"
+    if [[ -n "${PIXAPILLARS_USD:-}" ]]; then
+        "${PIXAPILLARS_USD}" -I -B -W error::ResourceWarning -m unittest discover --start-directory "${GODOT_PROJECT_DIR}/usd/tests" --buffer
+    else
+        printf 'Without OpenUSD, its tests were left out. ./launcher.sh --get-usd installs it.\n'
+    fi
+}
+
 hooks() {
     git -C "${PROJECT_ROOT}" config core.hooksPath .githooks || fail "The Git hooks couldn't be set."
     printf 'Commits and pushes made here are checked now.\n'
@@ -132,6 +189,7 @@ run() {
         build || fail "Pixapillars didn't build."
     fi
     use_crispen
+    use_usd
     export PIXAPILLARS_STATE_ROOT="${STATE_ROOT}"
     mkdir -p "${STATE_ROOT}"
     exec "${godot}" --path "${GODOT_PROJECT_DIR}" "$@"
@@ -179,6 +237,12 @@ if [[ "${ACTION}" == "--run" ]]; then
     run "$@"
 fi
 
+if [[ "${ACTION}" == "--open" ]]; then
+    [[ $# -eq 1 ]] || { usage >&2; exit 2; }
+    [[ -f "$1" ]] || fail "$1 isn't there."
+    run -- "$(realpath --no-symlinks "$1")"
+fi
+
 [[ $# -eq 0 ]] || { usage >&2; exit 2; }
 case "${ACTION}" in
     --help) usage ;;
@@ -187,9 +251,10 @@ case "${ACTION}" in
         build_mcp || fail "The program for agents didn't build."
         ;;
     --mcp) mcp ;;
-    --test) require_dotnet; use_crispen; dotnet run --project "${TEST_PROJ}" ;;
+    --test) run_tests ;;
     --smoke) smoke ;;
     --get-godot) get_godot ;;
+    --get-usd) get_usd ;;
     --hooks) hooks ;;
     --shortcut) shortcut ;;
     *) usage >&2; exit 2 ;;

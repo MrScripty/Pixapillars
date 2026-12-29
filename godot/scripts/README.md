@@ -10,10 +10,11 @@
 | `Passes/` | EXR files, masks as Cryptomatte, and pictures of passes to look at | nothing here |
 | `Scenes/` | What a scene is, its shots, lights and rules, mixing lights after rendering, time and keys, how looks combine, undo, presets, cutting out and blending images, writing USD, PDF and the arguments for videos | `Grading/` |
 | `Tracking/` | Statuses, notes, versions of shots, how two differ, which shot uses what, and their files | `Library/`, `Scenes/` |
+| `Usd/` | Running the program that reads and writes USD, and checking what it says | `Scenes/` |
 | `Agents/` | What agents can ask for and in which form, the MCP server, the socket to the open app, changes to scenes | `Tracking/`, `Scenes/` |
 | `Crawl/` | How the caterpillar walks, rides images and falls | `Library/` (the wall layout) |
 | `Ui/` | Design tokens and reusable controls | Godot |
-| `App/` | The app's state (`Studio`) and its views, those of a scene in `App/Scenes/`, those of tracking in `App/Track/`, what is done for agents in `App/Agents/` | everything |
+| `App/` | The app's state (`Studio`) and its views, those of a scene in `App/Scenes/`, those of tracking in `App/Track/`, what is done for agents in `App/Agents/`, opening USD files in `App/Usd/` | everything |
 
 All but `Ui/` and `App/` don't use Godot. The test project compiles them without the
 engine, so a Godot type there breaks the build.
@@ -149,6 +150,35 @@ engine, so a Godot type there breaks the build.
   them: there Crispen gets the ungraded picture and the whole grade.
 - A Crispen grade works on the numbers of the file as they are. The tables take sRGB, so the picture for a render is saved as
   sRGB in half floats too. In linear light the same grade would look different.
+
+## USD files
+
+- OpenUSD is C++ and Python, so it runs in a program of its own: `godot/usd/pixusd`, which `UsdHelper` starts once for each task. A file
+  that makes it crash doesn't end the app. It says one line of JSON for each thing, and its result is in files in a folder: `scene.json`
+  with what there is, and a GLB for each shape. `UsdFile` checks it before anything is made of it.
+- The program never saves a file that it opened. What it changes to look at a pose is in the session layer.
+- One object of the app is one prim: a component, an instance or a single mesh. `reader.cut` decides that. Its shape is seen from the prim, so
+  that copies share it; what turns can't express, such as being mirrored or slanted, goes into the shape. See `places.split`.
+- `UsdArrival` makes the scene and `UsdOrigin`, which is what everything was like in the file, for telling later what the user changed.
+  `Piece.Prim` is where an object is in the file, and `Scene.Usd` names the origin in `gallery/usd/scenes/`.
+- `UsdEdits` compares a scene with its `UsdOrigin`, and `writer.py` turns that into a layer with the file as its sublayer. All objects, lamps
+  and cameras of the file are listed, also those that didn't change, so that they stay when what they are in is moved. A place is changed by
+  one more transform before all others, so what moves in the file goes on moving.
+- In USD, what is written about a prim also goes to whatever refers to it or is a copy of it. `sharing.py` finds these, and writes on them
+  what they had before. Instancers get prototypes of their own when what they copy is changed. Whatever writes about a prim of the file
+  calls `Sharing.keep` right after, before anything else is measured.
+- The layer grows under a hidden name and replaces only a file that says it is from the same scene and still has the sum it was
+  written with. Of the folder with new objects only files that are as they were made are removed (`.pixapillars` in it lists them).
+- The program works for as long as its input is open. Closing that, or the end of the app, makes it stop and clean up. A copy of an object has no `Prim`, because only one of them can be the one in the file.
+- New lamps are described in meters and scaled as a whole. Blender doesn't scale the radius of a round lamp, and takes
+  `normalize` in centimeter files for ten thousand times as bright.
+- The GLBs only name their materials (`usd-` and an id). `SurfaceShelf` has these, by the sum of what they are, so hundreds of objects share a few
+  textures. `ShapeStage.ReadAsync` puts them on. A file for elsewhere needs `Imports.PackAsync`.
+- `shape_extras.gdshader` adds glow, holes and glass. Only USD materials use it (`SceneStage.IsRich`), so that older scenes and
+  what was approved in them stay as they are. Glass is drawn as dots that change with every sample.
+- Blender takes the opacity of a texture from its colors when these are scaled, so `UsdWriter` gives it a node of its own then.
+- Whatever isn't shown is added to `Missing` where it is noticed. Nothing is left out silently.
+- `launcher.sh --get-usd` installs what `godot/usd/requirements.txt` names, by its sums. A newer OpenUSD needs new sums there.
 
 ## Tracking
 

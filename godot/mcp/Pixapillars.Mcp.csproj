@@ -14,6 +14,7 @@
     <!-- The same engine-free code as in the app, so that both sides agree. -->
     <Compile Include="../scripts/Agents/**/*.cs" LinkBase="Agents" />
     <Compile Include="../scripts/Tracking/**/*.cs" LinkBase="Tracking" />
+    <Compile Include="../scripts/Usd/**/*.cs" LinkBase="Usd" />
     <Compile Include="../scripts/Library/**/*.cs" LinkBase="Library" />
     <Compile Include="../scripts/Passes/**/*.cs" LinkBase="Passes" />
     <Compile Include="../scripts/Scenes/**/*.cs" LinkBase="Scenes" />

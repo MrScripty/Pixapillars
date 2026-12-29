@@ -11,6 +11,8 @@ public partial class ProjectsPanel : VBoxContainer
     private const float Indent = 16;
     private readonly Studio _studio;
     private readonly PopoverLayer _popovers;
+    private readonly FilePicker _usdFiles;
+    private Project? _usdHome;
     private readonly VBoxContainer _rows = new VBoxContainer().Gap(4);
     private readonly Label _empty = Layouts.Paragraph(
         "A project collects the images you want to use, sorted into groups such as furniture or plants.\n\n"
@@ -26,7 +28,11 @@ public partial class ProjectsPanel : VBoxContainer
             _studio.Show(await _studio.Book.CreateProjectAsync(name));
             return null;
         });
-        this.Gap(12).With(_empty, _rows, fresh);
+        _usdFiles = new FilePicker("Open a USD file", ("USD files", UsdDesk.Extensions));
+        _usdFiles.Chosen += paths => _ = _studio.Usd.OpenAsync(paths[0], _usdHome);
+        var usd = new UiButton("Open a USD file", "scene") { TooltipText = "Makes a scene of it. The file itself is never changed." };
+        usd.Pressed += () => AskForUsd(null);
+        this.Gap(12).With(_empty, _rows, fresh, usd, _usdFiles);
         studio.Changed += Refresh;
         VisibilityChanged += Refresh;
     }
@@ -42,6 +48,12 @@ public partial class ProjectsPanel : VBoxContainer
 
     /// <summary>The user wants to describe a change to the images of the opened group or project.</summary>
     public event Action? ChangeAsked;
+
+    private void AskForUsd(Project? project)
+    {
+        _usdHome = project;
+        _usdFiles.Ask();
+    }
 
     private void Refresh()
     {
@@ -119,6 +131,15 @@ public partial class ProjectsPanel : VBoxContainer
                 SceneOpened?.Invoke(home, scene, set is PictureGroup group ? group.Images.Select(image => (image, (PictureGroup?)group)).ToArray() : []);
                 return null;
             }));
+        if (set is Project forUsd)
+        {
+            Add("Open a USD file", "As a new scene", "scene", true, () =>
+            {
+                _popovers.Close();
+                AskForUsd(forUsd);
+            });
+        }
+
         Add("Make 3D models", cannotMake ?? $"{Words.Count(missing.Length, "image", "images")} without one", "cube", cannotMake is null, () =>
         {
             _popovers.Close();

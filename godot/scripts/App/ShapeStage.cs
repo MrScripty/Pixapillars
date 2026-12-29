@@ -71,7 +71,17 @@ public sealed partial class ShapeStage : SubViewport
     {
         var document = new GltfDocument();
         var state = new GltfState();
-        return await ReadAsync(path, () => document.AppendFromBuffer(File.ReadAllBytes(path), string.Empty, state)) ? Bare(document.GenerateScene(state)) : null;
+        if (!await ReadAsync(path, () => document.AppendFromBuffer(File.ReadAllBytes(path), string.Empty, state)) || Bare(document.GenerateScene(state)) is not { } model)
+        {
+            return null;
+        }
+
+        if (SurfaceShelf.Shared is { } shelf)
+        {
+            await shelf.DressAsync(model);
+        }
+
+        return model;
     }
 
     /// <summary>The same for a file from elsewhere: a GLB, or a glTF or FBX with files beside it.</summary>

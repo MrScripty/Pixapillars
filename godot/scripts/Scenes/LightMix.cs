@@ -97,7 +97,7 @@ public sealed record MixedLight(string Name, LightKind Kind, string? Lamp, float
 {
     [JsonIgnore]
     public bool IsValid => Name is { Length: > 0 and <= 100 } && Enum.IsDefined(Kind) && (Kind == LightKind.Lamp) == Lamp is { Length: > 0 }
-        && Sound.Within(Strength, 0, 1000) && Sound.IsColor(Color);
+        && Sound.Within(Strength, 0, Scenes.Lamp.Brightest) && Sound.IsColor(Color);
 }
 
 /// <summary>What a file with the pictures of lights has to say, so that they can be put together as the picture was, and changed in the scene.</summary>
@@ -202,7 +202,11 @@ public sealed record MixNotes(string Scene, string? Shot, IReadOnlyList<MixedLig
         });
         return (changed with { OpenShot = open, Playhead = playhead }, count, left);
 
-        static float Most(MixedLight light) => light.Kind switch { LightKind.Sun => Lighting.StrongestSun, LightKind.Lamp => Scenes.Lamp.Strongest, _ => Lighting.StrongestSurroundings };
+        // Lights of USD files can be stronger than what is set by hand.
+        static float Most(MixedLight light) =>
+            light.Kind switch { LightKind.Sun => Lighting.StrongestSun, LightKind.Lamp => Scenes.Lamp.Strongest, _ => Lighting.StrongestSurroundings } is var usual && light.Strength > usual
+                ? Scenes.Lamp.Brightest
+                : usual;
 
         static (float, string) Wanted(MixedLight light, LightGain gain) =>
             LightGain.Through(light.Strength, light.Color, gain) is var (strength, color) ? (Math.Min(strength, Most(light)), color) : default;

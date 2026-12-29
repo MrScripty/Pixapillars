@@ -172,14 +172,33 @@ public sealed class ProjectBook(Studio studio, ProjectStore store, string export
     /// <summary>Starts a scene where the user is: in the open project, the one used last, or else a first one.</summary>
     public async Task<(Project Project, Scene Scene)> StartSceneAsync()
     {
-        var project = studio.Open as Project ?? (studio.Open as PictureGroup)?.Project ?? Current ?? await CreateProjectAsync("My project");
+        var project = await HomeAsync();
         return (project, await CreateSceneAsync(project, "Scene"));
     }
 
+    /// <summary>The project where the user is: the open one, the one used last, or else a first one.</summary>
+    public async Task<Project> HomeAsync() => studio.Open as Project ?? (studio.Open as PictureGroup)?.Project ?? Current ?? await CreateProjectAsync("My project");
+
     /// <summary>Starts a scene in the project. Its name gets a number if it is taken.</summary>
-    public async Task<Scene> CreateSceneAsync(Project project, string name)
+    /// <param name="project">Where it goes.</param>
+    /// <param name="name">What it is called.</param>
+    /// <param name="fill">Puts something into it.</param>
+    /// <param name="before">What must be done before the project is saved with it.</param>
+    public async Task<Scene> CreateSceneAsync(Project project, string name, Func<Scene, Scene>? fill = null, Func<Task>? before = null)
     {
         var scene = new Scene(Guid.NewGuid().ToString("N"), FreeName(project, name), DateTimeOffset.Now) { Light = Presets.Start };
+        scene = fill?.Invoke(scene) ?? scene;
+        if (before is not null)
+        {
+            await before();
+        }
+
+        if (!scene.IsValid)
+        {
+            // Saved with it, the project couldn't be read any more.
+            throw new InvalidDataException("There is something in it that a scene can't have.");
+        }
+
         project.Keep(scene);
         Current = project;
         await SaveAsync(project);
@@ -254,7 +273,7 @@ public sealed class ProjectBook(Studio studio, ProjectStore store, string export
         studio.Say("Copying the files");
         try
         {
-            var summary = await AssetExport.CopyAsync(studio.Store, groups, exports, studio.Closing);
+            var summary = await AssetExport.CopyAsync(studio.Store, groups, exports, studio.Closing, Imports.PackAsync);
             studio.Say(summary.Copied == 0
                 ? "Every file was already in the folder."
                 : $"{Ui.Words.Count(summary.Copied, "file", "files")} copied.");

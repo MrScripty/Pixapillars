@@ -125,6 +125,24 @@ public sealed class Imports(Studio studio)
         return drawn.SavePngToBuffer();
     }
 
+    /// <summary>A 3D model of the gallery with its materials put in, for other programs.</summary>
+    public static async Task<byte[]> PackAsync(string path)
+    {
+        var model = await ShapeStage.ReadAsync(path) ?? throw new IOException($"{Path.GetFileName(path)} can't be read.");
+        try
+        {
+            return Pack(model);
+        }
+        catch (InvalidDataException error)
+        {
+            throw new IOException(error.Message, error);
+        }
+        finally
+        {
+            model.QueueFree();
+        }
+    }
+
     /// <summary>Writes a model with everything it refers to into one file.</summary>
     private static byte[] Pack(Node3D model)
     {

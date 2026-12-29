@@ -11,6 +11,9 @@ namespace Pixapillars.Scenes;
 /// </summary>
 public static class UsdWriter
 {
+    /// <summary>Smaller differences only come from calculating.</summary>
+    private const float Nothing = 1e-5f;
+
     /// <summary>The prim that a file of a 3D model consists of.</summary>
     private const string Model = "Model";
     private const float FloorEdge = 40;
@@ -30,7 +33,8 @@ public static class UsdWriter
         to.Write("}\n");
     }
 
-    public static void WriteScene(TextWriter to, UsdStage stage)
+    /// <summary>Writes a scene, and returns where each of its objects is, by its identifier or its group's, seen from the prim that has everything.</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<string>> WriteScene(TextWriter to, UsdStage stage)
     {
         var names = new Names();
         var root = names.For(stage.Name);
@@ -124,6 +128,7 @@ public static class UsdWriter
         }
 
         to.Write("    }\n}\n");
+        return paths.ToDictionary(pair => pair.Key, IReadOnlyList<string> (pair) => pair.Value.Select(path => path[(root.Length + 2)..]).ToArray(), StringComparer.Ordinal);
 
         void Remember(string id, string path)
         {
@@ -192,10 +197,12 @@ public static class UsdWriter
         to.Write($"{indent}}}\n");
     }
 
+    private static bool IsOne(Vector3 scale) => Vector3.Abs(scale - Vector3.One) is var off && Math.Max(off.X, Math.Max(off.Y, off.Z)) <= Nothing;
+
     private static void WriteMaterial(TextWriter to, string path, string name, UsdSurface surface, Look look)
     {
         var cover = look.Paint is null ? 0 : look.Cover ?? 1;
-        var paint = look.Paint is null ? Vector3.Zero : Linear(look.Paint) * cover;
+        var paint = look.Paint is null ? Vector3.Zero : Places.Linear(look.Paint) * cover;
         var tint = surface.Tint * (1 - cover);
         var glow = look.Glow ?? 0;
         var (gloss, metal) = (look.Gloss ?? 0, look.Metal ?? 0);
@@ -213,9 +220,29 @@ public static class UsdWriter
             to.Write(hasColors || hasPoints ? $"{Inside}color3f inputs:emissiveColor{Source("Glow")}\n" : $"{Inside}color3f inputs:emissiveColor = {Text((tint + paint) * light)}\n");
         }
 
-        if (surface.IsCutOut && hasColors)
+        // There is only one input for light of its own. What the look adds counts more than what the surface had.
+        var wrap = surface.Ends ? "clamp" : "repeat";
+        var shines = !surface.IsUnlit && glow <= 0 && surface.ShineColor != Vector3.Zero;
+        if (shines)
         {
-            to.Write($"{Inside}float inputs:opacity.connect = <{path}/Colors.outputs:a>\n{Inside}float inputs:opacityThreshold = 0.5\n");
+            to.Write(surface.Shine is null ? $"{Inside}color3f inputs:emissiveColor = {Text(surface.ShineColor)}\n" : $"{Inside}color3f inputs:emissiveColor.connect = <{path}/Shine.outputs:rgb>\n");
+        }
+
+        // Blender takes the opacity from the colors when those are scaled, so it gets a node of its own then.
+        var hasHoles = surface.IsCutOut && hasColors;
+        var ownHoles = hasHoles && (!IsOne(tint) || paint != Vector3.Zero);
+        if (hasHoles)
+        {
+            to.Write($"{Inside}float inputs:opacity.connect = <{path}/{(ownHoles ? "Holes" : "Colors")}.outputs:a>\n");
+        }
+        else if (surface.Opacity < 1)
+        {
+            to.Write($"{Inside}float inputs:opacity = {Number(surface.Opacity)}\n");
+        }
+
+        if (surface.IsCutOut && surface.Cut > 0)
+        {
+            to.Write($"{Inside}float inputs:opacityThreshold = {Number(surface.Cut)}\n");
         }
 
         if (surface.Rough is null)
@@ -241,12 +268,23 @@ public static class UsdWriter
         to.Write("            }\n");
         if (hasColors)
         {
-            Texture("Colors", surface.Colors!, "sRGB", new Vector4(tint, 1), new Vector4(paint, 0), "float3 outputs:rgb", "float outputs:a");
+            Texture("Colors", surface.Colors!, "sRGB", new Vector4(tint, ownHoles ? 1 : surface.Opacity), new Vector4(paint, 0), "float3 outputs:rgb", "float outputs:a");
+            if (ownHoles)
+            {
+                Texture("Holes", surface.Colors!, "sRGB", new Vector4(1, 1, 1, surface.Opacity), Vector4.Zero, "float outputs:a");
+            }
+
             if (surface.IsUnlit || glow > 0)
             {
                 var light = glow + (surface.IsUnlit ? 1 : 0);
                 Texture("Glow", surface.Colors!, "sRGB", new Vector4(tint * light, 1), new Vector4(paint * light, 0), "float3 outputs:rgb");
             }
+        }
+
+        var showsShine = shines && surface.Shine is not null;
+        if (showsShine)
+        {
+            Texture("Shine", surface.Shine!, "sRGB", new Vector4(surface.ShineColor, 1), Vector4.Zero, "float3 outputs:rgb");
         }
 
         if (surface.Rough is not null)
@@ -260,7 +298,7 @@ public static class UsdWriter
             Texture("Bumps", surface.Bumps, "raw", new Vector4(2 * depth, 2 * depth, 2, 1), new Vector4(-depth, -depth, -1, 0), "float3 outputs:rgb");
         }
 
-        if (hasColors || surface.Rough is not null || surface.Bumps is not null)
+        if (hasColors || showsShine || surface.Rough is not null || surface.Bumps is not null)
         {
             Reader("Places", "float2", "st");
         }
@@ -275,8 +313,12 @@ public static class UsdWriter
         void Texture(string prim, string file, string space, Vector4 scale, Vector4 bias, params string[] outputs)
         {
             to.Write($"            def Shader \"{prim}\"\n            {{\n{Inside}uniform token info:id = \"UsdUVTexture\"\n{Inside}asset inputs:file = {Asset(file)}\n{Inside}token inputs:sourceColorSpace = \"{space}\"\n");
-            to.Write($"{Inside}float2 inputs:st.connect = <{path}/Places.outputs:result>\n{Inside}token inputs:wrapS = \"repeat\"\n{Inside}token inputs:wrapT = \"repeat\"\n");
-            to.Write($"{Inside}float4 inputs:scale = {Text(scale)}\n{Inside}float4 inputs:bias = {Text(bias)}\n");
+            to.Write($"{Inside}float2 inputs:st.connect = <{path}/Places.outputs:result>\n{Inside}token inputs:wrapS = \"{wrap}\"\n{Inside}token inputs:wrapT = \"{wrap}\"\n");
+            if (!IsOne(new Vector3(scale.X, scale.Y, scale.Z)) || Math.Abs(scale.W - 1) > Nothing || bias != Vector4.Zero)
+            {
+                to.Write($"{Inside}float4 inputs:scale = {Text(scale)}\n{Inside}float4 inputs:bias = {Text(bias)}\n");
+            }
+
             foreach (var output in outputs)
             {
                 to.Write($"{Inside}{output}\n");
@@ -405,14 +447,6 @@ public static class UsdWriter
 
     /// <summary>The path of a file beside this one. The names are made by this app and hold no @.</summary>
     private static string Asset(string file) => $"@./{file}@";
-
-    private static Vector3 Linear(string color)
-    {
-        var value = Convert.ToInt32(color, 16);
-        return new Vector3(Channel(value >> 16), Channel(value >> 8), Channel(value));
-
-        static float Channel(int bits) => (bits & 255) / 255f is var level && level <= 0.04045f ? level / 12.92f : MathF.Pow((level + 0.055f) / 1.055f, 2.4f);
-    }
 
     /// <summary>Gives each its own name.</summary>
     private sealed class Names

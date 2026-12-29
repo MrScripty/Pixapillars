@@ -1,0 +1,9 @@
+# OpenUSD and what the helper computes with. Every file is checked against its sum.
+usd-core==26.11 \
+    --hash=sha256:c412fa1d2a5dd0c7bc65484ffe34add8f3fc7b03510867e7e019bcaf06b76177 \
+    --hash=sha256:da42ec136033a69975655b44c65c75c6a494ddc8f1e6a52d57cb7cd2dc4603a8 \
+    --hash=sha256:c3684b90075c56f986e96860142ee586092ba202a12a2b70512c5a05b0ea1af1
+numpy==2.6.0 \
+    --hash=sha256:9c1737987e8ec612b39a357447e3a6a4d5dbb385b05aa234ea913b2dacd3ecf4 \
+    --hash=sha256:f70aa880e06c55d07ad9b0575a524204309cbe16e19daf37c15e064e397f4e78 \
+    --hash=sha256:36bd76d5de4638a9e9557e867de74853b309235e7fb4861a41ad8cc88b8c800a

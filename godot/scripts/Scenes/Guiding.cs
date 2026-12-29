@@ -223,7 +223,7 @@ public static class Guiding
     public static Placement Slide(Placement placement, float aspect, Vector3 eye, float factor)
     {
         var (width, height) = SizeOf(placement, aspect);
-        factor = Math.Clamp(factor, Placement.Smallest / placement.Size, Placement.Largest / placement.Size);
+        factor = placement.SizedBy(factor) / placement.Size;
         return Standing(eye + ((PointAt(placement, aspect, 0.5f, 0.5f) - eye) * factor), placement.Turn, width * factor, height * factor, placement.Stretch);
     }
 
@@ -425,7 +425,7 @@ public static class Guiding
     }
 
     private static Placement Standing(Vector3 middle, Triple turn, float width, float height, Triple stretch) => new(
-        new Triple(middle.X, middle.Y - (height * stretch.Y / 2), middle.Z), turn, Math.Clamp(Math.Max(width, height), Placement.Smallest, Placement.Largest))
+        new Triple(middle.X, middle.Y - (height * stretch.Y / 2), middle.Z), turn, Math.Clamp(Math.Max(width, height), Placement.Least, Placement.Most))
     {
         Stretch = stretch,
     };
