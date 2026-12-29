@@ -430,7 +430,7 @@ public static class SceneOrders
             SunHeight = what.Number("sunHeight") ?? light.SunHeight,
             Warmth = what.Number("warmth") ?? light.Warmth,
             Softness = what.Number("softness") ?? light.Softness,
-            Fill = what.Number("fill") ?? light.Fill,
+            Surroundings = what.Number("fill") ?? light.Surroundings,
             Bounce = what.Number("bounce") ?? light.Bounce,
             Exposure = what.Number("exposure") ?? light.Exposure,
             Bloom = what.Number("bloom") ?? light.Bloom,

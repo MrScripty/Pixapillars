@@ -13,6 +13,7 @@ public sealed class PassMaker(SceneStage stage, SceneCanvas canvas, Func<string,
     /// <summary>How often each pixel is looked at. Edges are as smooth as this has steps.</summary>
     public const int ManyLooks = 32;
     public const int FewLooks = 16;
+    private const int LeastSamples = 16;
     private const string About = "Linear light with the colors of Rec. 709. Normals are in the space of the scene with Z up. Depth is the distance from the plane of the camera in meters.";
     private readonly float[] _halves = Enumerable.Range(0, ushort.MaxValue + 1).Select(bits => (float)BitConverter.UInt16BitsToHalf((ushort)bits)).ToArray();
 
@@ -29,9 +30,25 @@ public sealed class PassMaker(SceneStage stage, SceneCanvas canvas, Func<string,
         using var shown = stage.Picture.GetImage();
         using var still = ImageTexture.CreateFromImage(shown);
         canvas.Hold(still);
+        var samples = stage.Samples;
         try
         {
+            // Frames of a quick video have too few for soft shadows.
+            stage.Samples = Math.Max(samples, LeastSamples);
+            stage.IsLinear = true;
             channels.AddRange(Color(string.Empty, await LightAsync(cancel), size.X, ExrKind.Half));
+            if (choice.Lights)
+            {
+                foreach (var part in stage.LightParts(PassNames.Plain))
+                {
+                    stage.Only = part;
+                    channels.AddRange(Color($"{PassNames.Light} {part.Name}.", await LightAsync(cancel), size.X, ExrKind.Half));
+                }
+
+                stage.Only = null;
+            }
+
+            stage.IsLinear = false;
             if (choice.HasData)
             {
                 await AddDataAsync(choice, channels, notes, size, looks, cancel);
@@ -39,29 +56,21 @@ public sealed class PassMaker(SceneStage stage, SceneCanvas canvas, Func<string,
         }
         finally
         {
+            stage.Only = null;
+            stage.IsLinear = false;
+            stage.Samples = samples;
             canvas.Hold(null);
         }
 
         await Task.Run(() => Save(path, size, channels, notes, cancel), cancel);
     }
 
-    /// <summary>The scene in linear light. It is as bright as in the finished picture, but nothing is fitted to a screen.</summary>
+    /// <summary>What the stage shows in linear light. It is as bright as in the finished picture, but nothing is fitted to a screen.</summary>
     private async Task<float[]> LightAsync(CancellationToken cancel)
     {
-        stage.IsLinear = true;
-        try
-        {
-            await stage.FinishAsync(canvas, cancel);
-            using var picture = stage.Picture.GetImage();
-            picture.Convert(Image.Format.Rgbah);
-            var sum = new float[picture.GetWidth() * picture.GetHeight() * 3];
-            Add(picture.GetData(), sum, value => value);
-            return sum;
-        }
-        finally
-        {
-            stage.IsLinear = false;
-        }
+        var sum = new float[stage.FrameSize.X * stage.FrameSize.Y * 3];
+        await stage.SumAsync(canvas, (pixels, share) => Add(pixels, sum, value => value * share), cancel);
+        return sum;
     }
 
     private async Task AddDataAsync(PassChoice choice, List<ExrChannel> channels, Dictionary<string, string> notes, Vector2I size, int looks, CancellationToken cancel)

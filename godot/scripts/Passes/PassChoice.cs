@@ -15,7 +15,10 @@ public sealed record PassChoice
 
     public bool BaseColor { get; init; } = true;
 
-    /// <summary>Whether anything but the picture itself has to be drawn.</summary>
+    /// <summary>A picture for each light.</summary>
+    public bool Lights { get; init; } = true;
+
+    /// <summary>Whether there are passes of what is where.</summary>
     [JsonIgnore]
     public bool HasData => Depth || Normals || Masks || BaseColor;
 }

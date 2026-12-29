@@ -77,6 +77,12 @@ engine, so a Godot type there breaks the build.
   that file too, or it is missing in the passes. Numbers come back as half floats, so distances are split into three whole numbers.
 - Finished pictures are drawn with `RenderingServer.ForceDraw`, many in one frame of the app. Moved nodes only reach the engine with an ordinary
   frame, so whatever moves between two samples needs `ForceUpdateTransform`, or it stays where it was and shows as a ghost.
+- Pictures of single lights have to add up, so everything a scene is lit by has to belong to exactly one `LightPart`, and nothing may depend on
+  how bright something else is. That is why the engine's specular occlusion is off and temporal antialiasing rests for them. The engine
+  also ignores `AmbientLightEnergy` for the light of a sky, and `LightBakeMode` for bounced light of the sun. The sky shaders have their own
+  strength, and what they show to the camera is apart from the light they give (`backdrop.gdshaderinc`).
+- An approval holds the fingerprint of what a shot shows, which is made from its JSON (`ShotStill`). A new setting of a scene therefore is
+  null until someone sets it, and isn't written then. Otherwise an update of the app would end approvals.
 - While an image is painted, `SceneDesk.Scene` is seen from near and `SceneDesk.Whole` keeps the real view. Rendering, exporting and
   saving shots use the latter.
 - Scenes are stored as Godot has them, with Y up. What the user sees has Z up, like Blender, and `Axes` goes between the two.

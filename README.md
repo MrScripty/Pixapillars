@@ -260,6 +260,7 @@ before it is fitted to a screen, brighter than white where it is, and what you c
 
 | Pass | In the file | |
 | --- | --- | --- |
+| Lights | `Light …` | The light of the main light, of each lamp, of the surroundings, and of what shines by itself |
 | Depth | `Depth.Z` | The distance from the camera's plane in meters, and 1e10 where there is nothing |
 | Normals | `Normal.X` `.Y` `.Z` | Which way surfaces face in the scene, with Z up |
 | Masks | `CryptoObject…`, `CryptoGroup…` | Cryptomatte for objects and for groups, by the names they have in the scene |
@@ -268,6 +269,10 @@ before it is fitted to a screen, brighter than white where it is, and what you c
 Choose a pass above a rendered image to look at it. In Blender, add an Image node to the compositor for the passes, and a
 Cryptomatte node that is set to Image to pick objects.
 
+- The pictures of the lights add up to the whole. For half of all pixels the sum is exact to about 0.2 %, and for 99 of 100
+  to about 1 % without bounced light and 3 to 8 % with it. Shiny metal mirrors bounced light less exactly, and single pixels can be further off.
+- The main light's shadow on a floor that only catches shadows is part of "Background and glow", since that floor shows the picture behind it.
+  The sun in the sky belongs there too, and its light to the surroundings.
 - Depth isn't smoothed at edges, on purpose, and all passes are sharp also where the image is out of focus.
 - They show the scene without its glow and color grade, without what is drawn on a shot, and without its fades. A shot that
   shows an image or a video has none.

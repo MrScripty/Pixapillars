@@ -5,6 +5,7 @@ public static class PassNames
 {
     public const string Depth = "Depth.Z";
     public const string Normal = "Normal";
+    public const string Light = "Light";
     public const string BaseColor = "BaseColor";
     public const string Objects = "CryptoObject";
     public const string Groups = "CryptoGroup";

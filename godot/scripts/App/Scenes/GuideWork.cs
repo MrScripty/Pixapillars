@@ -103,7 +103,7 @@ public sealed class GuideWork(Studio studio, SceneAssets assets, SceneStage stag
         var alone = seen with
         {
             Pieces = [piece with { Hidden = false }],
-            Light = new Lighting { Floor = false, Sun = 1.2f, Fill = 0.9f, Softness = 1, ExactColors = true },
+            Light = new Lighting { Floor = false, Sun = 1.2f, Softness = 1, ExactColors = true },
         };
 
         // First small to find it, then as large as it needs.

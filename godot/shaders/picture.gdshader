@@ -21,7 +21,7 @@ void fragment() {
 	METALLIC = unlit ? 0.0 : clamp(metal, 0.0, 1.0);
 	CLEARCOAT = unlit ? 0.0 : varnish;
 	CLEARCOAT_ROUGHNESS = SMOOTHEST;
-	EMISSION = color * (glow + (unlit ? 1.0 : 0.0));
+	EMISSION = color * (glow + (unlit ? 1.0 : 0.0)) * own_light;
 	float stays = texture(outline, UV).r;
 	if (brushed) {
 		// The step is where the image ends otherwise.

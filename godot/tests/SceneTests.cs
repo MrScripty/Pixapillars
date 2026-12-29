@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Pixapillars.Grading;
 using Pixapillars.Scenes;
+using Pixapillars.Tracking;
 
 namespace Pixapillars.Tests;
 
@@ -17,6 +18,8 @@ public static class SceneTests
         ("a key holds to an axis, then to the object's own, then lets go", Holds),
         ("a number is typed key by key", TypesNumber),
         ("a scene from before stretching is not stretched", OldPlacement),
+        ("a scene whose surroundings had no strength yet is lit as it was", OldSurroundings),
+        ("the light of a scene has a part for each light", LightHasParts),
         ("undo leaves the camera where it is", UndoKeepsCamera),
         ("a change that makes a scene invalid is refused", RefusesInvalid),
         ("every preset is valid", PresetsAreValid),
@@ -33,6 +36,26 @@ public static class SceneTests
         new(id, id, PieceKind.Shape, new Placement(default, default, 1)) { Picture = new PictureName("wall", "image"), Group = group };
 
     private static Scene Empty => new("s", "Courtyard", DateTimeOffset.UnixEpoch);
+
+    private static Task OldSurroundings()
+    {
+        // It always was 1, whatever the file said.
+        var old = JsonSerializer.Deserialize<Lighting>("""{"sun":3,"fill":0.08}""", ShotStill.Json)!;
+        Check.Equal("3 1", $"{old.Sun:0} {old.Surroundings:0}", "as it looked");
+        Check.True(JsonSerializer.Deserialize<Lighting>(JsonSerializer.Serialize(old with { Surroundings = 0.25f }, ShotStill.Json), ShotStill.Json)!.Surroundings == 0.25f, "kept");
+        return Task.CompletedTask;
+    }
+
+    private static Task LightHasParts()
+    {
+        Piece Bulb(string id, string name, float strength = 2, bool hidden = false) =>
+            new(id, name, PieceKind.Lamp, new Placement(default, default, 0.2f)) { Lamp = Lamp.Default with { Strength = strength }, Hidden = hidden };
+        var scene = Empty with { Pieces = [Shape("a"), Bulb("l", "Key"), Bulb("m", "Key"), Bulb("n", "Main light"), Bulb("o", "Off", 0), Bulb("p", "Hidden", 2, true)] };
+        Check.Equal("Main light|Key|Key 2|Main light 2|Surroundings|Background and glow", string.Join('|', LightPart.Of(scene).Select(part => part.Name)), "what shines");
+        Check.Equal("l m n", string.Join(' ', LightPart.Of(scene).Select(part => part.Lamp).OfType<string>()), "lamps are known by the object");
+        Check.Equal("Background and glow", string.Join('|', LightPart.Of(Empty with { Light = new Lighting { Sun = 0, Surroundings = 0 } }).Select(part => part.Name)), "in the dark");
+        return Task.CompletedTask;
+    }
 
     private static Task Cascade()
     {

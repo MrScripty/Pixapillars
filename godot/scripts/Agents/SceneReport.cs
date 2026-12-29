@@ -134,7 +134,7 @@ public static class SceneReport
             ["sunHeight"] = Number(light.SunHeight),
             ["warmth"] = Number(light.Warmth),
             ["softness"] = Number(light.Softness),
-            ["fill"] = Number(light.Fill),
+            ["fill"] = Number(light.Surroundings),
             ["bounce"] = Number(light.Bounce),
             ["exposure"] = Number(light.Exposure),
             ["bloom"] = Number(light.Bloom),
