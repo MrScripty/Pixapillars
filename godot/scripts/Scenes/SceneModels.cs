@@ -422,9 +422,33 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
             return look;
         }
 
-        var text = textOf?.Invoke(piece) ?? new PieceText(piece.Name);
-        return Rules.Reverse().Where(rule => rule.Matches(text)).Aggregate(look, (wider, rule) => rule.Look.Over(wider));
+        var text = TextOf(piece, textOf);
+        return Rules.Reverse().Where(rule => rule.Light is null && rule.Matches(text)).Aggregate(look, (wider, rule) => rule.Look.Over(wider));
     }
+
+    /// <summary>The scene with its lights as rules make them. Everything that shows or measures light needs this one, and everything that changes the scene the other.</summary>
+    /// <param name="textOf">What is written about an object. Without it, rules know only its name and kind.</param>
+    public Scene Lit(Func<Piece, PieceText>? textOf = null)
+    {
+        var rules = Rules.Where(rule => rule is { Light: not null, IsOff: false }).Reverse().ToArray();
+        if (rules.Length == 0)
+        {
+            return this;
+        }
+
+        return With(piece => piece.Lamp is not null, piece => For(TextOf(piece, textOf)) is var change && change == LightChange.None ? piece : piece with { Lamp = change.Of(piece.Lamp!) }) with
+        {
+            Light = For(LookRule.MainLight) is var main && main == LightChange.None ? Light : main.Of(Light),
+        };
+
+        LightChange For(PieceText text) => rules.Where(rule => rule.Matches(text)).Aggregate(LightChange.None, (wider, rule) => rule.Light!.Over(wider));
+    }
+
+    private static PieceText TextOf(Piece piece, Func<Piece, PieceText>? textOf) => (textOf?.Invoke(piece) ?? new PieceText(piece.Name)) with { Kind = PieceText.KindOf(piece) };
+
+    /// <summary>The objects a rule is about, or the lamps.</summary>
+    public IReadOnlyList<Piece> About(LookRule rule, Func<Piece, PieceText>? textOf = null) =>
+        Pieces.Where(piece => (piece.Lamp is not null) == (rule.Light is not null) && rule.Matches(TextOf(piece, textOf))).ToArray();
 
     public Scene With(Func<Piece, bool> which, Func<Piece, Piece> change) =>
         this with { Pieces = Pieces.Select(piece => which(piece) ? change(piece) : piece).ToArray() };

@@ -139,8 +139,13 @@ The images of the project's groups, or those on the wall, are at the bottom: cli
   everything, for a group, for one object or by a rule. The closest setting wins, and what isn't set comes from the wider
   one, so a change to a group reaches all its objects but leaves alone what you set for one of them. **Save** keeps a look for all
   scenes of the project, **Copy** and **Paste** move it to other objects.
-- **Rule**, in the Look panel, gives a look to every object that is about certain words, such as "teapot", also to those you
-  add later. It can look at names, groups, prompts and labels. A rule wins over groups, and an object's own look over rules.
+- **Rule**, in the Look panel, gives a look to every object that meets certain conditions, also to those you add later. A
+  condition looks for words, such as "teapot", in names, groups, prompts and labels, or at the kind of object. **Add condition**
+  adds up to nine more. All of them have to be met or any of them, and each can ask that the words are not there, as in "rim, but
+  not top". A rule wins over groups, and an object's own look over rules.
+- A rule for **Lights** changes the lamps and the main light that meet its conditions: brightness and color on top of what they
+  have, and diffuse light, shine, shadow and falloff where nothing is set on the lamp itself. It can also turn them off. The
+  settings of the lamps stay as they are, so switching the rule off brings the light back. Agents see rules but can't change them.
 - **Light** has ready-made setups, the main light, bounced light, and what is behind: a color, a sky, one of your images or
   a panorama. **Light from around** takes a panorama (HDR, EXR or an image twice as wide as high) and lights the scene with
   it. The button **Lights everything** of each light limits it to some objects, or leaves some out.

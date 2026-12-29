@@ -49,9 +49,14 @@ public static class ShotChanges
             words.Add("another color grading");
         }
 
-        if (before.Look != after.Look || !Same(before.GroupLooks, after.GroupLooks) || !before.Rules.SequenceEqual(after.Rules))
+        if (before.Look != after.Look || !Same(before.GroupLooks, after.GroupLooks) || !Rules(before, forLight: false).SequenceEqual(Rules(after, forLight: false)))
         {
             words.Add("other looks for everything, groups or rules");
+        }
+
+        if (!Rules(before, forLight: true).SequenceEqual(Rules(after, forLight: true)))
+        {
+            words.Add("other rules for lights");
         }
 
         words.AddRange(Objects(before, after));
@@ -150,6 +155,8 @@ public static class ShotChanges
         left.Count == right.Count && left.All(pair => right.TryGetValue(pair.Key, out var other) && other == pair.Value);
 
     private static string Seconds(int frames, Scene scene) => $"{(frames / (double)scene.FrameRate).ToString("0.0", CultureInfo.InvariantCulture)} s";
+
+    private static IEnumerable<LookRule> Rules(Scene scene, bool forLight) => scene.Rules.Where(rule => (rule.Light is not null) == forLight);
 
     private static Lighting WithoutSun(Lighting light) => light with
     {

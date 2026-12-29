@@ -117,7 +117,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
 
         var light = scene.Light;
         var floor = light.Floor && light.Behind is Backdrop.Color or Backdrop.Sky ? Linear(new Color(light.FloorColor)) : (System.Numerics.Vector3?)null;
-        var document = new UsdStage(name, scene.FrameShape.Aspect, objects, Lights(work, scene), Dome(work, light), cameras.Select(Camera).ToArray(), floor);
+        var document = new UsdStage(name, scene.FrameShape.Aspect, objects, Lights(work, scene.Lit(studio.Desk.TextOf)), Dome(work, light), cameras.Select(Camera).ToArray(), floor);
         await Task.Run(() =>
         {
             using var to = new StreamWriter(Path.Combine(work.Folder, $"{AssetExport.SafeName(name)}.usda"));

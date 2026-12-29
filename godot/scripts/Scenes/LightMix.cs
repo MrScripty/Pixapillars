@@ -27,6 +27,29 @@ public sealed record LightGain(float Brightness = 1, string Color = LightGain.Wh
             return IsOff ? (0, 0, 0) : (red * Brightness, green * Brightness, blue * Brightness);
         }
     }
+
+    /// <summary>
+    /// A strength and a color that together have what is left of a light after this. The color is as bright as it can be, since it has only 256
+    /// steps.
+    /// </summary>
+    public static (float Strength, string Color) Through(float strength, string color, LightGain gain)
+    {
+        if (gain is { IsOff: true } or { Brightness: 0 })
+        {
+            return (0, color);
+        }
+
+        if (gain.Color == White)
+        {
+            return (strength * gain.Brightness, color);
+        }
+
+        var (red, green, blue) = Tints.ToLight(color);
+        var factor = gain.Factor;
+        (red, green, blue) = (red * factor.Red, green * factor.Green, blue * factor.Blue);
+        var strongest = Math.Max(red, Math.Max(green, blue));
+        return strongest <= 0 ? (0, color) : (strength * strongest, Tints.ToColor(red / strongest, green / strongest, blue / strongest));
+    }
 }
 
 /// <summary>The brightness and color of all lights in a finished picture. What isn't named is as usual.</summary>
@@ -103,12 +126,13 @@ public sealed record MixNotes(string Scene, string? Shot, IReadOnlyList<MixedLig
         && Lights.Select(light => light.Name).Distinct().Count() == Lights.Count
         && Sound.Within(Bloom, 0, 1) && Grade is { IsValid: true };
 
-    /// <param name="scene">The scene as it is seen, with the open shot.</param>
+    /// <param name="scene">The scene as it is seen, with the open shot. Its lights count without what rules do to them, since that still is done after a mix.</param>
     /// <param name="plain">Makes the names of lights fit for the file.</param>
-    public static MixNotes Of(Scene scene, Func<string, string>? plain = null) => new(
+    /// <param name="textOf">What is written about an object, for the rules.</param>
+    public static MixNotes Of(Scene scene, Func<string, string>? plain = null, Func<Piece, PieceText>? textOf = null) => new(
         scene.Id,
         scene.OpenShot,
-        LightPart.Of(scene, plain).Select(part =>
+        LightPart.Of(scene.Lit(textOf), plain).Select(part =>
         {
             var (strength, color) = part.Kind switch
             {
@@ -177,7 +201,7 @@ public sealed record MixNotes(string Scene, string? Shot, IReadOnlyList<MixedLig
         Scene Set(Scene seen, MixedLight light, LightGain gain)
         {
             var most = light.Kind switch { LightKind.Sun => Lighting.StrongestSun, LightKind.Lamp => Scenes.Lamp.Strongest, _ => Lighting.StrongestSurroundings };
-            var (strength, color) = Changed(light, gain);
+            var (strength, color) = LightGain.Through(light.Strength, light.Color, gain);
             if (light.Kind == LightKind.Itself)
             {
                 if (gain != LightGain.Usual)
@@ -214,26 +238,6 @@ public sealed record MixNotes(string Scene, string? Shot, IReadOnlyList<MixedLig
                     return seen.With(piece => piece.Id == light.Lamp, piece => piece with { Lamp = piece.Lamp! with { Strength = strength, Color = color } });
             }
         }
-    }
-
-    /// <summary>A strength and a color that together have the light of the mix. The color is as bright as it can be, since it has only 256 steps.</summary>
-    private static (float Strength, string Color) Changed(MixedLight light, LightGain gain)
-    {
-        if (gain is { IsOff: true } or { Brightness: 0 })
-        {
-            return (0, light.Color);
-        }
-
-        if (gain.Color == LightGain.White)
-        {
-            return (light.Strength * gain.Brightness, light.Color);
-        }
-
-        var (red, green, blue) = Tints.ToLight(light.Color);
-        var factor = gain.Factor;
-        (red, green, blue) = (red * factor.Red, green * factor.Green, blue * factor.Blue);
-        var strongest = Math.Max(red, Math.Max(green, blue));
-        return strongest <= 0 ? (0, light.Color) : (light.Strength * strongest, Tints.ToColor(red / strongest, green / strongest, blue / strongest));
     }
 }
 

@@ -63,7 +63,7 @@ public sealed partial class SceneStage
     internal IReadOnlyList<LightPart> LightParts(Func<string, string> plain) => LightPart.Of(_scene!, plain);
 
     /// <summary>What to know about those parts for mixing them later.</summary>
-    internal MixNotes MixNotes(Func<string, string> plain) => Scenes.MixNotes.Of(_scene!, plain);
+    internal MixNotes MixNotes(Func<string, string> plain) => Scenes.MixNotes.Of(_given!, plain, _source!.TextOf);
 
     /// <summary>Turns off all light but that of the part that is asked for.</summary>
     private void ShowOnly(LightLayers layers)

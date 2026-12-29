@@ -125,6 +125,9 @@ public sealed partial class SceneStage : SubViewport
     private readonly ShaderMaterial _surroundSky = new() { Shader = GD.Load<Shader>("res://shaders/surround_sky.gdshader") };
     private readonly Sky _sky = new() { RadianceSize = Sky.RadianceSizeEnum.Size256 };
     private readonly Godot.Environment _environment;
+    private Scene? _given;
+
+    /// <summary>The same with its lights as rules make them.</summary>
     private Scene? _scene;
     private ISceneSource? _source;
     private IReadOnlyCollection<string>? _alone;
@@ -257,8 +260,8 @@ public sealed partial class SceneStage : SubViewport
     public void Show(Scene scene, ISceneSource source, IReadOnlyCollection<string>? alone = null, bool plain = false, string? brushed = null, bool showsCut = false)
     {
         // Selecting something changes nothing here, and drawing it again would only cost.
-        var isSame = ReferenceEquals(scene, _scene) && plain == _plain && brushed == _brushed && showsCut == _showsCut && (alone ?? []).SequenceEqual(_alone ?? []);
-        (_scene, _source, _alone, _plain, _brushed, _showsCut) = (scene, source, alone, plain, brushed, showsCut);
+        var isSame = ReferenceEquals(scene, _given) && plain == _plain && brushed == _brushed && showsCut == _showsCut && (alone ?? []).SequenceEqual(_alone ?? []);
+        (_given, _source, _alone, _plain, _brushed, _showsCut) = (scene, source, alone, plain, brushed, showsCut);
         if (!isSame)
         {
             Apply();
@@ -267,7 +270,7 @@ public sealed partial class SceneStage : SubViewport
 
     public void Clear()
     {
-        (_scene, _measured) = (null, null);
+        (_given, _scene, _measured) = (null, null, null);
         _environment.SdfgiEnabled = false;
         foreach (var body in _bodies.Values)
         {
@@ -667,7 +670,8 @@ public sealed partial class SceneStage : SubViewport
 
     private void Apply()
     {
-        var scene = _scene!;
+        // Rules look at labels too, which can be others now.
+        var scene = _scene = _given!.Lit(_source!.TextOf);
         foreach (var gone in _bodies.Keys.Where(id => scene.Find(id) is null).ToArray())
         {
             _bodies[gone].Root.QueueFree();

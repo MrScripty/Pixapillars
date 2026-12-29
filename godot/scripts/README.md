@@ -90,7 +90,8 @@ engine, so a Godot type there breaks the build.
 - An object can only be stretched along its own axes, so that it is never skewed.
 - A piece names its image like a group does. One whose image is gone stays in the scene and isn't drawn.
 - Looks combine as object over rule over group over scene, value by value; null means not set. `Scene.LookOf` is the only place that
-  does this.
+  does this. Rules for lights are applied by `Scene.Lit`: what shows, measures or exports light needs the scene it returns, and what changes
+  or keeps the scene needs the one without. The mixer's notes hold the values without rules too.
 - The engine has bulbs and spots only. A panel, a disc or a tube is one of them that moves over its surface while frames are added up, in the color its
   image has there (`LampPicture`). `SceneStage.Split` turns diffuse light and shine into the engine's two numbers.
 - New settings of lights and lamps are null until someone sets them, and the usual value is stored as null: an approval holds a fingerprint of the scene, so
