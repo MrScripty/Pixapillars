@@ -8,6 +8,9 @@ public sealed record RenderedPicture(string Path, string? Render)
 {
     /// <summary>What the finished version was made from, or itself.</summary>
     public string Before => Render ?? Path;
+
+    /// <summary>Where the render passes of the picture are, if they were saved.</summary>
+    public string Passes => System.IO.Path.ChangeExtension(Before, SceneRenderer.PassExtension);
 }
 
 /// <summary>

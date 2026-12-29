@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Pixapillars.Generation;
+using Pixapillars.Passes;
 using Pixapillars.Pumas;
 using Pixapillars.Reading;
 
@@ -64,6 +65,9 @@ public sealed record Preferences
 
     /// <summary>Whether all shots of a scene are rendered in one go.</summary>
     public bool RendersAllShots { get; init; }
+
+    /// <summary>What is saved beside rendered pictures for other programs.</summary>
+    public PassChoice Passes { get; init; } = new();
 
     /// <summary>Whether an image model finishes rendered pictures.</summary>
     public bool FinishesRenders { get; init; }
@@ -142,7 +146,7 @@ public sealed class PreferencesStore(string path)
                 } saved
                 && saved.Questions.All(question => question is { Id: not null, Text: not null, Labels: not null }))
             {
-                return (saved with { Prompt = saved.Prompt ?? string.Empty, AuthorName = saved.AuthorName ?? string.Empty, ChangePrompt = saved.ChangePrompt ?? string.Empty }, false);
+                return (saved with { Passes = saved.Passes ?? new(), Prompt = saved.Prompt ?? string.Empty, AuthorName = saved.AuthorName ?? string.Empty, ChangePrompt = saved.ChangePrompt ?? string.Empty }, false);
             }
         }
         catch (JsonException)

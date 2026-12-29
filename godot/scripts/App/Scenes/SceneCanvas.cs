@@ -125,6 +125,9 @@ public sealed partial class SceneCanvas : Control
     /// <summary>While a picture is rendered, the stage has another size and must be left alone.</summary>
     public bool IsRendering { get; set; }
 
+    /// <summary>Goes on showing a picture while the stage shows other things for a render, until this is given null.</summary>
+    public void Hold(Texture2D? still) => _picture.Texture = still ?? _stage.Picture;
+
     /// <summary>Whether a key began something that waits for the pointer.</summary>
     public bool IsGripping => _grip is not null;
 
