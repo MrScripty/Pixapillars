@@ -51,7 +51,7 @@ public sealed partial class NodeCard : GraphNode
         var title = Layouts.Text(node.Label ?? kind.Label, 13, font: Fonts.Strong).Grow();
         title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         bar.AddChild(Layouts.Pad(title, 4, 4, 0, 4).Grow());
-        if ((IsKnown ? kind.Approximation : "This kind of node isn't known here, so what it does is left out. It stays in the material and is written into files again.") is { } note)
+        if ((IsKnown ? kind.Approximation : "This kind of node isn't known here, so what it does is left out. It stays in the material here, but isn't written into files.") is { } note)
         {
             var mark = Layouts.Text(IsKnown ? "≈" : "?", 16, IsKnown ? Palette.Safelight : Palette.Danger, Fonts.Strong);
             mark.MouseFilter = MouseFilterEnum.Stop;

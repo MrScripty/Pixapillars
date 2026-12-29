@@ -45,7 +45,7 @@ public static class ShaderWriter
         }
 
         var text = new StringBuilder("shader_type spatial;\nrender_mode cull_disabled;\n").Append(WrittenShader.Start);
-        foreach (var (name, isOn) in new[] { ("BUMPS", hasBumps), ("EXTRAS", hasExtras || writers.Any(writer => writer.IsOpen)), ("BRUSHED", writers.Any(writer => writer.IsBrushed)), ("FILE_HOME", fromFile && hasHome) })
+        foreach (var (name, isOn) in new[] { ("BUMPS", hasBumps), ("EXTRAS", hasExtras || writers.Any(writer => writer.IsOpen)), ("SOLID", !hasExtras), ("BRUSHED", writers.Any(writer => writer.IsBrushed)), ("FILE_HOME", fromFile && hasHome) })
         {
             if (isOn)
             {
@@ -116,6 +116,7 @@ public static class ShaderWriter
         private readonly Dictionary<string, int> _numbers = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Node, string Output), string> _made = [];
         private readonly HashSet<string> _busy = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _said = new(StringComparer.Ordinal);
         private readonly Dictionary<(string File, bool IsColor), string> _files = [];
         private int _imagesBefore;
 
@@ -180,8 +181,13 @@ public static class ShaderWriter
             }
 
             var name = $"s{index}_{Number(node)}_{slot.Name}";
-            Uniforms.Append(CultureInfo.InvariantCulture, $"uniform {NameOf(type)} {name};\n");
-            Values.Add(new ShaderValue(name, numbers));
+            if (_said.Add(name))
+            {
+                // A node with several outputs is met once for each.
+                Uniforms.Append(CultureInfo.InvariantCulture, $"uniform {NameOf(type)} {name};\n");
+                Values.Add(new ShaderValue(name, numbers));
+            }
+
             return name;
         }
 

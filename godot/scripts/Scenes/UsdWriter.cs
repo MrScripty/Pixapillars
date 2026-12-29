@@ -157,7 +157,7 @@ public static class UsdWriter
         {
             var name = names.For(network.Name);
             WriteMaterial(to, $"/{Root}/Materials/{name}", name, mean, look, new UsdNodes(network, null, Matrix4x4.Identity));
-            made.Add(($"/{Root}/Materials/{name}", FileGraphs.Of(network, new FileObject { IsOwnLater = true }).Nodes.Any(node => node.Own is not null)));
+            made.Add(($"/{Root}/Materials/{name}", FileGraphs.Of(network, new FileObject { IsOwnLater = true }).Nodes.Any(node => node.Own is not (null or "normal"))));
         }
 
         to.Write("    }\n}\n");
@@ -224,7 +224,7 @@ public static class UsdWriter
 
     private static void WriteMaterial(TextWriter to, string path, string name, UsdSurface surface, Look look, UsdNodes? nodes = null)
     {
-        var graph = nodes is null ? null : FileGraphs.Of(nodes.Network, new FileObject { Own = nodes.Own, IsOwnLater = nodes.Own is null, IsMeasured = true, Look = look });
+        var graph = nodes is null ? null : FileGraphs.Of(nodes.Network, new FileObject { Own = nodes.Own, IsOwnLater = nodes.Own is null, IsMeasured = true, IsTurned = nodes.Own is null, Look = look });
         var cover = look.Paint is null ? 0 : look.Cover ?? 1;
         var paint = look.Paint is null ? Vector3.Zero : Places.Linear(look.Paint) * cover;
         var tint = surface.Tint * (1 - cover);
@@ -347,6 +347,12 @@ public static class UsdWriter
                 given[$"{space}_y"] = [matrix.M12, matrix.M22, matrix.M32];
                 given[$"{space}_z"] = [matrix.M13, matrix.M23, matrix.M33];
                 given[$"{space}_shift"] = [matrix.M41, matrix.M42, matrix.M43];
+
+                // Which way a surface faces is stretched the other way round.
+                var facing = Matrix4x4.Transpose(Matrix4x4.Invert(matrix with { M41 = 0, M42 = 0, M43 = 0 }, out var back) ? back : Matrix4x4.Identity);
+                given[$"{space}_nx"] = [facing.M11, facing.M21, facing.M31];
+                given[$"{space}_ny"] = [facing.M12, facing.M22, facing.M32];
+                given[$"{space}_nz"] = [facing.M13, facing.M23, facing.M33];
             }
 
             UsdShadeWriter.Write(to, graph, path, "            ", given, file => $"./{file}");

@@ -44,6 +44,9 @@ public sealed record FileNode(string Name, string Category, string Type, string 
     public string? Own { get; init; }
 
     public bool IsSurface => Type == FileGraph.SurfaceType;
+
+    /// <summary>Whether it says what the app does by itself between two nodes, so that the app needn't show it.</summary>
+    public bool IsBetween => Origin is null && Own is null && Category is "separate2" or "separate3" or "luminance";
 }
 
 /// <summary>What the material of an object is made of in a file, and which node is its surface.</summary>
@@ -60,8 +63,8 @@ public sealed record FileGraph(string Name, IReadOnlyList<FileNode> Nodes, strin
 
     public const string InScene = "scene";
 
-    /// <summary>The names of a turn with a size, and of the shift that follows it, among the inputs of the material.</summary>
-    public static IReadOnlyList<string> Rows { get; } = ["x", "y", "z", "shift"];
+    /// <summary>The names of a turn with a size, of the shift that follows it, and of the turn for which way a surface faces, among the inputs of the material.</summary>
+    public static IReadOnlyList<string> Rows { get; } = ["x", "y", "z", "shift", "nx", "ny", "nz"];
 }
 
 /// <summary>What is known of an object when its material is written.</summary>
@@ -80,6 +83,9 @@ public sealed record FileObject
     /// right when the object stands on the origin and its longest edge is 1.
     /// </summary>
     public bool IsMeasured { get; init; }
+
+    /// <summary>Whether the world of the file has other axes than the app's, or could have.</summary>
+    public bool IsTurned { get; init; }
 
     /// <summary>What the look changes on top of the network.</summary>
     public Look? Look { get; init; }
@@ -155,6 +161,12 @@ public static class FileGraphs
             var name = Identifier(network.Name);
             _names.Add(name);
             var surface = network.Result?.Find("surfaceshader")?.From is { } from && Make(from, network.Result.Find("surfaceshader")!.Output) is { } made ? Convert(made, FileGraph.SurfaceType) : OwnSurface();
+            var used = network.Essence().Nodes.Count;
+            if (network.Nodes.Count > used)
+            {
+                _notes.Add("Nodes that nothing uses are left out.");
+            }
+
             return new FileGraph(name, _made, surface.Node!, [.. _notes.Distinct()]);
         }
 
@@ -235,9 +247,14 @@ public static class FileGraphs
                 inputs = Under(inputs);
             }
 
-            if (kind.Name == "triplanarprojection" && about.IsMeasured)
+            if (kind.Name == "triplanarprojection")
             {
-                inputs.Add(Measured("normal", FileGraph.InObject).To("normal"));
+                // The app has the sides as MaterialX has them where Y points up. As usual that is Z.
+                inputs.Add(new FileInput("upaxis", "integer") { Word = "1" });
+                if (about.IsMeasured)
+                {
+                    inputs.Add(Measured("normal", FileGraph.InObject).To("normal"));
+                }
             }
 
             var category = kind.Name == "mix_surface" ? "mix" : kind.Name;
@@ -283,7 +300,12 @@ public static class FileGraphs
 
             if (input?.From is { } from && Make(from, input.Output) is { } made && (made.Type != FileGraph.SurfaceType || type == FileGraph.SurfaceType))
             {
-                return Convert(made, type).To(slot.Name);
+                if (about.IsTurned && IsOfFile(from, input.Output))
+                {
+                    return (slot.Given == Given.Normal ? made : Convert(Forth(made), type)).To(slot.Name);
+                }
+
+                return (about.IsTurned && slot.Given == Given.Normal ? Back(Convert(made, type)) : Convert(made, type)).To(slot.Name);
             }
 
             if (type == FileGraph.SurfaceType)
@@ -296,12 +318,13 @@ public static class FileGraphs
                 return slot.Given switch
                 {
                     Given.Point when about.IsMeasured => Measured("position", FileGraph.InObject).To(slot.Name),
-                    Given.Normal when kind.Name == NodeKinds.Surface && OwnBumps() is { } bumps => bumps.To(slot.Name),
+                    Given.Normal when about.IsOwnLater => OwnPart("normal").To(slot.Name),
+                    Given.Normal when OwnBumps() is { } bumps => bumps.To(slot.Name),
                     _ => null,
                 };
             }
 
-            return input?.Value is { } value ? Term.Of(type, [.. value]).To(slot.Name)
+            return input?.Value is { } value ? (about.IsTurned && slot.Given == Given.Normal ? Back(Term.Of(type, [.. value])) : Term.Of(type, [.. value])).To(slot.Name)
                 : Always.Contains((kind.Name, slot.Name)) ? Term.Of(type, slot.Usual).To(slot.Name)
                 : null;
         }
@@ -422,10 +445,27 @@ public static class FileGraphs
         private Term Measured(string what, string space)
         {
             var raw = Node(what, "vector3", new FileInput("space", "string") { Word = space == FileGraph.InScene ? "world" : "object" });
-            var rows = FileGraph.Rows.Take(3).Select(row => Named("ND_dotproduct_vector3", "dotproduct", "float", raw.To("in1"), new Term("vector3") { Given = $"{space}_{row}" }.To("in2"))).ToArray();
+            var rows = (what == "normal" ? FileGraph.Rows.Skip(4) : FileGraph.Rows.Take(3)).Select(row => Named("ND_dotproduct_vector3", "dotproduct", "float", raw.To("in1"), new Term("vector3") { Given = $"{space}_{row}" }.To("in2"))).ToArray();
             var turned = Node("combine3", "vector3", [.. rows.Select((row, place) => row.To($"in{place + 1}"))]);
             return what == "normal" ? Node("normalize", "vector3", turned.To("in")) : Node("add", "vector3", turned.To("in1"), new Term("vector3") { Given = $"{space}_{FileGraph.Rows[3]}" }.To("in2"));
         }
+
+        /// <summary>A direction in the app's world as the file has it. That is the turn of the scene the other way round.</summary>
+        private Term Back(Term direction)
+        {
+            var parts = FileGraph.Rows.Take(3).Select((row, place) => Node("multiply", "vector3", new Term("vector3") { Given = $"{FileGraph.InScene}_{row}" }.To("in1"), Convert(Part(direction, place), "vector3").To("in2"))).ToArray();
+            return Node("normalize", "vector3", Node("add", "vector3", Node("add", "vector3", parts[0].To("in1"), parts[1].To("in2")).To("in1"), parts[2].To("in2")).To("in"));
+        }
+
+        /// <summary>A direction of the file as the app has it.</summary>
+        private Term Forth(Term direction)
+        {
+            var rows = FileGraph.Rows.Skip(4).Select((row, place) => Named("ND_dotproduct_vector3", "dotproduct", "float", direction.To("in1"), new Term("vector3") { Given = $"{FileGraph.InScene}_{row}" }.To("in2")).To($"in{place + 1}"));
+            return Node("normalize", "vector3", Node("combine3", "vector3", [.. rows]).To("in"));
+        }
+
+        /// <summary>Whether a node makes a direction as the file has it, which is right where the file wants one. All else is in the measure of the app.</summary>
+        private bool IsOfFile(string id, string? output) => _nodes.TryGetValue(id, out var node) && (node.Kind is "bump" or "normalmap" || (node.Kind == NodeKinds.Own && NodeKinds.Find(node.Kind)!.Output(output)?.Name == "normal"));
 
         private Term OwnPart(string part)
         {
@@ -595,8 +635,19 @@ public static class FileGraphs
 
             if (look.Varnish is { } varnish and > 0)
             {
-                Set("coat", Within(Plus(Now("coat", "float", 0), Term.Of("float", varnish)), 0, 1));
-                Set("coat_roughness", Term.Of("float", Smoothest));
+                // The stronger of both is seen, with how smooth that one is.
+                var (coat, rough) = (Now("coat", "float", 0), Now("coat_roughness", "float", 0.1f));
+                var most = Term.Of("float", varnish);
+                if (coat.Numbers is { } known)
+                {
+                    Set("coat", known[0] > varnish ? coat : most);
+                    Set("coat_roughness", known[0] > varnish ? Within(rough, Smoothest, 1) : Term.Of("float", Smoothest));
+                }
+                else
+                {
+                    Set("coat", Node("max", "float", coat.To("in1"), most.To("in2")));
+                    Set("coat_roughness", Node("ifgreater", "float", coat.To("value1"), most.To("value2"), Within(rough, Smoothest, 1).To("in1"), Term.Of("float", Smoothest).To("in2")));
+                }
             }
 
             return inputs;

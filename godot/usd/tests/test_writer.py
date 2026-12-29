@@ -8,6 +8,7 @@ import unittest
 
 import numpy as np
 from test_networks import KINDS
+from test_networks import material as mtlx
 from test_reader import PIXEL, Case, cube
 
 from pxr import Gf, Kind, Sdf, Usd, UsdGeom, UsdLux, UsdShade, UsdUtils
@@ -328,8 +329,9 @@ class Writing(Changing):
                 told = [np.dot(point[:3], graph.GetInput(f"object_{axis}").Get()) for axis in "xyz"] + np.array(graph.GetInput("object_shift").Get())
                 self.assertNear((point @ world @ change @ home)[:3], told, 1e-3, name)
                 if name in "BC":
-                    up_there = np.array([0.0, 1.0, 0.0]) @ np.linalg.inv(change[:3, :3]) * meters
-                    self.assertNear([0, 1, 0], [np.dot(up_there, graph.GetInput(f"scene_{axis}").Get()) / meters for axis in "xyz"], 1e-3, "up in the scene")
+                    up_there = np.array([0.0, 1.0, 0.0]) @ np.linalg.inv(change[:3, :3])
+                    told = np.array([np.dot(up_there, graph.GetInput(f"scene_n{axis}").Get()) for axis in "xyz"])
+                    self.assertNear([0, 1, 0], told / np.linalg.norm(told), 1e-3, "up in the scene")
             self.assertNotEqual(bound("A")[0].GetPath(), bound("D")[0].GetPath(), "it stands elsewhere")
 
             nodes = {prim.GetName(): UsdShade.Shader(prim) for prim in bound("B")[0].GetPrim().GetChild("MaterialX").GetChildren()}
@@ -348,6 +350,111 @@ class Writing(Changing):
             kinds = {entry["path"]: {node["kind"] for node in entry.get("network", {"nodes": []})["nodes"]} for entry in again.scene["materials"]}
             self.assertIn("fractal3d", kinds[str(bound("A")[0].GetPath())])
             self.assertTrue({"image", "mix_surface"} <= kinds[str(bound("B")[0].GetPath())])
+
+    def test_nodes_over_all_that_an_object_can_have(self):
+        with open(os.path.join(os.path.dirname(__file__), "materials.usda"), encoding="utf-8") as file:
+            made = file.read()
+        look = lambda name, own: {"look": {"material": {"file": "materials.usda", "path": f"/Pixapillars/Materials/{name}", "own": own, "home": np.eye(4).reshape(-1).tolist()}}}
+        with open(self.path("wood.png"), "wb") as file:
+            file.write(PIXEL)
+        stage = self.stage()
+        stretched = cube(stage, "/World/Stretched")
+        stretched.AddScaleOp().Set(Gf.Vec3f(10, 1, 1))
+        points = self.material(stage, "Points", metallic=0.0)
+        reader_of = UsdShade.Shader.Define(stage, points.GetPath().AppendChild("Reader"))
+        reader_of.CreateIdAttr("UsdPrimvarReader_float3")
+        reader_of.CreateInput("varname", Sdf.ValueTypeNames.String).Set("displayColor")
+        surface = points.ComputeSurfaceSource()[0]
+        surface.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(reader_of.CreateOutput("result", Sdf.ValueTypeNames.Float3))
+        leaf = self.material(stage, "Leaf", "./wood.png", opacityThreshold=0.4)
+        image = next(UsdShade.Shader(prim) for prim in leaf.GetPrim().GetChildren() if UsdShade.Shader(prim).GetIdAttr().Get() == "UsdUVTexture")
+        leaf.ComputeSurfaceSource()[0].CreateInput("opacity", Sdf.ValueTypeNames.Float).ConnectToSource(image.CreateOutput("a", Sdf.ValueTypeNames.Float))
+        for name, material in (("Points", points), ("Leaf", leaf)):
+            UsdShade.MaterialBindingAPI.Apply(cube(stage, f"/World/{name}").GetPrim()).Bind(material)
+        self.edit(self.saved(stage), {"/World/Stretched": look("Marble", False), "/World/Points": look("Snow_on_top", True), "/World/Leaf": look("Snow_on_top", True)}, files={"materials.usda": made})
+        self.assertEqual([], self.said["problems"])
+        self.assertEqual([], self.said["missed"])
+
+        def nodes(name):
+            material = UsdShade.MaterialBindingAPI(self.stage_after.GetPrimAtPath(f"/World/{name}")).ComputeBoundMaterial()[0]
+            return {prim.GetName(): UsdShade.Shader(prim) for prim in material.GetPrim().GetChild("MaterialX").GetChildren()}
+
+        self.assertEqual("ND_geompropvalue_color3", nodes("Points")["PointColors"].GetIdAttr().Get())
+        again = self.read_file(self.said["file"], kinds=KINDS)
+        marble = next(entry["network"]["nodes"] for entry in again.scene["materials"] if "Marble" in entry["path"])
+        self.assertNotIn("normal", {node["kind"] for node in marble}, "room for bumps that aren't there is no node")
+        self.assertAlmostEqual(0.4, nodes("Leaf")["Own_opacity_image_cut"].GetInput("value1").Get(), 5)
+
+    def test_directions_come_back_as_they_were(self):
+        with open(os.path.join(os.path.dirname(__file__), "materials.usda"), encoding="utf-8") as file:
+            made = file.read()
+        for up, meters in (("Y", 1.0), ("Z", 0.01)):
+            stage = self.stage(f"facing{up}.usda", up, meters)
+            cube(stage, "/World/A").AddRotateXYZOp().Set(Gf.Vec3f(20, 30, 40))
+            home = moved(1, 2, 3, turn=0, size=0.5)
+            after = self.edit(self.saved(stage), {"/World/A": {"look": {"material": {"file": "materials.usda", "path": "/Pixapillars/Materials/Facing", "own": False, "home": home.reshape(-1).tolist()}}}},
+                              files={"materials.usda": made})
+            self.assertEqual([], self.said["problems"])
+            after = self.read_file(self.said["file"], kinds=KINDS)
+            network = next(entry["network"] for entry in after.scene["materials"] if "network" in entry)
+            nodes = {node["id"]: node for node in network["nodes"]}
+            self.assertNotIn("luminance", {node["kind"] for node in nodes.values()}, "the app does this by itself")
+            world = places.matrix(UsdGeom.Xformable(self.stage_after.GetPrimAtPath("/World/A")).ComputeLocalToWorldTransform(0))
+            of_mesh, bumps = np.array([0.48, 0.6, 0.64]), np.array([0.8, 0.0, 0.6])
+            of_object = of_mesh @ np.linalg.inv((world @ places.to_app(up, meters) @ home)[:3, :3]).T
+            expected = 0.25 * bumps + 0.75 * of_object / np.linalg.norm(of_object)
+
+            def of(name, output=None):
+                node = nodes[name]
+                given = {entry["name"]: of(entry["from"], entry.get("output")) if entry.get("from") else np.array(entry["value"]) for entry in node["inputs"]}
+                return {"normalmap": lambda: bumps, "normal": lambda: of_mesh, "dotproduct": lambda: np.dot(given["in1"], given["in2"]), "constant": lambda: given["value"],
+                        "combine3": lambda: np.array([given[f"in{number}"] for number in (1, 2, 3)]).reshape(3), "normalize": lambda: given["in"] / np.linalg.norm(given["in"]),
+                        "separate3": lambda: given["in"][["outr", "outg", "outb"].index(output or "outr")], "multiply": lambda: given["in1"] * given["in2"],
+                        "add": lambda: given["in1"] + given["in2"], "mix": lambda: given["fg"] * given["mix"] + given["bg"] * (1 - given["mix"])}[node["kind"]]()
+
+            surface = next(node for node in nodes.values() if node["kind"] == "standard_surface")
+            told = of(next(entry["from"] for entry in surface["inputs"] if entry["name"] == "normal"))
+            self.assertNear(expected / np.linalg.norm(expected), told / np.linalg.norm(told), 1e-4, up)
+
+    def test_a_surface_that_is_stretched_faces_the_other_way_round(self):
+        with open(os.path.join(os.path.dirname(__file__), "materials.usda"), encoding="utf-8") as file:
+            made = file.read().replace("inputs:scene_n", "inputs:object_n").replace("float3 inputs:scene_x", "float3 inputs:object_x")
+        stage = self.stage()
+        cube(stage, "/World/A").AddScaleOp().Set(Gf.Vec3f(10, 1, 1))
+        self.edit(self.saved(stage), {"/World/A": {"look": {"material": {"file": "materials.usda", "path": "/Pixapillars/Materials/Snow_on_top", "own": True, "home": np.eye(4).reshape(-1).tolist()}}}},
+                  files={"materials.usda": made})
+        material = UsdShade.MaterialBindingAPI(self.stage_after.GetPrimAtPath("/World/A")).ComputeBoundMaterial()[0]
+        graph = UsdShade.NodeGraph(material.GetPrim().GetChild("MaterialX"))
+        self.assertNear([0.1, 0, 0], graph.GetInput("object_nx").Get(), 1e-5)
+        self.assertNear([0, 1, 0], graph.GetInput("object_ny").Get(), 1e-5)
+
+    def test_a_look_on_what_a_materialx_file_has(self):
+        with open(self.path("red.mtlx"), "w", encoding="utf-8") as file:
+            file.write(mtlx("""<standard_surface name="s" type="surfaceshader"><input name="base_color" type="color3" value="1, 0, 0"/></standard_surface>"""))
+        stage = self.stage()
+        stage.DefinePrim("/World/Looks").GetReferences().AddReference("./red.mtlx")
+        UsdShade.MaterialBindingAPI.Apply(cube(stage, "/World/A").GetPrim()).GetPrim().CreateRelationship("material:binding").SetTargets(["/World/Looks/Materials/M"])
+        path = self.saved(stage)
+        with open(self.path("edits.json"), "w", encoding="utf-8") as file:
+            json.dump({"version": 1, "source": path, "scene": "one", "folders": [os.path.dirname(path)], "lights": [], "cameras": [],
+                       "objects": [{"path": "/World/A", "look": {"gloss": 0.1}}]}, file)
+        said = writer.write(self.path("edits.json"), kinds=KINDS)
+        after = Usd.Stage.Open(said["file"])
+        shader = UsdShade.MaterialBindingAPI(after.GetPrimAtPath("/World/A")).ComputeBoundMaterial()[0].ComputeSurfaceSource()[0]
+        self.assertNear([1, 0, 0], shader.GetInput("diffuseColor").Get())
+        self.assertEqual(1, len(said["missed"]), "it is said that it is simpler now")
+        with open(said["file"], encoding="utf-8") as file:
+            self.assertNotIn("materials-1.usda", file.read(), "what only was in memory isn't in the file")
+
+    def test_a_look_on_nodes_with_a_plain_surface_says_what_is_lost(self):
+        stage = self.stage()
+        red = self.material(stage, "Red", diffuseColor=(1.0, 0.0, 0.0))
+        nodes = UsdShade.Shader.Define(stage, red.GetPath().AppendChild("Nodes"))
+        nodes.CreateIdAttr("ND_standard_surface_surfaceshader")
+        red.CreateSurfaceOutput("mtlx").ConnectToSource(nodes.CreateOutput("out", Sdf.ValueTypeNames.Token))
+        UsdShade.MaterialBindingAPI.Apply(cube(stage, "/World/A").GetPrim()).Bind(red)
+        self.edit(self.saved(stage), {"/World/A": {"look": {"gloss": 0.2}}})
+        self.assertIn("nodes from MaterialX", str(self.said["missed"]))
 
     def test_faces_with_their_own_materials_keep_them_apart(self):
         stage = self.stage()

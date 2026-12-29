@@ -132,6 +132,16 @@ public static class UsdEditsTests
         return Task.CompletedTask;
     }
 
+    /// <summary>Bumps that are mixed with a direction of the object.</summary>
+    internal static ShaderNetwork Facing { get; } = new ShaderNetwork("facing", "Facing", [
+        new ShaderNode("m", NodeKinds.Material) { Inputs = [new NodeInput("surfaceshader") { From = "s" }] },
+        new ShaderNode("s", NodeKinds.Surface) { Inputs = [new NodeInput("normal") { From = "x" }, new NodeInput("metalness") { From = "c" }] },
+        new ShaderNode("x", "mix") { Type = Wire.Vector, Inputs = [new NodeInput("fg") { From = "b" }, new NodeInput("bg") { From = "n" }, new NodeInput("mix") { Value = [0.25f] }] },
+        new ShaderNode("b", "normalmap"),
+        new ShaderNode("n", "normal"),
+        new ShaderNode("c", "constant") { Type = Wire.Color, Inputs = [new NodeInput("value") { Value = [0.5f, 0.5f, 0.5f] }] },
+    ]);
+
     /// <summary>The tests of the helper use it.</summary>
     private static Task MaterialsForHelper()
     {
@@ -141,8 +151,9 @@ public static class UsdEditsTests
         [
             (new UsdSurface { Tint = new Vector3(0.8f, 0.75f, 0.7f), Roughness = 0.25f }, Look.Unset, by["Marble"]),
             (new UsdSurface { Roughness = 0.5f }, new Look { Glow = 0.5f }, by["Snow on top"]),
+            (new UsdSurface(), Look.Unset, Facing),
         ]);
-        Check.Equal("/Pixapillars/Materials/Marble False, /Pixapillars/Materials/Snow_on_top True", string.Join(", ", paths.Select(entry => $"{entry.Path} {entry.HasOwn}")), "where they are, and which build on the object");
+        Check.Equal("/Pixapillars/Materials/Marble False, /Pixapillars/Materials/Snow_on_top True, /Pixapillars/Materials/Facing False", string.Join(", ", paths.Select(entry => $"{entry.Path} {entry.HasOwn}")), "where they are, and which build on the object");
         Check.Equal(System.IO.File.ReadAllText(Path.Combine(ShadingTests.Shaders(), "..", "usd", "tests", "materials.usda")), text.ToString(), "the file for the helper's tests");
         return Task.CompletedTask;
     }

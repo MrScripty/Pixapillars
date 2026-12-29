@@ -170,6 +170,11 @@ public static class UsdHelperTests
             await Check.Throws<UsdException>(() => ReadAsync(Whole.Replace(from, to, StringComparison.Ordinal)), to);
         }
 
+        var strange = await ReadAsync(Whole.Replace("\"name\":\"Red\"", """"
+            "name":"Red","path":"/M","network":{"id":"a","name":"A","nodes":[{"id":"m","kind":"mix","inputs":[{"name":"mix","value":[1e20]}]}]}
+            """".Trim(), StringComparison.Ordinal));
+        Check.True(strange.Materials[0] is { Network: null, Color: not null } && strange.Missing.Single().Path == "/M", "strange nodes take nothing else with them");
+
         File.Delete(model);
         await Check.Throws<UsdException>(() => ReadAsync(Whole), "no shape");
     });

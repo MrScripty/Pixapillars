@@ -112,7 +112,7 @@ public static class UsdTests
             Has(text, words);
         }
 
-        Has(text, "float3 inputs:scene_x = (1, 0, 0)");
+        Has(text, "float3 inputs:scene_nx = (1, 0, 0)");
         Check.Equal(1, text.Split("def Material").Length - 1, "all of them share it");
         return Task.CompletedTask;
     }

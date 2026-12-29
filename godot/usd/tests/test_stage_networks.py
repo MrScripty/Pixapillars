@@ -148,6 +148,46 @@ class StageNetworks(Case):
         UsdShade.Shader.Get(stage, "/World/Looks/Made/spots").CreateInput("pivot", TYPES.Float).Set(0.5)
         self.assertNotEqual(first, self.read_nodes(stage).scene["materials"][0]["id"])
 
+    def test_a_strange_node_takes_no_object_away(self):
+        stage = self.stage()
+        self.material(stage, ("turned", "ND_transformmatrix_vector3", {"mat": (TYPES.Matrix3d, Gf.Matrix3d(1))}), {"normal": (TYPES.Float3, "turned")})
+        read = self.read_nodes(stage)
+        self.assertEqual(1, len(read.scene["objects"]))
+
+    def test_alpha_that_doesnt_count_takes_no_nodes_away(self):
+        stage = self.stage()
+        with open(self.path("wood.png"), "wb") as file:
+            file.write(PIXEL)
+        self.material(stage, ("spots", "ND_noise3d_color3", {}), ("i", "ND_image_color4", {"file": (TYPES.Asset, Sdf.AssetPath("./wood.png"))}), ("parts", "ND_separate4_color4", {"in": (TYPES.Color4f, "i")}),
+                      {"base_color": (TYPES.Color3f, "spots"), "alpha": (TYPES.Float, "parts.outa")}, surface="ND_gltf_pbr_surfaceshader")
+        self.assertIn("noise3d", {node["kind"] for node in self.read_nodes(stage).scene["materials"][0]["network"]["nodes"]})
+
+    def test_what_a_plain_surface_doesnt_show_is_said(self):
+        for name, of, value in (("thin_film_thickness", TYPES.Float, 500.0), ("specular_color", TYPES.Color3f, Gf.Vec3f(1, 0, 0))):
+            stage = self.stage(f"{name}.usda")
+            self.material(stage, {"base_color": (TYPES.Color3f, Gf.Vec3f(1, 0, 0)), name: (of, value)})
+            self.assertIn(name.replace("_", " "), str(self.read_nodes(stage).scene["missing"]))
+
+    def test_a_color_alone_is_as_strong_as_materialx_has_it(self):
+        stage = self.stage()
+        self.material(stage, {"base_color": (TYPES.Color3f, Gf.Vec3f(1, 0, 0))})
+        self.assertEqual([1, 0, 0], self.read_nodes(stage).scene["materials"][0]["color"]["value"])
+
+    def test_images_by_two_places_are_told_of(self):
+        stage = self.stage()
+        with open(self.path("wood.png"), "wb") as file:
+            file.write(PIXEL)
+        image = lambda by: {"file": (TYPES.Asset, Sdf.AssetPath("./wood.png")), "texcoord": (TYPES.Float2, by)}
+        self.material(stage, ("one", "ND_geompropvalue_vector2", {"geomprop": (TYPES.String, "st")}), ("two", "ND_geompropvalue_vector2", {"geomprop": (TYPES.String, "st1")}),
+                      ("a", "ND_image_color3", image("one")), ("b", "ND_image_float", image("two")), {"base_color": (TYPES.Color3f, "a"), "metalness": (TYPES.Float, "b")})
+        self.assertIn("different places", str(self.read_nodes(stage).scene["missing"]))
+
+    def test_facing_goes_by_the_app_where_the_file_has_another_axis(self):
+        stage = self.stage(up="Z")
+        self.material(stage, ("faces", "ND_normal_vector3", {"space": (TYPES.String, "world")}), ("rim", "ND_facingratio_float", {"normal": (TYPES.Float3, "faces")}), {"metalness": (TYPES.Float, "rim")})
+        nodes = {node["id"]: node for node in self.read_nodes(stage).scene["materials"][0]["network"]["nodes"]}
+        self.assertEqual("faces", next(entry for entry in nodes["rim"]["inputs"] if entry["name"] == "normal")["from"])
+
     def test_a_materialx_file(self):
         os.mkdir(self.path("maps"))
         for name, content in (("maps/wood.png", PIXEL), ("look.mtlx", material("""<image name="i" type="color3"><input name="file" type="filename" value="maps/wood.png" colorspace="srgb_texture"/></image>

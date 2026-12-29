@@ -122,7 +122,7 @@ public sealed class MaterialFiles(Studio studio)
             studio.Say($"{network.Name} was saved as a MaterialX file.{string.Concat(lost.Select(words => $" {words}"))}");
             OS.ShellOpen(folder);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
             studio.Say($"The material couldn't be saved. {error.Message}");
         }

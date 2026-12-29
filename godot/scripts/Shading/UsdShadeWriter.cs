@@ -33,7 +33,8 @@ public static class UsdShadeWriter
         to.Write($"{inside}token outputs:surface.connect = <{path}/{Group}/{graph.Surface}.outputs:out>\n");
         foreach (var node in graph.Nodes)
         {
-            var own = node.Own is { } part ? $" (\n{inner}customData = {{\n{inner}    string {MaterialXWriter.OwnMark} = \"{part}\"\n{inner}}}\n{inside})" : string.Empty;
+            var mark = node.Own is { } part ? $"string {MaterialXWriter.OwnMark} = \"{part}\"" : node.IsBetween ? $"bool {MaterialXWriter.BetweenMark} = 1" : null;
+            var own = mark is null ? string.Empty : $" (\n{inner}customData = {{\n{inner}    {mark}\n{inner}}}\n{inside})";
             to.Write($"{inside}def Shader \"{node.Name}\"{own}\n{inside}{{\n{inner}uniform token info:id = \"{node.Definition}\"\n");
             foreach (var input in node.Inputs)
             {

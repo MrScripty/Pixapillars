@@ -35,7 +35,13 @@ internal static class NetworkShaders
 
     public static Shader Of(WrittenShader written)
     {
-        if (!Made.TryGetValue(written.Text, out var shader))
+        if (Made.TryGetValue(written.Text, out var shader))
+        {
+            // The one that wasn't needed for the longest time goes first.
+            Order.Remove(written.Text);
+            Order.AddLast(written.Text);
+        }
+        else
         {
             Made[written.Text] = shader = new Shader { Code = written.Text };
             Order.AddLast(written.Text);
