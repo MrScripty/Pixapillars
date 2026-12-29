@@ -176,8 +176,8 @@ public sealed partial class SceneStage : SubViewport
         AddChild(_floor);
         _backdrop.MaterialOverride = _backdropMaterial;
         _camera.AddChild(_backdrop);
-        assets.Arrived += Again;
-        grader.Changed += Again;
+        assets.Arrived += Refresh;
+        grader.Changed += Refresh;
     }
 
     /// <summary>A frame was asked for, so places in the picture may be others now.</summary>
@@ -272,6 +272,15 @@ public sealed partial class SceneStage : SubViewport
         }
     }
 
+    /// <summary>Another file or color table is there. While passes are made, everything for them is, so it is for something else.</summary>
+    private void Refresh()
+    {
+        if (!IsHeld)
+        {
+            Again();
+        }
+    }
+
     /// <summary>Draws the next few frames; effects need more than one to settle.</summary>
     private void Wake() => (IsFinished, _still, _measuring) = (false, 0, 0);
 
@@ -295,22 +304,22 @@ public sealed partial class SceneStage : SubViewport
         try
         {
             // What was moved reaches the engine with an ordinary frame. Lights and cameras, which move for each sample, are sent at once.
-            await FrameComposer.DrawnAsync(screen);
+            await Frames.DrawnAsync(screen);
             while (!IsFinished)
             {
                 cancel.ThrowIfCancellationRequested();
                 for (var started = Time.GetTicksMsec(); !IsFinished && Time.GetTicksMsec() - started < Burst;)
                 {
                     Step();
-                    RenderingServer.ForceDraw(swapBuffers: false);
+                    Frames.Force();
                 }
 
-                await FrameComposer.DrawnAsync(screen);
+                await Frames.DrawnAsync(screen);
             }
 
             // The average is one frame behind.
             _average.RenderTargetUpdateMode = UpdateMode.Once;
-            await FrameComposer.DrawnAsync(screen);
+            await Frames.DrawnAsync(screen);
         }
         finally
         {
@@ -935,7 +944,7 @@ public sealed partial class SceneStage : SubViewport
         _floorMaterial.SetShaderParameter("shine", light.FloorShine);
         _floorMaterial.SetShaderParameter("reach", reach);
 
-        _catcherMaterial.SetShaderParameter("has_sun", light.Sun > 0);
+        _catcherMaterial.SetShaderParameter("has_sun", light.Sun > 0 && light.Link.LightsFloor);
         _catcherMaterial.SetShaderParameter("is_around", isAround);
         _catcherMaterial.SetShaderParameter("turn", Mathf.DegToRad(light.SurroundTurn));
         if (isAround)

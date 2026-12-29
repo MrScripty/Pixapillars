@@ -16,6 +16,9 @@ public static class PassTests
         ("more objects than fit in a pixel are left out", TooMany),
         ("each object gets a name of its own", Names),
         ("passes can be looked at", Pictures),
+        ("a small file that claims to be a huge picture is refused", Huge),
+        ("names of masks are written as they are", Manifest),
+        ("pictures of lights wait in a file", Store),
     ];
 
     private static ExrChannel Channel(string name, ExrKind kind, float[] values, int width) => new(name, kind, (row, into) => values.AsSpan(row * width, width).CopyTo(into));
@@ -25,6 +28,51 @@ public static class PassTests
         var file = new MemoryStream();
         ExrFile.Write(file, width, height, channels, new Dictionary<string, string> { ["a/note"] = "Jug, übergroß" });
         return file;
+    }
+
+    private static Task Huge()
+    {
+        using var file = File(64, 64, Channel("R", ExrKind.Float, new float[64 * 64], 64));
+        var bytes = file.ToArray();
+        var picture = ExrFile.Read(new MemoryStream(bytes));
+        var claim = picture with { Width = ExrFile.LargestEdge, Height = ExrFile.LargestEdge };
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        try
+        {
+            ExrFile.ReadChannels(new MemoryStream(bytes), claim, ["R"]);
+            Check.True(false, "it was read");
+        }
+        catch (ExrException)
+        {
+            Check.True(GC.GetAllocatedBytesForCurrentThread() - before < 10_000_000, "without asking for the memory first");
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static Task Manifest()
+    {
+        string[] names = ["Käfer 🐛", "a\"b", "c\\d", "e\tf"];
+        var text = Cryptomatte.Notes("CryptoObject", names).Single(note => note.Key.EndsWith("/manifest", StringComparison.Ordinal)).Value;
+        Check.True(text.Contains("\"Käfer 🐛\"", StringComparison.Ordinal), "as it is");
+        Check.Equal(string.Join('|', names), string.Join('|', JsonSerializer.Deserialize<Dictionary<string, string>>(text)!.Keys), "it is JSON");
+        return Task.CompletedTask;
+    }
+
+    private static Task Store()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"pixapillars-{Guid.NewGuid():n}");
+        using (var store = new PixelStore(path, 2, 2))
+        {
+            store.Add(new float[12]);
+            Check.Equal(1, store.Add([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]), "its number");
+            var row = new float[2];
+            store.Read(1, 2, 1, row);
+            Check.Equal("9 12", string.Join(' ', row), "blue in the second row");
+        }
+
+        Check.True(!System.IO.File.Exists(path), "nothing is left");
+        return Task.CompletedTask;
     }
 
     private static Task RoundTrip()

@@ -68,7 +68,7 @@ public sealed partial class StillMaker : Node
                 {
                     // Those that couldn't be made are asked for again, for else this would wait for good.
                     _studio.Grader.WantAside(grades);
-                    await FrameComposer.DrawnAsync(_screen);
+                    await Frames.DrawnAsync(_screen);
                     if (!goesOn())
                     {
                         return null;

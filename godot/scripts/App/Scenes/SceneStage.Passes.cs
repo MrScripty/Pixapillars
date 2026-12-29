@@ -54,6 +54,9 @@ public sealed partial class SceneStage
         }
     }
 
+    /// <summary>Keeps the stage as it is while passes are made. If it began anew in the middle, what was added up before would count twice.</summary>
+    internal bool IsHeld { get; set; }
+
     private bool ShowsItself => _only is null or { Kind: LightKind.Itself };
 
     /// <summary>All the parts of the light in the scene that is shown.</summary>
@@ -98,14 +101,14 @@ public sealed partial class SceneStage
         _isDriven = true;
         try
         {
-            await FrameComposer.DrawnAsync(screen);
+            await Frames.DrawnAsync(screen);
             while (!IsFinished)
             {
                 cancel.ThrowIfCancellationRequested();
                 for (var started = Time.GetTicksMsec(); !IsFinished && Time.GetTicksMsec() - started < Burst;)
                 {
                     Step();
-                    RenderingServer.ForceDraw(swapBuffers: false);
+                    Frames.Force();
                     if (!IsFinished && _sample >= 2 && PlaceInBatch(_sample) == Batch - 1)
                     {
                         Take(Batch);
@@ -114,7 +117,7 @@ public sealed partial class SceneStage
 
                 if (!IsFinished)
                 {
-                    await FrameComposer.DrawnAsync(screen);
+                    await Frames.DrawnAsync(screen);
                 }
             }
 
@@ -127,7 +130,7 @@ public sealed partial class SceneStage
             var last = PlaceInBatch(_sample + 1);
             _averaging.SetShaderParameter("weight", 1f / (last + 1));
             _average.RenderTargetUpdateMode = UpdateMode.Once;
-            RenderingServer.ForceDraw(swapBuffers: false);
+            Frames.Force();
             Take(last + 1);
         }
         finally

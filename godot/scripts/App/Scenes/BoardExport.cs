@@ -36,7 +36,7 @@ public sealed partial class BoardExport(Studio studio, SceneRenderer renderer, S
                     return;
                 }
 
-                await FrameComposer.DrawnAsync(screen);
+                await Frames.DrawnAsync(screen);
             }
 
             scene = studio.Desk.Whole!;
@@ -50,8 +50,11 @@ public sealed partial class BoardExport(Studio studio, SceneRenderer renderer, S
             for (var index = 0; index < count; index++)
             {
                 page.Show(scene, project.Name, pictures.Find, index, count);
-                _desk.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-                await FrameComposer.DrawnAsync(screen);
+                await Frames.DrawnAsync(() =>
+                {
+                    _desk.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+                    screen.QueueRedraw();
+                });
                 pages.Add(_desk.GetTexture().GetImage());
             }
 

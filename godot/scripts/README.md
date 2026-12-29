@@ -75,7 +75,8 @@ engine, so a Godot type there breaks the build.
 - Passes are made by `PassMaker` from the same stage as the picture. `SceneStage.Passes.cs` has a second camera in the same world without any
   light or effects; the shaders then give out a number instead of light (`data.gdshaderinc`). A new shader for something in a scene has to include
   that file too, or it is missing in the passes. Numbers come back as half floats, so distances are split into three whole numbers.
-- Finished pictures are drawn with `RenderingServer.ForceDraw`, many in one frame of the app. Moved nodes only reach the engine with an ordinary
+- Finished pictures are drawn with `Frames.Force`, many in one frame of the app. The engine reports these frames like any other, so whoever waits
+  for a frame uses `Frames.DrawnAsync`. Waiting for `FramePostDraw` itself gave blank pictures while something was rendered. Moved nodes only reach the engine with an ordinary
   frame, so whatever moves between two samples needs `ForceUpdateTransform`, or it stays where it was and shows as a ghost.
 - Pictures of single lights have to add up, so everything a scene is lit by has to belong to exactly one `LightPart`, and nothing may depend on
   how bright something else is. That is why the engine's specular occlusion is off and temporal antialiasing rests for them. The engine

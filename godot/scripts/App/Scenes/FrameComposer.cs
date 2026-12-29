@@ -47,8 +47,11 @@ public sealed partial class FrameComposer : Node
         _scene.Visible = scene is not null;
         Use(_print, grade.Colors.IsNeutral ? null : _grader.Find(grade));
         lay(_moment);
-        _paper.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-        await DrawnAsync(screen);
+        await Frames.DrawnAsync(() =>
+        {
+            _paper.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+            screen.QueueRedraw();
+        });
         return _paper.GetTexture().GetImage();
     }
 
@@ -58,12 +61,5 @@ public sealed partial class FrameComposer : Node
         _scene.Texture = null;
         _moment.Show(null, 0, 24);
         _paper.Size = new Vector2I(2, 2);
-    }
-
-    /// <summary>Waits until a frame was drawn. Godot draws none while nothing changes, so this asks for one.</summary>
-    public static async Task DrawnAsync(CanvasItem screen)
-    {
-        screen.QueueRedraw();
-        await screen.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
     }
 }

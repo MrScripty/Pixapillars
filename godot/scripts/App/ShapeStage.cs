@@ -362,8 +362,7 @@ public sealed partial class ShapePainter : Node
             for (var frame = 0; frame < 2; frame++)
             {
                 // Nothing is drawn while nothing changes, so each frame has to be asked for.
-                _stage.Redraw();
-                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                await Frames.DrawnAsync(_stage.Redraw);
             }
 
             var image = _stage.GetTexture().GetImage();
