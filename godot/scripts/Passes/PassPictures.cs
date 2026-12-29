@@ -10,6 +10,11 @@ public static class PassPictures
     {
         var found = new List<string>();
         Add(Linear, "R");
+        foreach (var channel in picture.Channels.Select(channel => channel.Name).Where(IsLight))
+        {
+            found.Add(channel[..^2]);
+        }
+
         Add("Depth", PassNames.Depth);
         Add("Normals", $"{PassNames.Normal}.X");
         Add("Base color", $"{PassNames.BaseColor}.R");
@@ -32,6 +37,7 @@ public static class PassPictures
         return !Of(picture).Contains(pass) ? null : pass switch
         {
             Linear => Each(Read("R", "G", "B"), (values, into) => Paint(into, Screen(values[0]), Screen(values[1]), Screen(values[2]))),
+            _ when IsLight($"{pass}.R") => Each(Read(Parts(pass, "RGB")), (values, into) => Paint(into, Screen(values[0]), Screen(values[1]), Screen(values[2]))),
             "Base color" => Each(Read(Parts(PassNames.BaseColor, "RGB")), (values, into) => Paint(into, Screen(values[0]), Screen(values[1]), Screen(values[2]))),
             "Normals" => Each(Read(Parts(PassNames.Normal, "XYZ")), (values, into) => Paint(into, (values[0] + 1) / 2, (values[1] + 1) / 2, (values[2] + 1) / 2)),
             "Depth" => Near(Read(PassNames.Depth)),
@@ -61,6 +67,8 @@ public static class PassPictures
             });
         }
     }
+
+    private static bool IsLight(string channel) => channel.StartsWith($"{PassNames.Light} ", StringComparison.Ordinal) && channel.EndsWith(".R", StringComparison.Ordinal);
 
     private static string[] Parts(string pass, string parts) => parts.Select(part => $"{pass}.{part}").ToArray();
 

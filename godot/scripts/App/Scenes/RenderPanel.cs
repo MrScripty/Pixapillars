@@ -28,6 +28,7 @@ public sealed partial class RenderPanel : VBoxContainer
     private readonly SwitchRow _shots = new("All shots", "Renders every shot of the scene, one after another");
     private readonly SwitchRow _passes = new("Render passes", "Saves an EXR file beside each image, and beside each frame when a video is saved as images");
     private readonly VBoxContainer _passKinds = new VBoxContainer().Gap(2);
+    private readonly SwitchRow _lights = new("A picture for each light", "Together they add up to the whole light of the scene");
     private readonly SwitchRow _depth = new("Depth", "How far away everything is, in meters");
     private readonly SwitchRow _normals = new("Normals", "Which way every surface faces");
     private readonly SwitchRow _masks = new("Object and group masks", "Cryptomatte: other programs can pick each object and group by its name");
@@ -76,8 +77,9 @@ public sealed partial class RenderPanel : VBoxContainer
 
         _size.Chosen += index => studio.ChangePreferences(preferences => preferences with { RenderEdge = LongEdges[index] });
         _shots.Pressed += () => studio.ChangePreferences(preferences => preferences with { RendersAllShots = _shots.ButtonPressed });
-        _passKinds.With(Layouts.Paragraph("An EXR file beside each image, with its light uncorrected and what is chosen here. Blender, Nuke and others open it.", 13), _depth, _normals, _masks, _baseColor);
+        _passKinds.With(Layouts.Paragraph("An EXR file beside each image, with its light uncorrected and what is chosen here. Blender, Nuke and others open it.", 13), _lights, _depth, _normals, _masks, _baseColor);
         Chooses(_passes, (passes, isOn) => passes with { IsOn = isOn });
+        Chooses(_lights, (passes, isOn) => passes with { Lights = isOn });
         Chooses(_depth, (passes, isOn) => passes with { Depth = isOn });
         Chooses(_normals, (passes, isOn) => passes with { Normals = isOn });
         Chooses(_masks, (passes, isOn) => passes with { Masks = isOn });
@@ -130,7 +132,7 @@ public sealed partial class RenderPanel : VBoxContainer
         var passes = preferences.Passes;
         _passes.SetPressedNoSignal(passes.IsOn);
         _passKinds.Visible = passes.IsOn;
-        foreach (var (row, isOn) in new[] { (_depth, passes.Depth), (_normals, passes.Normals), (_masks, passes.Masks), (_baseColor, passes.BaseColor) })
+        foreach (var (row, isOn) in new[] { (_lights, passes.Lights), (_depth, passes.Depth), (_normals, passes.Normals), (_masks, passes.Masks), (_baseColor, passes.BaseColor) })
         {
             row.SetPressedNoSignal(isOn);
         }

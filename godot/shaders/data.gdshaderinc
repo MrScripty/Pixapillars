@@ -4,6 +4,9 @@ uniform int shows = 0; // 0 how it looks, 1 its color, 2 which way it faces, 3 h
 uniform float mark = 0.0;
 uniform float furthest = 1.0;
 
+// For pictures of single lights: whether what shines by itself does.
+uniform float own_light = 1.0;
+
 vec3 data_of(vec3 color, vec3 normal, vec3 vertex, mat4 from_view) {
 	if (shows == 1) {
 		return color;

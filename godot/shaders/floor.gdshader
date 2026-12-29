@@ -19,7 +19,7 @@ void fragment() {
 	ALBEDO = color * (1.0 - far);
 	ROUGHNESS = mix(0.95, 0.06, sqrt(shine));
 	SPECULAR = 0.5 * (1.0 - far);
-	EMISSION = backdrop * far;
+	EMISSION = backdrop * far * own_light;
 	AO_LIGHT_AFFECT = 1.0 - far;
 	if (shows > 0) {
 		// Another limit in each pixel, so that no steps show in the average. Distances aren't averaged.

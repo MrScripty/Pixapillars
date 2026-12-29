@@ -172,6 +172,12 @@ public static class PassTests
         var picture = ExrFile.Read(file);
         Check.Equal("Linear light, Depth", string.Join(", ", PassPictures.Of(picture)), "what there is");
         Check.Equal("0 0 0 255 255 255", string.Join(' ', PassPictures.Draw(file, picture, "Linear light")!), "light");
+        using var lit = File(1, 1,
+            Channel("Light Key.R", ExrKind.Half, [0], 1), Channel("Light Key.G", ExrKind.Half, [1], 1), Channel("Light Key.B", ExrKind.Half, [0], 1));
+        lit.Position = 0;
+        var lights = ExrFile.Read(lit);
+        Check.Equal("Light Key", string.Join(", ", PassPictures.Of(lights)), "a light by its name");
+        Check.Equal("0 255 0", string.Join(' ', PassPictures.Draw(lit, lights, "Light Key")!), "the light of one lamp");
         Check.Equal("255 255 255 0 0 0", string.Join(' ', PassPictures.Draw(file, picture, "Depth")!), "what is near is bright");
         Check.True(PassPictures.Draw(file, picture, "Normals") is null, "what isn't there");
         return Task.CompletedTask;

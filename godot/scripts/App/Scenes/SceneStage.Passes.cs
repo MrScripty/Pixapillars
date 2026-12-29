@@ -23,10 +23,125 @@ public sealed partial class SceneStage
     private static readonly StringName ShowsName = "shows";
     private static readonly StringName MarkName = "mark";
     private static readonly StringName FurthestName = "furthest";
+    private static readonly StringName OwnLightName = "own_light";
     private static readonly StringName StillFloorName = "still_floor";
     private SubViewport? _data;
     private Camera3D? _dataCamera;
     private bool _isLinear;
+    private LightPart? _only;
+    private int _sample;
+
+    /// <summary>A layer for the floor that only catches shadows. The lights of the app leave it free.</summary>
+    private const uint CatcherLayer = 1u << 24;
+
+    /// <summary>
+    /// How many frames are added up on the graphics card for a pass. It counts with half floats there, which would
+    /// lose the small part that each of many frames adds.
+    /// </summary>
+    private const int Batch = 16;
+
+    /// <summary>Shows only the light of one part of the scene, for a pass.</summary>
+    internal LightPart? Only
+    {
+        get => _only;
+        set
+        {
+            if (_only != value)
+            {
+                _only = value;
+                Again();
+            }
+        }
+    }
+
+    private bool ShowsItself => _only is null or { Kind: LightKind.Itself };
+
+    /// <summary>All the parts of the light in the scene that is shown.</summary>
+    internal IReadOnlyList<LightPart> LightParts(Func<string, string> plain) => LightPart.Of(_scene!, plain);
+
+    /// <summary>Turns off all light but that of the part that is asked for.</summary>
+    private void ShowOnly(LightLayers layers)
+    {
+        var fills = _only is null or { Kind: LightKind.Surroundings };
+        _environment.SdfgiReadSkyLight = fills;
+        _environment.AmbientLightSource = fills ? Godot.Environment.AmbientSource.Sky : Godot.Environment.AmbientSource.Disabled;
+        _environment.ReflectedLightSource = fills ? Godot.Environment.ReflectionSource.Sky : Godot.Environment.ReflectionSource.Disabled;
+
+        // The floor that only catches shadows shows the picture behind it, so its shadows belong to the background.
+        var isCatcher = _floor.MaterialOverride == _catcherMaterial;
+        _floor.Layers = layers.OfFloor() | (isCatcher ? CatcherLayer : 0);
+        _sun.Visible &= _only is not { Kind: LightKind.Lamp or LightKind.Surroundings };
+        _sun.LightIndirectEnergy = _only?.Kind == LightKind.Itself ? 0 : 1;
+        if (_only?.Kind == LightKind.Itself)
+        {
+            _sun.LightCullMask = CatcherLayer;
+        }
+
+        foreach (var (id, body) in _bodies.Where(pair => pair.Value.Light is not null))
+        {
+            body.Light!.Visible = _only is null || _only.Lamp == id;
+        }
+
+        _backdrop.Visible &= ShowsItself;
+        Tell(OwnLightName, ShowsItself ? 1f : 0f);
+    }
+
+    /// <summary>The frame of a sample is added to the average one frame later. The first two frames are from before the samples.</summary>
+    private static int PlaceInBatch(int sample) => sample < 2 ? 0 : (sample - 2) % Batch;
+
+    /// <summary>Draws the scene in linear light and adds up all samples, as red, green and blue for each pixel.</summary>
+    /// <param name="screen">Something on screen, to ask for frames with.</param>
+    /// <param name="add">Gets four half floats for each pixel, and how much they count.</param>
+    /// <param name="cancel">Ends it early.</param>
+    internal async Task SumAsync(CanvasItem screen, Action<byte[], float> add, CancellationToken cancel)
+    {
+        _isDriven = true;
+        try
+        {
+            await FrameComposer.DrawnAsync(screen);
+            while (!IsFinished)
+            {
+                cancel.ThrowIfCancellationRequested();
+                for (var started = Time.GetTicksMsec(); !IsFinished && Time.GetTicksMsec() - started < Burst;)
+                {
+                    Step();
+                    RenderingServer.ForceDraw(swapBuffers: false);
+                    if (!IsFinished && _sample >= 2 && PlaceInBatch(_sample) == Batch - 1)
+                    {
+                        Take(Batch);
+                    }
+                }
+
+                if (!IsFinished)
+                {
+                    await FrameComposer.DrawnAsync(screen);
+                }
+            }
+
+            // The last sample is still to be added.
+            if (PlaceInBatch(_sample) == Batch - 1 && _sample >= 2)
+            {
+                Take(Batch);
+            }
+
+            var last = PlaceInBatch(_sample + 1);
+            _averaging.SetShaderParameter("weight", 1f / (last + 1));
+            _average.RenderTargetUpdateMode = UpdateMode.Once;
+            RenderingServer.ForceDraw(swapBuffers: false);
+            Take(last + 1);
+        }
+        finally
+        {
+            _isDriven = false;
+        }
+
+        void Take(int samples)
+        {
+            using var image = Picture.GetImage();
+            image.Convert(Image.Format.Rgbah);
+            add(image.GetData(), (float)samples / _samples);
+        }
+    }
 
     /// <summary>Leaves the light as it is, for passes: nothing is made darker to fit a screen, and bright places don't glow.</summary>
     public bool IsLinear
@@ -37,6 +152,9 @@ public sealed partial class SceneStage
             if (_isLinear != value)
             {
                 _isLinear = value;
+
+                // It holds back what is much brighter than its neighbours, so the pictures of single lights wouldn't add up.
+                UseTaa = !value;
                 Again();
             }
         }
@@ -119,7 +237,7 @@ public sealed partial class SceneStage
 
     private void Tell(StringName name, Variant value)
     {
-        foreach (var material in _bodies.Values.SelectMany(body => body.Materials).Append(FloorSurface))
+        foreach (var material in _bodies.Values.SelectMany(body => body.Materials).Append(_floorMaterial).Append(_catcherMaterial))
         {
             material.SetShaderParameter(name, value);
         }

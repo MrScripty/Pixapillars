@@ -22,7 +22,7 @@ void fragment() {
 	}
 	vec3 behind = is_around ? textureLod(picture, place, 0.0).rgb : texture(picture, place).rgb;
 	ALBEDO = has_sun ? behind : vec3(0.0);
-	EMISSION = has_sun ? vec3(0.0) : behind;
+	EMISSION = has_sun ? vec3(0.0) : behind * own_light;
 	if (shows > 0) {
 		// Its color is only that of the picture behind it.
 		EMISSION = data_of(vec3(0.0), NORMAL, VERTEX, INV_VIEW_MATRIX);
@@ -32,6 +32,7 @@ void fragment() {
 
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
-		DIFFUSE_LIGHT += vec3(1.0 - (1.0 - ATTENUATION) * DEEPEST);
+		// It shows a picture and isn't lit, so it belongs to what shines by itself.
+		DIFFUSE_LIGHT += vec3(1.0 - (1.0 - ATTENUATION) * DEEPEST) * own_light;
 	}
 }

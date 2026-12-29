@@ -32,7 +32,7 @@ void fragment() {
 #endif
 	CLEARCOAT = varnish;
 	CLEARCOAT_ROUGHNESS = SMOOTHEST;
-	EMISSION = ALBEDO * glow;
+	EMISSION = ALBEDO * glow * own_light;
 	SPECULAR = 0.5;
 	if (shows > 0) {
 		vec3 facing = NORMAL;

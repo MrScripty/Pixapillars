@@ -231,8 +231,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
         var main = scene.Light;
         if (main.Sun > 0)
         {
-            var turn = Basis.FromEuler(new Vector3(-Mathf.DegToRad(Math.Max(1, main.SunHeight)), Mathf.DegToRad(main.SunTurn), 0));
-            lights.Add(new UsdLight("Main light", UsdLightKind.Sun, Matrix(new Transform3D(turn, Vector3.Zero)), Linear(SceneStage.SunColor(main)), main.Sun, main.Link)
+            lights.Add(new UsdLight("Main light", UsdLightKind.Sun, Matrix(new Transform3D(SceneStage.SunTurn(main), Vector3.Zero)), Linear(SceneStage.SunColor(main)), main.Sun, main.Link)
             {
                 Size = Math.Max(0.5f, 2 * main.Softness * SceneStage.SunSize),
             });
@@ -260,18 +259,18 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
     /// <summary>The panorama of the scene, or a picture of its sky.</summary>
     private UsdDome? Dome(Work work, Lighting light)
     {
-        if (light.Fill <= 0)
+        if (light.Surroundings <= 0)
         {
             return null;
         }
 
         if (light is { Surround: { } around, Behind: not Backdrop.Sky } && File.Exists(studio.Surrounds.PathOf(around)))
         {
-            return new UsdDome(work.Copy(studio.Surrounds.PathOf(around)), light.Fill, light.SurroundTurn);
+            return new UsdDome(work.Copy(studio.Surrounds.PathOf(around)), light.Surroundings, light.SurroundTurn);
         }
 
         using var sky = stage.DrawSky(SkySize);
-        return new UsdDome(work.Sky(sky), light.Fill, 0);
+        return new UsdDome(work.Sky(sky), light.Surroundings, 0);
     }
 
     private static UsdCamera Camera((string Name, Viewpoint View) camera) => new(camera.Name, Matrix(SceneStage.CameraPlace(camera.View)), camera.View);

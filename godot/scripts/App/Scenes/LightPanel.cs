@@ -50,7 +50,7 @@ public sealed partial class LightPanel : VBoxContainer
                 _link),
             Sections.Section(
                 "Surroundings",
-                Slider("Fill light", "Light from all around, which brightens shadows.", (0, 4), light => light.Fill, (light, value) => light with { Fill = value }),
+                Slider("Fill light", "Light from all around, which brightens shadows.", (0, 4), light => light.Surroundings, (light, value) => light with { Surroundings = value }),
                 Slider("Bounced light", "Light that surfaces throw on each other, in their colors. They also mirror each other then.", (0, 2), light => light.Bounce, (light, value) => light with { Bounce = value }),
                 _surround,
                 Layouts.Text("Behind it all", 14, Palette.Muted),
