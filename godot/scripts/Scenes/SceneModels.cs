@@ -182,8 +182,23 @@ public sealed record Lighting
     /// <summary>Which objects the main light falls on.</summary>
     public LightLink Link { get; init; } = LightLink.Everything;
 
-    /// <summary>Light from all around.</summary>
+    /// <summary>
+    /// A number that never did anything. It is kept as it is, and in this place, because the fingerprint of what someone
+    /// approved is made from everything that is written.
+    /// </summary>
     public float Fill { get; init; } = 0.5f;
+
+    /// <summary>How strong the light from all around is.</summary>
+    [JsonIgnore]
+    public float Surroundings
+    {
+        get => SurroundingsSet ?? 1;
+        init => SurroundingsSet = value == 1 ? null : value;
+    }
+
+    /// <summary>The same as it is written: null for 1, as in all scenes from before it was there.</summary>
+    [JsonPropertyName("surroundings")]
+    public float? SurroundingsSet { get; init; }
 
     /// <summary>The file of the panorama whose light comes from all around and which shiny things mirror, or null for a plain studio.</summary>
     public string? Surround { get; init; }
@@ -218,7 +233,7 @@ public sealed record Lighting
 
     [JsonIgnore]
     public bool IsValid => Sound.Within(SunTurn, -360, 360) && Sound.Within(SunHeight, 0, 90) && Sound.Within(Sun, 0, 8)
-        && Sound.Within(Warmth, 1500, 15000) && Sound.Within(Softness, 0, 1) && Sound.Within(Fill, 0, 4)
+        && Sound.Within(Warmth, 1500, 15000) && Sound.Within(Softness, 0, 1) && Sound.Within(Fill, 0, 4) && Sound.Within(Surroundings, 0, 4)
         && Enum.IsDefined(Behind) && Sound.IsColor(BackdropColor) && Sound.IsColor(FloorColor)
         && (Behind != Backdrop.Picture || BackdropPicture is not null)
         && BackdropPicture is null or { Wall.Length: > 0, Image.Length: > 0 }

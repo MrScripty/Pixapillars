@@ -15,6 +15,7 @@
     <Compile Include="../scripts/Agents/**/*.cs" LinkBase="Agents" />
     <Compile Include="../scripts/Tracking/**/*.cs" LinkBase="Tracking" />
     <Compile Include="../scripts/Library/**/*.cs" LinkBase="Library" />
+    <Compile Include="../scripts/Passes/**/*.cs" LinkBase="Passes" />
     <Compile Include="../scripts/Scenes/**/*.cs" LinkBase="Scenes" />
     <Compile Include="../scripts/Grading/**/*.cs" LinkBase="Grading" />
     <Compile Include="../scripts/Generation/**/*.cs" LinkBase="Generation" />

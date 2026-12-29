@@ -11,27 +11,27 @@ public static class Presets
         ("Studio", Start),
         ("Daylight", Start with
         {
-            SunTurn = 48, SunHeight = 52, Sun = 2.4f, Warmth = 5800, Softness = 0.12f, Fill = 1, Behind = Backdrop.Sky, FloorColor = "8f8d84", FloorShine = 0,
+            SunTurn = 48, SunHeight = 52, Sun = 2.4f, Warmth = 5800, Softness = 0.12f, Surroundings = 1, Behind = Backdrop.Sky, FloorColor = "8f8d84", FloorShine = 0,
         }),
         ("Golden hour", Start with
         {
-            SunTurn = -62, SunHeight = 11, Sun = 3, Warmth = 2900, Softness = 0.25f, Fill = 0.55f, BackdropColor = "c98f66", FloorColor = "9a7f6c", FloorShine = 0.1f, Bloom = 0.25f,
+            SunTurn = -62, SunHeight = 11, Sun = 3, Warmth = 2900, Softness = 0.25f, Surroundings = 0.55f, BackdropColor = "c98f66", FloorColor = "9a7f6c", FloorShine = 0.1f, Bloom = 0.25f,
         }),
         ("Overcast", Start with
         {
-            SunTurn = 20, SunHeight = 80, Sun = 0.45f, Warmth = 7200, Softness = 1, Fill = 1.5f, BackdropColor = "b4bac0", FloorColor = "9ea2a5", FloorShine = 0.05f,
+            SunTurn = 20, SunHeight = 80, Sun = 0.45f, Warmth = 7200, Softness = 1, Surroundings = 1.5f, BackdropColor = "b4bac0", FloorColor = "9ea2a5", FloorShine = 0.05f,
         }),
         ("Low key", Start with
         {
-            SunTurn = -70, SunHeight = 32, Sun = 2.6f, Warmth = 5200, Softness = 0.35f, Fill = 0.08f, BackdropColor = "17181a", FloorColor = "2c2d30", FloorShine = 0.45f,
+            SunTurn = -70, SunHeight = 32, Sun = 2.6f, Warmth = 5200, Softness = 0.35f, Surroundings = 0.08f, BackdropColor = "17181a", FloorColor = "2c2d30", FloorShine = 0.45f,
         }),
         ("Moonlight", Start with
         {
-            SunTurn = 130, SunHeight = 40, Sun = 0.9f, Warmth = 11000, Softness = 0.2f, Fill = 0.16f, BackdropColor = "141b2a", FloorColor = "3a4252", FloorShine = 0.3f, Bloom = 0.3f,
+            SunTurn = 130, SunHeight = 40, Sun = 0.9f, Warmth = 11000, Softness = 0.2f, Surroundings = 0.16f, BackdropColor = "141b2a", FloorColor = "3a4252", FloorShine = 0.3f, Bloom = 0.3f,
         }),
         ("White", Start with
         {
-            SunTurn = 30, SunHeight = 62, Sun = 1.5f, Warmth = 6200, Softness = 0.7f, Fill = 0.8f, BackdropColor = "ffffff", FloorColor = "f2f2f2", FloorShine = 0, ExactColors = true,
+            SunTurn = 30, SunHeight = 62, Sun = 1.5f, Warmth = 6200, Softness = 0.7f, Surroundings = 0.8f, BackdropColor = "ffffff", FloorColor = "f2f2f2", FloorShine = 0, ExactColors = true,
         }),
     ];
 

@@ -255,6 +255,32 @@ earlier one. The **Render** panel can do all shots in one go.
 **Make video** there saves all shots, or the open one, as an MP4 with their sounds, or as numbered images. **Fine** has
 softer shadows and less flicker, but can take several seconds for each frame in which something moves. Mist, grain, detail and sharpness of a grade show in single images only.
 
+**Render passes** save an EXR file beside each image, and beside each frame when a video is saved as images. It has the light
+before it is fitted to a screen, brighter than white where it is, and what you choose:
+
+| Pass | In the file | |
+| --- | --- | --- |
+| Lights | `Light …` | The light of the main light, of each lamp, of the surroundings, and of what shines by itself |
+| Depth | `Depth.Z` | The distance from the camera's plane in meters, and 1e10 where there is nothing |
+| Normals | `Normal.X` `.Y` `.Z` | Which way surfaces face in the scene, with Z up |
+| Masks | `CryptoObject…`, `CryptoGroup…` | Cryptomatte for objects and for groups, by the names they have in the scene |
+| Base color | `BaseColor.R` `.G` `.B` | The colors of surfaces without light |
+
+Choose a pass above a rendered image to look at it. In Blender, add an Image node to the compositor for the passes, and a
+Cryptomatte node that is set to Image to pick objects.
+
+- The pictures of the lights add up to the whole. For half of all pixels the sum is exact to about 0.2 %, and for 99 of 100
+  to about 1 % without bounced light and 3 to 8 % with it. Shiny metal mirrors bounced light less exactly, and single pixels can be further off.
+- The engine has room for the shadows of about 40 bulbs at once. With more, some throw none in the whole picture but do in their own,
+  so the sum differs there. With 60 bulbs, 1 of 100 pixels was off by 17 % or more.
+- The main light's shadow on a floor that only catches shadows is part of "Background and glow", since that floor shows the picture behind it.
+  The sun in the sky belongs there too, and its light to the surroundings.
+- Depth isn't smoothed at edges, on purpose. Depth, normals, masks and base color are sharp also where the image is out of focus; the light is blurred like the image.
+- They show the scene without its glow and color grade, without what is drawn on a shot, and without its fades. A shot that
+  shows an image or a video has none.
+- A floor that only catches shadows has depth, normals and a mask, but no color.
+- The names of masks have no commas and quotes, because Blender couldn't find them. A mask holds up to six objects per pixel.
+
 **Finish with an image model** gives the render to a model that takes images, such as FLUX.3, and has it painted over. Say what
 it should look like, how close it has to stay to the render, and how many versions you want. The render is kept, and you can
 compare the two. The mouse wheel makes a rendered image smaller, or larger down to its pixels; drag with the middle or right button to move

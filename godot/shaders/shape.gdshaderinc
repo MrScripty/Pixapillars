@@ -1,5 +1,6 @@
 // The surface of a 3D model, as its file describes it and a look changes it.
 #include "look.gdshaderinc"
+#include "data.gdshaderinc"
 
 uniform sampler2D colors : source_color, filter_linear_mipmap_anisotropic, hint_default_white;
 uniform vec4 tint : source_color = vec4(1.0);
@@ -31,5 +32,17 @@ void fragment() {
 #endif
 	CLEARCOAT = varnish;
 	CLEARCOAT_ROUGHNESS = SMOOTHEST;
-	EMISSION = ALBEDO * glow;
+	EMISSION = ALBEDO * glow * own_light;
+	SPECULAR = 0.5;
+	if (shows > 0) {
+		vec3 facing = NORMAL;
+#ifdef BUMPS
+		// As the engine does it afterwards.
+		vec2 bump = NORMAL_MAP.xy * 2.0 - 1.0;
+		facing = normalize(mix(NORMAL, TANGENT * bump.x + BINORMAL * bump.y + NORMAL * sqrt(max(0.0, 1.0 - dot(bump, bump))), bump_depth));
+#endif
+		EMISSION = data_of(ALBEDO, facing, VERTEX, INV_VIEW_MATRIX);
+		ALBEDO = vec3(0.0);
+		SPECULAR = METALLIC = CLEARCOAT = 0.0;
+	}
 }

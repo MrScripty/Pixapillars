@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, alpha_to_coverage;
 
 #include "look.gdshaderinc"
+#include "data.gdshaderinc"
 
 // An image standing in a scene, without what is transparent in it and with its background cut away if asked.
 // What shows here is what can be clicked, so Mask.Shows has to follow.
@@ -20,7 +21,7 @@ void fragment() {
 	METALLIC = unlit ? 0.0 : clamp(metal, 0.0, 1.0);
 	CLEARCOAT = unlit ? 0.0 : varnish;
 	CLEARCOAT_ROUGHNESS = SMOOTHEST;
-	EMISSION = color * (glow + (unlit ? 1.0 : 0.0));
+	EMISSION = color * (glow + (unlit ? 1.0 : 0.0)) * own_light;
 	float stays = texture(outline, UV).r;
 	if (brushed) {
 		// The step is where the image ends otherwise.
@@ -34,4 +35,13 @@ void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = 0.6;
 	ALPHA_ANTIALIASING_EDGE = 0.3;
 	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(colors, 0));
+	if (shows > 0) {
+		if (ALPHA < ALPHA_SCISSOR_THRESHOLD) {
+			discard;
+		}
+		ALPHA = 1.0;
+		EMISSION = data_of(color, NORMAL, VERTEX, INV_VIEW_MATRIX);
+		ALBEDO = vec3(0.0);
+		SPECULAR = METALLIC = CLEARCOAT = 0.0;
+	}
 }

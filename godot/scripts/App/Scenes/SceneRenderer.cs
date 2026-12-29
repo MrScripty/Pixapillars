@@ -29,7 +29,11 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
 {
     private const int QuickSamples = 3;
     private const int FineSamples = 40;
+    public const string PassExtension = ".exr";
     private readonly FrameComposer _composer = new(studio.ShotFiles, studio.Grader);
+
+    /// <summary>The stage showed something else since the last frame of a video, so the next one starts afresh.</summary>
+    private bool _isDisturbed;
 
     public bool IsBusy { get; private set; }
 
@@ -40,12 +44,12 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
 
     /// <summary>Renders scenes one after another. Returns the paths of the pictures; if something goes wrong it says so and stops there.</summary>
     /// <param name="project">The project of the scenes.</param>
-    /// <param name="scenes">Each with the name for its file.</param>
+    /// <param name="scenes">Each with the name for its file, and whether its shot shows something else instead of it, which has no passes.</param>
     /// <param name="longEdge">The larger of width and height.</param>
     /// <param name="starting">Called with the place in the list before each.</param>
     /// <param name="cancellationToken">Ends it early.</param>
     public async Task<IReadOnlyList<string>> RenderAsync(
-        Project project, IReadOnlyList<(string Name, Scene Scene)> scenes, int longEdge, Action<int> starting, CancellationToken cancellationToken)
+        Project project, IReadOnlyList<(string Name, Scene Scene, bool IsCovered)> scenes, int longEdge, Action<int> starting, CancellationToken cancellationToken)
     {
         var made = new List<string>();
         if (IsBusy)
@@ -56,7 +60,7 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
         IsBusy = canvas.IsRendering = true;
         try
         {
-            foreach (var (name, scene) in scenes)
+            foreach (var (name, scene, isCovered) in scenes)
             {
                 starting(made.Count);
                 var (width, height) = scene.FrameShape.Pixels(longEdge);
@@ -75,6 +79,11 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
                 }
 
                 made.Add(target);
+                if (!isCovered && studio.Preferences.Passes is { IsOn: true } passes)
+                {
+                    // Beside the picture and named like it.
+                    await PassesOf(project).SaveAsync(passes, Path.ChangeExtension(target, PassExtension), PassMaker.ManyLooks, cancellationToken);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -120,9 +129,29 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
                 var folder = NewFile(project, plan.Name, string.Empty);
                 part = folder + ".part";
                 Directory.CreateDirectory(part);
-                await foreach (var (index, picture) in FramesAsync(scene, timeline, plan, size, cancellationToken))
+                var passes = studio.Preferences.Passes;
+                var maker = PassesOf(project);
+                string? before = null;
+                await foreach (var (index, picture, isScene, isNew) in FramesAsync(scene, timeline, plan, size, cancellationToken))
                 {
                     var path = Path.Combine(part, $"{index + 1:00000}.png");
+                    if (passes.IsOn && isScene)
+                    {
+                        // Frames in which nothing moves share their passes.
+                        var beside = Path.ChangeExtension(path, PassExtension);
+                        if (isNew || before is null)
+                        {
+                            await maker.SaveAsync(passes, beside, PassMaker.FewLooks, cancellationToken);
+                            _isDisturbed = true;
+                        }
+                        else
+                        {
+                            await Task.Run(() => File.Copy(before, beside), cancellationToken);
+                        }
+
+                        before = beside;
+                    }
+
                     await Task.Run(() => File.WriteAllBytes(path, Image.CreateFromData(width, height, false, Image.Format.Rgb8, picture).SavePngToBuffer()), cancellationToken);
                     advanced(index + 1);
                 }
@@ -138,7 +167,7 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
                 film.Arguments(timeline, studio.ShotFiles.PathOf, part),
                 async input =>
                 {
-                    await foreach (var (index, picture) in FramesAsync(scene, timeline, plan, size, cancellationToken))
+                    await foreach (var (index, picture, _, _) in FramesAsync(scene, timeline, plan, size, cancellationToken))
                     {
                         await input.WriteAsync(picture, cancellationToken);
                         advanced(index + 1);
@@ -224,7 +253,7 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
 
     private void Rest()
     {
-        IsBusy = canvas.IsRendering = false;
+        IsBusy = canvas.IsRendering = _isDisturbed = false;
         stage.HidesHelpers = stage.IsNext = false;
         stage.Samples = SceneStage.FewSamples;
         _composer.Rest();
@@ -232,14 +261,21 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
         stage.Again();
     }
 
-    /// <summary>The frames of a video as pixels of three bytes. What didn't change since the frame before isn't drawn again.</summary>
-    private async IAsyncEnumerable<(int Index, byte[] Picture)> FramesAsync(
+    /// <summary>
+    /// The frames of a video as pixels of three bytes. What didn't change since the frame before isn't drawn again. With each
+    /// comes whether it shows the scene, which is on the stage then, and whether the scene was drawn for it.
+    /// </summary>
+    private async IAsyncEnumerable<(int Index, byte[] Picture, bool IsScene, bool IsNew)> FramesAsync(
         Scene scene, Timeline timeline, FilmPlan plan, Vector2I size, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         Scene? drawn = null;
         PlacedShot? last = null;
         Texture2D? before = null;
         byte[]? pixels = null;
+
+        // Making passes takes the picture off the stage, but a fade over a scene that stands still needs it again.
+        var keeps = plan.AsImages && studio.Preferences.Passes.IsOn;
+        ImageTexture? kept = null;
         for (var index = 0; index < plan.Length; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -257,15 +293,22 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
 
             var isCovered = MomentLayer.Covers(shot);
             var isStill = !isNew;
+            var isDrawn = false;
             if (!isCovered)
             {
                 var seen = scene.In(shot, frame);
                 if (drawn is null || !IsSame(drawn, seen, shot))
                 {
                     // In a video that is made with care, bounced light settles anew whenever something moved. The camera doesn't change it.
-                    stage.IsNext = drawn is not null && (plan.Quality == FilmQuality.Quick || !HasMoved(drawn, seen, shot));
+                    stage.IsNext = drawn is not null && !_isDisturbed && (plan.Quality == FilmQuality.Quick || !HasMoved(drawn, seen, shot));
                     await ShowAsync(seen, size, plan.Quality == FilmQuality.Quick ? QuickSamples : FineSamples, cancellationToken);
-                    (drawn, isStill) = (seen, false);
+                    (drawn, isStill, isDrawn, _isDisturbed) = (seen, false, true, false);
+                    if (keeps)
+                    {
+                        using var finished = stage.Picture.GetImage();
+                        kept?.Dispose();
+                        kept = ImageTexture.CreateFromImage(finished);
+                    }
                 }
             }
 
@@ -273,14 +316,16 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
             if (!isStill || pixels is null)
             {
                 using var picture = await _composer.ComposeAsync(
-                    isCovered ? null : stage.Picture, scene.In(shot, frame).Grade, size, layer => layer.Show(shot, frame, scene.FrameRate, fades: true, before), canvas);
+                    isCovered ? null : kept ?? stage.Picture, scene.In(shot, frame).Grade, size, layer => layer.Show(shot, frame, scene.FrameRate, fades: true, before), canvas);
                 picture.Convert(Image.Format.Rgb8);
                 pixels = picture.GetData();
             }
 
-            yield return (index, pixels);
+            yield return (index, pixels, !isCovered, isDrawn);
         }
     }
+
+    private PassMaker PassesOf(Project project) => new(stage, canvas, id => project.Groups.FirstOrDefault(group => group.Id == id)?.Name);
 
     private static bool IsSame(Scene drawn, Scene seen, Shot shot) =>
         drawn.View == seen.View && !HasMoved(drawn, seen, shot);
@@ -323,16 +368,7 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
         }
 
         // Loading the last file changed the scene, so all frames of the finished one are still to come.
-        while (!stage.IsFinished)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            await FrameComposer.DrawnAsync(canvas);
-        }
-
-        if (!stage.IsNext)
-        {
-            await FrameComposer.DrawnAsync(canvas);
-        }
+        await stage.FinishAsync(canvas, cancellationToken);
     }
 
     /// <summary>The picture as sRGB with 8 bits, by the same shader that shows it on screen.</summary>
@@ -384,7 +420,7 @@ public sealed partial class SceneRenderer(Studio studio, SceneStage stage, Scene
         for (var number = 1; ; number++)
         {
             var path = Path.Combine(folder, $"{name}-{number:000}{extension}");
-            if (!Path.Exists(path))
+            if (!Path.Exists(path) && !Path.Exists(Path.ChangeExtension(path, PassExtension)))
             {
                 return path;
             }

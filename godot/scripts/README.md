@@ -5,8 +5,9 @@
 | `Pumas/` | Finding Pumas, its HTTP contract, loading models | nothing here |
 | `Generation/` | Settings, seeds, time estimates, making one picture and the loop that makes images and 3D models | `Pumas/` |
 | `Reading/` | Questions, vectors and the loop that shows images to models | `Pumas/` |
-| `Library/` | Walls, projects, GLB files and preferences on disk, checking 3D models from elsewhere, copies for other programs, the wall layout | `Generation/`, `Reading/`, `Scenes/` |
+| `Library/` | Walls, projects, GLB files and preferences on disk, checking 3D models from elsewhere, copies for other programs, the wall layout | `Generation/`, `Reading/`, `Scenes/`, `Passes/` |
 | `Grading/` | Color corrections and the connection to Crispen | nothing here |
+| `Passes/` | EXR files, masks as Cryptomatte, and pictures of passes to look at | nothing here |
 | `Scenes/` | What a scene is, its shots, lights and rules, time and keys, how looks combine, undo, presets, cutting out and blending images, writing USD, PDF and the arguments for videos | `Grading/` |
 | `Tracking/` | Statuses, notes, versions of shots, how two differ, which shot uses what, and their files | `Library/`, `Scenes/` |
 | `Agents/` | What agents can ask for and in which form, the MCP server, the socket to the open app, changes to scenes | `Tracking/`, `Scenes/` |
@@ -71,6 +72,18 @@ engine, so a Godot type there breaks the build.
 - What is cut out of an image is what `Cutout` finds, with the strokes of the `Piece` drawn over it by `MaskBrush`. Only the strokes
   are stored, never the mask, so undo and the slider work with them. `PictureAsset.CutOut` keeps the last masks and is the one
   source for the shader, for picking and for the export.
+- Passes are made by `PassMaker` from the same stage as the picture. `SceneStage.Passes.cs` has a second camera in the same world without any
+  light or effects; the shaders then give out a number instead of light (`data.gdshaderinc`). A new shader for something in a scene has to include
+  that file too, or it is missing in the passes. Numbers come back as half floats, so distances are split into three whole numbers.
+- Finished pictures are drawn with `Frames.Force`, many in one frame of the app. The engine reports these frames like any other, so whoever waits
+  for a frame uses `Frames.DrawnAsync`. Waiting for `FramePostDraw` itself gave blank pictures while something was rendered. Moved nodes only reach the engine with an ordinary
+  frame, so whatever moves between two samples needs `ForceUpdateTransform`, or it stays where it was and shows as a ghost.
+- Pictures of single lights have to add up, so everything a scene is lit by has to belong to exactly one `LightPart`, and nothing may depend on
+  how bright something else is. That is why the engine's specular occlusion is off and temporal antialiasing rests for them. The engine
+  also ignores `AmbientLightEnergy` for the light of a sky, and `LightBakeMode` for bounced light of the sun. The sky shaders have their own
+  strength, and what they show to the camera is apart from the light they give (`backdrop.gdshaderinc`).
+- An approval holds the fingerprint of what a shot shows, which is made from its JSON (`ShotStill`). A new setting of a scene therefore is
+  null until someone sets it, and isn't written then. Otherwise an update of the app would end approvals.
 - While an image is painted, `SceneDesk.Scene` is seen from near and `SceneDesk.Whole` keeps the real view. Rendering, exporting and
   saving shots use the latter.
 - Scenes are stored as Godot has them, with Y up. What the user sees has Z up, like Blender, and `Axes` goes between the two.

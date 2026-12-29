@@ -8,6 +8,9 @@ public sealed record RenderedPicture(string Path, string? Render)
 {
     /// <summary>What the finished version was made from, or itself.</summary>
     public string Before => Render ?? Path;
+
+    /// <summary>Where the render passes of the picture are, if they were saved.</summary>
+    public string Passes => System.IO.Path.ChangeExtension(Before, SceneRenderer.PassExtension);
 }
 
 /// <summary>
@@ -115,8 +118,8 @@ public sealed class RenderWork(Studio studio, SceneRenderer renderer)
         var scene = whole.Seen;
         var choices = studio.Preferences;
         var shots = choices.RendersAllShots && scene.Shots.Count > 0
-            ? whole.Shots.Select(shot => (shot.Name, Scene: whole.In(shot))).ToArray()
-            : [(desk.OpenShot?.Name ?? string.Empty, scene)];
+            ? whole.Shots.Select(shot => (shot.Name, Scene: whole.In(shot), IsCovered: MomentLayer.Covers(shot))).ToArray()
+            : [(desk.OpenShot?.Name ?? string.Empty, scene, MomentLayer.Covers(desk.OpenShot))];
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(studio.Closing);
         _stop = stop;
         _pictures.Clear();
@@ -125,7 +128,7 @@ public sealed class RenderWork(Studio studio, SceneRenderer renderer)
         {
             var renders = await renderer.RenderAsync(
                 project,
-                shots.Select(shot => (shot.Name.Length == 0 ? scene.Name : $"{scene.Name} {shot.Name}", shot.Scene)).ToArray(),
+                shots.Select(shot => (shot.Name.Length == 0 ? scene.Name : $"{scene.Name} {shot.Name}", shot.Scene, shot.IsCovered)).ToArray(),
                 choices.RenderEdge,
                 index => Tell(shots.Length == 1 ? "Rendering" : $"Rendering {shots[index].Name}, {index + 1} of {shots.Length}"),
                 stop.Token);

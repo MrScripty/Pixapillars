@@ -59,6 +59,8 @@ public sealed partial class SceneStage : SubViewport
     /// neighbours or earlier frames go wrong at the edge, which isn't shown.
     /// </summary>
     private const int Bleed = 8;
+    /// <summary>How long to draw before the app may go on, in milliseconds.</summary>
+    internal const ulong Burst = 60;
     internal const float LampSize = 0.16f;
 
     /// <summary>Stands for the image of an asset that has none yet.</summary>
@@ -92,6 +94,7 @@ public sealed partial class SceneStage : SubViewport
         DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits,
         ShadowBias = 0.04f,
         ShadowNormalBias = 1.6f,
+        SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly,
     };
 
     private readonly ShaderMaterial _floorMaterial = new() { Shader = GD.Load<Shader>("res://shaders/floor.gdshader") };
@@ -105,16 +108,8 @@ public sealed partial class SceneStage : SubViewport
     };
 
     private readonly ShaderMaterial _studioSky = new() { Shader = GD.Load<Shader>("res://shaders/studio_sky.gdshader") };
-    private readonly ProceduralSkyMaterial _openSky = new()
-    {
-        SkyTopColor = new Color("7c9cc2"),
-        SkyHorizonColor = new Color("ccd6de"),
-        GroundHorizonColor = new Color("ccd6de"),
-        GroundBottomColor = new Color("6b6a66"),
-        SkyCurve = 0.12f,
-        SunAngleMax = 4,
-        SunCurve = 0.05f,
-    };
+    private readonly ShaderMaterial _openSky = new() { Shader = GD.Load<Shader>("res://shaders/open_sky.gdshader") };
+    private static readonly Color Horizon = new("ccd6de");
 
     private readonly ShaderMaterial _surroundSky = new() { Shader = GD.Load<Shader>("res://shaders/surround_sky.gdshader") };
     private readonly Sky _sky = new() { RadianceSize = Sky.RadianceSizeEnum.Size256 };
@@ -123,6 +118,7 @@ public sealed partial class SceneStage : SubViewport
     private ISceneSource? _source;
     private IReadOnlyCollection<string>? _alone;
     private bool _plain;
+    private bool _isDriven;
     private string? _brushed;
     private bool _showsCut;
     private int _still;
@@ -144,6 +140,9 @@ public sealed partial class SceneStage : SubViewport
         UseTaa = true;
         PositionalShadowAtlasSize = 4096;
         RenderTargetUpdateMode = UpdateMode.Disabled;
+        _openSky.SetShaderParameter("top", new Color("7c9cc2"));
+        _openSky.SetShaderParameter("horizon", Horizon);
+        _openSky.SetShaderParameter("ground", new Color("6b6a66"));
         _drawn.Material = _averaging;
         _averaging.SetShaderParameter("bleed", Bleed);
         AddChild(_average);
@@ -177,8 +176,8 @@ public sealed partial class SceneStage : SubViewport
         AddChild(_floor);
         _backdrop.MaterialOverride = _backdropMaterial;
         _camera.AddChild(_backdrop);
-        assets.Arrived += Again;
-        grader.Changed += Again;
+        assets.Arrived += Refresh;
+        grader.Changed += Refresh;
     }
 
     /// <summary>A frame was asked for, so places in the picture may be others now.</summary>
@@ -268,8 +267,17 @@ public sealed partial class SceneStage : SubViewport
                 hash.Add((piece.Id, piece.Placement, piece.Cutout, piece.Strokes, piece.Block?.Strokes, _bodies[piece.Id].Key, _plain ? Look.Unset : _scene.LookOf(piece, _source!.TextOf)));
             }
 
-            hash.Add((_scene.Light.Floor, _scene.Light.FloorColor, _environment.SdfgiMinCellSize));
+            hash.Add((_scene.Light.Floor, _scene.Light.FloorColor, _environment.SdfgiMinCellSize, ShowsItself));
             return hash.ToHashCode();
+        }
+    }
+
+    /// <summary>Another file or color table is there. While passes are made, everything for them is, so it is for something else.</summary>
+    private void Refresh()
+    {
+        if (!IsHeld)
+        {
+            Again();
         }
     }
 
@@ -277,6 +285,49 @@ public sealed partial class SceneStage : SubViewport
     private void Wake() => (IsFinished, _still, _measuring) = (false, 0, 0);
 
     public override void _Process(double delta)
+    {
+        if (!_isDriven)
+        {
+            Step();
+        }
+    }
+
+    /// <summary>
+    /// Draws until the picture is finished, without showing each frame on the
+    /// screen, which is much faster. The app goes on in between.
+    /// </summary>
+    /// <param name="screen">Something on screen, to ask for frames with.</param>
+    /// <param name="cancel">Ends it early.</param>
+    public async Task FinishAsync(CanvasItem screen, CancellationToken cancel)
+    {
+        _isDriven = true;
+        try
+        {
+            // What was moved reaches the engine with an ordinary frame. Lights and cameras, which move for each sample, are sent at once.
+            await Frames.DrawnAsync(screen);
+            while (!IsFinished)
+            {
+                cancel.ThrowIfCancellationRequested();
+                for (var started = Time.GetTicksMsec(); !IsFinished && Time.GetTicksMsec() - started < Burst;)
+                {
+                    Step();
+                    Frames.Force();
+                }
+
+                await Frames.DrawnAsync(screen);
+            }
+
+            // The average is one frame behind.
+            _average.RenderTargetUpdateMode = UpdateMode.Once;
+            await Frames.DrawnAsync(screen);
+        }
+        finally
+        {
+            _isDriven = false;
+        }
+    }
+
+    private void Step()
     {
         if (IsFinished || _scene is null)
         {
@@ -305,10 +356,14 @@ public sealed partial class SceneStage : SubViewport
         AimSun(_scene.Light, sample);
         PlaceLamps(sample);
         AimCamera(sample);
-        _averaging.SetShaderParameter("weight", sample == 0 ? 1f : 1f / (sample + FirstGuess));
+        _sample = sample;
+        _averaging.SetShaderParameter("weight", _isLinear ? 1f / (PlaceInBatch(sample) + 1) : sample == 0 ? 1f : 1f / (sample + FirstGuess));
         _average.RenderTargetUpdateMode = UpdateMode.Once;
         Drawn?.Invoke();
     }
+
+    /// <summary>The main light shines along its -Z.</summary>
+    internal static Basis SunTurn(Lighting light) => Basis.FromEuler(new Vector3(-Mathf.DegToRad(Math.Max(1, light.SunHeight)), Mathf.DegToRad(light.SunTurn), 0));
 
     /// <summary>
     /// A soft light is a disc. One frame can only guess at the shadow it
@@ -318,7 +373,7 @@ public sealed partial class SceneStage : SubViewport
     /// </summary>
     private void AimSun(Lighting light, int sample)
     {
-        _sun.RotationDegrees = new Vector3(-Math.Max(1, light.SunHeight), light.SunTurn, 0);
+        _sun.Basis = SunTurn(light);
         _sun.LightAngularDistance = sample == 0 ? light.Softness * SunSize : 0;
         if (sample > 0)
         {
@@ -327,6 +382,8 @@ public sealed partial class SceneStage : SubViewport
             _sun.RotateObjectLocal(Vector3.Right, Mathf.DegToRad(away * MathF.Cos(point * GoldenAngle)));
             _sun.RotateObjectLocal(Vector3.Up, Mathf.DegToRad(away * MathF.Sin(point * GoldenAngle)));
         }
+
+        _sun.ForceUpdateTransform();
     }
 
     /// <summary>
@@ -337,10 +394,8 @@ public sealed partial class SceneStage : SubViewport
     private void AimCamera(int sample)
     {
         var pixel = 2 * MathF.Tan(Mathf.DegToRad(_camera.Fov / 2)) / Size.Y;
-        var aside = HidesHelpers && sample > 0
-            ? new Vector2(Mathf.PosMod(sample * 0.7548777f, 1) - 0.5f, Mathf.PosMod(sample * 0.5698403f, 1) - 0.5f) * pixel
-            : Vector2.Zero;
-        _camera.GlobalTransform = _seenFrom * new Transform3D(Basis.FromEuler(new Vector3(aside.Y, aside.X, 0)), Vector3.Zero);
+        _camera.GlobalTransform = _seenFrom * new Transform3D(Basis.FromEuler(HidesHelpers ? Aside(sample, pixel) : Vector3.Zero), Vector3.Zero);
+        _camera.ForceUpdateTransform();
     }
 
     /// <summary>The same for lamps, whose light comes from all over the bulb or the panel.</summary>
@@ -369,6 +424,7 @@ public sealed partial class SceneStage : SubViewport
 
             body.Light!.LightSize = radius;
             body.Light.GlobalTransform = body.Aim * new Transform3D(Downward, place);
+            body.Light.ForceUpdateTransform();
             index++;
         }
     }
@@ -839,12 +895,20 @@ public sealed partial class SceneStage : SubViewport
         var isSky = light.Behind == Backdrop.Sky;
         var isAround = light.Behind == Backdrop.Surround && around is not null;
         var color = new Color(light.BackdropColor);
-        foreach (var hidden in new[] { _studioSky, _surroundSky })
+        foreach (var hidden in new[] { _studioSky, _surroundSky, _openSky })
         {
-            hidden.SetShaderParameter("is_hidden", !isAround);
-            hidden.SetShaderParameter("backdrop", color);
+            hidden.SetShaderParameter("is_hidden", !(isAround || isSky) || !ShowsItself);
+            hidden.SetShaderParameter("backdrop", ShowsItself ? color : Colors.Black);
+
+            // The engine has a strength for ambient light, but leaves it out when that comes from a sky.
+            hidden.SetShaderParameter("strength", light.Surroundings);
         }
 
+        // The sky keeps its sun in one place while the light moves for soft shadows.
+        var sun = SunColor(light).SrgbToLinear() * light.Sun;
+        _openSky.SetShaderParameter("sun", new Vector3(sun.R, sun.G, sun.B));
+        _openSky.SetShaderParameter("sun_direction", SunTurn(light).Z);
+        _openSky.SetShaderParameter("sun_size", Mathf.DegToRad(light.Softness * SunSize));
         _environment.SkyRotation = new Vector3(0, around is null ? 0 : Mathf.DegToRad(light.SurroundTurn), 0);
         _surroundSky.SetShaderParameter("panorama", around?.Texture ?? default(Variant));
         Material sky = isSky ? _openSky : around is not null ? _surroundSky : _studioSky;
@@ -858,11 +922,10 @@ public sealed partial class SceneStage : SubViewport
         var strongest = Math.Max(0.05f, Math.Max(color.R, Math.Max(color.G, color.B)));
         var tone = Colors.White.Lerp(new Color(color.R / strongest, color.G / strongest, color.B / strongest), 0.45f);
         _studioSky.SetShaderParameter("tone", new Color(tone.R, tone.G, tone.B));
-        _environment.AmbientLightEnergy = light.Fill;
         _environment.BackgroundEnergyMultiplier = 1;
-        _environment.TonemapMode = light.ExactColors || _brushed is not null ? Godot.Environment.ToneMapper.Linear : Godot.Environment.ToneMapper.Agx;
+        _environment.TonemapMode = light.ExactColors || _isLinear || _brushed is not null ? Godot.Environment.ToneMapper.Linear : Godot.Environment.ToneMapper.Agx;
         _environment.TonemapExposure = _brushed is null ? MathF.Pow(2, light.Exposure) : 1;
-        _environment.GlowEnabled = light.Bloom > 0 && _brushed is null;
+        _environment.GlowEnabled = light.Bloom > 0 && !_isLinear && _brushed is null;
         _environment.GlowIntensity = 0.4f + light.Bloom;
         _environment.GlowBloom = light.Bloom * 0.25f;
         _environment.GlowHdrThreshold = 1.1f - (light.Bloom * 0.5f);
@@ -877,11 +940,11 @@ public sealed partial class SceneStage : SubViewport
         _floor.Scale = new Vector3(Reach(scene.View) * 2, 1, Reach(scene.View) * 2);
         _floor.Position = new Vector3(scene.View.Target.X, 0, scene.View.Target.Z);
         _floorMaterial.SetShaderParameter("color", new Color(light.FloorColor));
-        _floorMaterial.SetShaderParameter("backdrop", isSky ? _openSky.GroundHorizonColor : color);
+        _floorMaterial.SetShaderParameter("backdrop", isSky ? Horizon : color);
         _floorMaterial.SetShaderParameter("shine", light.FloorShine);
         _floorMaterial.SetShaderParameter("reach", reach);
 
-        _catcherMaterial.SetShaderParameter("has_sun", light.Sun > 0);
+        _catcherMaterial.SetShaderParameter("has_sun", light.Sun > 0 && light.Link.LightsFloor);
         _catcherMaterial.SetShaderParameter("is_around", isAround);
         _catcherMaterial.SetShaderParameter("turn", Mathf.DegToRad(light.SurroundTurn));
         if (isAround)
@@ -904,6 +967,8 @@ public sealed partial class SceneStage : SubViewport
             _catcherMaterial.SetShaderParameter("fit", picture > aspect ? new Vector2(aspect / picture, 1) : new Vector2(1, picture / aspect));
             _backdrop.Position = new Vector3(0, 0, -Reach(scene.View) * Far);
         }
+
+        ShowOnly(layers);
     }
 
     /// <summary>

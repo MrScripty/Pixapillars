@@ -1,5 +1,6 @@
 using Godot;
 using Pixapillars.Library;
+using Pixapillars.Passes;
 using Pixapillars.Pumas;
 using Pixapillars.Scenes;
 using Pixapillars.Ui;
@@ -25,6 +26,13 @@ public sealed partial class RenderPanel : VBoxContainer
     private readonly Segmented _size = new("Size", LongEdges.Select(edge => ($"{edge}", (string?)null)).ToArray());
     private readonly Label _pixels = Layouts.Paragraph(string.Empty, 13);
     private readonly SwitchRow _shots = new("All shots", "Renders every shot of the scene, one after another");
+    private readonly SwitchRow _passes = new("Render passes", "Saves an EXR file beside each image, and beside each frame when a video is saved as images");
+    private readonly VBoxContainer _passKinds = new VBoxContainer().Gap(2);
+    private readonly SwitchRow _lights = new("A picture for each light", "Together they add up to the whole light of the scene");
+    private readonly SwitchRow _depth = new("Depth", "How far away everything is, in meters");
+    private readonly SwitchRow _normals = new("Normals", "Which way every surface faces");
+    private readonly SwitchRow _masks = new("Object and group masks", "Cryptomatte: other programs can pick each object and group by its name");
+    private readonly SwitchRow _baseColor = new("Base color", "The colors of surfaces without light");
     private readonly SwitchRow _finish = new("Finish with an image model", "An image model gets the rendered image and makes a finished one from it");
     private readonly VBoxContainer _finishing = new VBoxContainer().Gap(12);
     private readonly TextEdit _words = SetupPanel.PromptField("What it should look like", "Morning light in an old kitchen, glazed clay, shallow focus", WordsHeight);
@@ -60,6 +68,7 @@ public sealed partial class RenderPanel : VBoxContainer
         _playVideo.Pressed += () => OS.ShellOpen(work.Film!);
         this.Gap(22).With(
             Sections.Section("Size", _size, _pixels, _shots),
+            Sections.Section(null, _passes, _passKinds),
             Sections.Section(null, _finish, _finishing),
             Sections.Section(null, _doing, _problem, _results, _folder),
             _video,
@@ -68,6 +77,13 @@ public sealed partial class RenderPanel : VBoxContainer
 
         _size.Chosen += index => studio.ChangePreferences(preferences => preferences with { RenderEdge = LongEdges[index] });
         _shots.Pressed += () => studio.ChangePreferences(preferences => preferences with { RendersAllShots = _shots.ButtonPressed });
+        _passKinds.With(Layouts.Paragraph("An EXR file beside each image, with its light uncorrected and what is chosen here. Blender, Nuke and others open it.", 13), _lights, _depth, _normals, _masks, _baseColor);
+        Chooses(_passes, (passes, isOn) => passes with { IsOn = isOn });
+        Chooses(_lights, (passes, isOn) => passes with { Lights = isOn });
+        Chooses(_depth, (passes, isOn) => passes with { Depth = isOn });
+        Chooses(_normals, (passes, isOn) => passes with { Normals = isOn });
+        Chooses(_masks, (passes, isOn) => passes with { Masks = isOn });
+        Chooses(_baseColor, (passes, isOn) => passes with { BaseColor = isOn });
         _finish.Pressed += () => studio.ChangePreferences(preferences => preferences with { FinishesRenders = _finish.ButtonPressed });
         _versions.Chosen += index => studio.ChangePreferences(preferences => preferences with { FinishVersions = Versions[index] });
         _closeness.Chosen += index => ChangeFinish(finish => finish with { Closeness = (Closeness)index }, null);
@@ -87,6 +103,9 @@ public sealed partial class RenderPanel : VBoxContainer
 
     /// <summary>The user wants the scene for another program.</summary>
     public event Action? UsdAsked;
+
+    private void Chooses(SwitchRow row, Func<PassChoice, bool, PassChoice> change) =>
+        row.Pressed += () => _studio.ChangePreferences(preferences => preferences with { Passes = change(preferences.Passes, row.ButtonPressed) });
 
     private void ChangeFinish(Func<Finish, Finish> change, string? kind) =>
         _desk.Change(scene => scene with { Finish = change(scene.Finish) }, kind);
@@ -110,6 +129,14 @@ public sealed partial class RenderPanel : VBoxContainer
         _makeVideo.Disabled = _work.Doing is not null;
         _playVideo.Visible = _work.Film is not null;
         _shots.SetPressedNoSignal(preferences.RendersAllShots);
+        var passes = preferences.Passes;
+        _passes.SetPressedNoSignal(passes.IsOn);
+        _passKinds.Visible = passes.IsOn;
+        foreach (var (row, isOn) in new[] { (_lights, passes.Lights), (_depth, passes.Depth), (_normals, passes.Normals), (_masks, passes.Masks), (_baseColor, passes.BaseColor) })
+        {
+            row.SetPressedNoSignal(isOn);
+        }
+
         _finish.SetPressedNoSignal(preferences.FinishesRenders);
         _finishing.Visible = preferences.FinishesRenders;
         _closeness.Selected = (int)scene.Finish.Closeness;
