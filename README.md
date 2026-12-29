@@ -2,7 +2,7 @@
 
 Write one prompt and get an endless wall of images or 3D models, until you stop it. Then sort them,
 collect the good ones into groups for your projects, turn whole groups into 3D models, and arrange them in scenes where you
-set materials, light and colors, and plan a film with a shot board and a timeline.
+set materials, light and colors, plan a film with a shot board and a timeline, and keep track of its shots and their versions.
 
 ![A group of the best images from many walls: whales, fox astronauts, ceramic monsters, beetles and greenhouses](docs/group.webp)
 
@@ -192,6 +192,52 @@ shot. **Export board** makes a PDF or PNG pages with the pictures and texts.
 **Make AI video**, in the Shot panel, has a video model bring the first picture of the shot to life, by what you wrote under What
 happens. It makes up to ten seconds. The clip then takes the place of the scene in that shot, and **Shows** switches back.
 
+#### Status and versions
+
+Every shot has a status: to do, in progress, needs review or approved. Change it on its card on the **Board** or in the **Shot**
+panel. An approval counts for what was approved: when anything in the picture changes afterwards, the shot is in progress again,
+and undoing the change brings the approval back.
+
+**Keep version** in the Shot panel keeps the shot as it is, with a few words about what is new; approving it does so too. Click
+a version to compare it with the shot as it is now, or to bring it back. In the comparison you can choose any two versions, drag the
+edge between them or hold **C**, and read what differs. Bringing a version back changes that shot alone. An object that other shots
+show differently comes back as a copy, which only this shot shows.
+
+**What it uses** shows the images and 3D models in the picture of a shot. Click one to see its own status and versions, and every
+shot that uses it. **Use in all scenes** there swaps one version for another everywhere.
+
+**Whole project**, above the board, or **Shots and assets** in the menu of a project lists all of them, by status if you like. The name that
+stands beside your versions is in the settings.
+
+#### Notes
+
+**Review**, at the top of a scene, is for saying what should change. Click in the picture to pin a note to that frame of the shot, or
+choose **Object** to pin it to a spot on an object, which it follows from every side. **Whole shot** writes one about all of it. In the viewer,
+**Pin a note** does the same for an image or 3D model of a project; a note on an object in a scene shows there too.
+
+Click a pin or a note to read it, reply, or change what you wrote. **Resolve** puts it away, and replying to a resolved note opens it
+again. The list can show open or resolved notes, search them, and show those where an agent or a person wrote last. A note says when the shot or image
+has changed since. The board shows how many are open for each shot, and **Whole project** lists all of them.
+
+Notes stay when you undo changes to the scene. They are stored in the form of Fire Moss comments, so that they can be shared through it
+later.
+
+#### Agents
+
+Programs such as Claude Code can work on your notes. Turn on **Let agents work here** in the settings, press **Copy for Claude Code** and paste
+the command in a terminal; for other agents, copy the command they have to start as a local MCP server. Pixapillars has to be open. Then ask, for
+example: "Work on the open notes in Tea party."
+
+Agents can list projects, shots, assets and notes, read what is in a shot, look at pictures of shots, versions, assets and notes, change a scene, keep a version,
+reply, and mark something as to do, in progress or ready for review. You see each change as it happens. A version of a shot is kept before an agent first changes it,
+and in the open scene each change is one step to undo.
+
+**Only you can approve a shot or resolve a note.** Agents also can't change what is approved, not even by changing something it shares with
+another shot. (A shot that begins with a dissolve shows the end of the shot before it; an approval is only for the shot itself.) In a scene that isn't open,
+they can only change what a kept version can bring back. All of this holds for what they ask Pixapillars for. A program that runs as you could still change files itself, so only let in agents that you trust.
+
+The connection is a socket on this computer that only your user can open; nothing goes over the network. The agent sends what it reads to its own model, though.
+
 #### Timeline
 
 **Timeline**, below the scene, plays the shots one after another with their sounds. Drag the end of a shot to change its length,
@@ -271,6 +317,7 @@ In a scene:
 | Space | Play or stop |
 | Page Up, Page Down | Open the shot before or after |
 | Ctrl+B | Board or scene |
+| Ctrl+R | Review or scene |
 | Ctrl+G | Guide or scene |
 | In Guide: P, E, V, N | Paint, erase, choose, begin a new asset |
 | In Guide: Ctrl+drag, Shift+click | Erase while painting, pick the asset under the pointer |

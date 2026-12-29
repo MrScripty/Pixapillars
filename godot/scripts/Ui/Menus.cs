@@ -11,6 +11,9 @@ public partial class MenuRow : Button
     private readonly string? _icon;
     private float _hover;
 
+    /// <summary>For an icon that means something by its color.</summary>
+    public Color? IconColor { get; init; }
+
     public MenuRow(Choice choice, bool isCurrent = false, string? icon = null)
     {
         _choice = choice;
@@ -42,7 +45,7 @@ public partial class MenuRow : Button
         var width = Size.X - left - 32;
         if (_icon is not null)
         {
-            this.DrawIcon(_icon, new Vector2(20, Size.Y / 2), 18, Disabled ? Palette.Faint : Palette.Muted);
+            this.DrawIcon(_icon, new Vector2(20, Size.Y / 2), 18, Disabled ? Palette.Faint : IconColor ?? Palette.Muted);
         }
 
         if (_choice.Detail is null)

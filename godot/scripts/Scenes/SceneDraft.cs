@@ -17,6 +17,9 @@ public sealed class SceneDraft(Scene scene, Func<DateTimeOffset>? clock = null)
 
     public Scene Scene { get; private set; } = scene;
 
+    /// <summary>Whether a change is under way that can still be taken back as a whole.</summary>
+    public bool IsHeld => _held is not null;
+
     public bool CanUndo => _before.Count > 0;
 
     public bool CanRedo => _after.Count > 0;

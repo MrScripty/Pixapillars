@@ -14,6 +14,12 @@ public partial class SettingsSheet : Control
     private readonly SwitchRow _index = new("Make new images searchable as they are made", "Otherwise a wall is prepared when you first search it");
     private readonly Label _connection = Layouts.Paragraph(string.Empty, 13);
     private readonly LineEdit _address = new() { PlaceholderText = "127.0.0.1:8080", AccessibilityName = "Pumas address" };
+    private readonly LineEdit _name = new() { PlaceholderText = "Me", AccessibilityName = "Your name", MaxLength = Tracking.Author.LongestName };
+    private readonly SwitchRow _agents = new("Let agents work here", "Programs such as Claude Code can then read shots and notes, look at pictures, change scenes, keep versions and reply");
+    private readonly Label _agentState = Layouts.Paragraph(string.Empty, 13);
+    private readonly UiButton _copyClaude = new("Copy for Claude Code", "copy") { TooltipText = "Copies a command that adds Pixapillars to Claude Code. Paste it in a terminal" };
+    private readonly UiButton _copyCommand = new("Copy command") { TooltipText = "Copies the command that other agents have to start as a local MCP server" };
+    private readonly HBoxContainer _agentButtons = new HBoxContainer().Gap(8);
     private readonly UiButton _automatic = new("Find automatically");
     private float _shown;
 
@@ -28,7 +34,11 @@ public partial class SettingsSheet : Control
         connect.Pressed += () => Connect(_address.Text);
         _address.TextSubmitted += Connect;
         _automatic.Pressed += () => Connect(null);
+        _name.TextChanged += text => _studio.ChangePreferences(preferences => preferences with { AuthorName = text });
         _labels.Toggled += on => _studio.ChangePreferences(preferences => preferences with { LabelsNewPictures = on });
+        _agents.Toggled += on => _studio.ChangePreferences(preferences => preferences with { LetsAgentsIn = on });
+        _copyClaude.Pressed += () => Copy(_studio.Agents.ClaudeCommand);
+        _copyCommand.Pressed += () => Copy(_studio.Agents.Command);
         _index.Toggled += on => _studio.ChangePreferences(preferences => preferences with { IndexesNewPictures = on });
 
         var models = new VBoxContainer().Gap(18).With(
@@ -40,6 +50,10 @@ public partial class SettingsSheet : Control
         var content = new VBoxContainer().Gap(30).With(
             Section("Models", models),
             Section("New images", new VBoxContainer().Gap(2).With(_labels, _index)),
+            Section("You", new HBoxContainer().Gap(20).With(
+                new VBoxContainer { CustomMinimumSize = new Vector2(200, 0) }.Gap(2).With(Layouts.Text("Your name", 14, null, Fonts.Medium), Layouts.Paragraph("Stands beside your versions and notes", 13)),
+                _name.Grow())),
+            Section("Agents", new VBoxContainer().Gap(10).With(_agents, _agentState, _agentButtons.With(_copyClaude, _copyCommand))),
             Section(
                 "Pumas Library",
                 new VBoxContainer().Gap(10).With(
@@ -58,6 +72,7 @@ public partial class SettingsSheet : Control
         AddChild(_sheet);
         Resized += Arrange;
         studio.Changed += Refresh;
+        studio.Agents.Visited += Refresh;
 
         VBoxContainer Section(string title, Control body) => new VBoxContainer().Gap(12).With(Layouts.Text(title, 16, null, Fonts.Strong), body);
 
@@ -79,6 +94,7 @@ public partial class SettingsSheet : Control
         IsOpen = Visible = true;
         MouseFilter = MouseFilterEnum.Stop;
         _address.Text = _studio.Preferences.PumasAddress ?? string.Empty;
+        _name.Text = _studio.Preferences.AuthorName;
         Refresh();
         Toggled?.Invoke(true);
         _sheet.FindNextValidFocus()?.GrabFocus(true);
@@ -118,7 +134,7 @@ public partial class SettingsSheet : Control
 
     public override void _GuiInput(InputEvent @event)
     {
-        if (@event is InputEventMouseButton { Pressed: true })
+        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
         {
             Close();
             AcceptEvent();
@@ -142,6 +158,12 @@ public partial class SettingsSheet : Control
         _sheet.PivotOffset = size / 2;
     }
 
+    private void Copy(string command)
+    {
+        DisplayServer.ClipboardSet(command);
+        _studio.Say("Copied. Paste it in a terminal or in the settings of your agent.");
+    }
+
     private void Refresh()
     {
         if (!IsOpen)
@@ -152,6 +174,12 @@ public partial class SettingsSheet : Control
         var pumas = _studio.Pumas;
         _labels.SetPressedNoSignal(_studio.Preferences.LabelsNewPictures);
         _index.SetPressedNoSignal(_studio.Preferences.IndexesNewPictures);
+        var agents = _studio.Agents;
+        _agents.SetPressedNoSignal(_studio.Preferences.LetsAgentsIn);
+        _agentButtons.Visible = agents.IsOpen;
+        _agentState.Text = !_studio.Preferences.LetsAgentsIn ? "They can't approve shots or resolve notes, and what is approved can't be changed by them. Only programs on this computer that run as you can connect."
+            : agents.Problem
+            ?? (agents.Last is var (client, at) ? $"{client} was here last, at {at:t}." : "Nobody was here since Pixapillars was opened. Add it to your agent as a local MCP server with one of these commands.");
         _automatic.Visible = pumas.ChosenAddress is not null;
         _connection.Text = pumas.State switch
         {

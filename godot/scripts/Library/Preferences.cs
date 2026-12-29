@@ -80,6 +80,15 @@ public sealed record Preferences
     /// <summary>Whether a scene shows its timeline below instead of the images.</summary>
     public bool ShowsTimeline { get; init; }
 
+    /// <summary>What others see as the author of versions and notes.</summary>
+    public string AuthorName { get; init; } = string.Empty;
+
+    /// <summary>Tells the user's own notes from those of others. It is made up once and says nothing about them.</summary>
+    public string? AuthorId { get; init; }
+
+    /// <summary>Whether programs can read the projects and work on them. The user decides, so at first they can't.</summary>
+    public bool LetsAgentsIn { get; init; }
+
     public double TileHeight { get; init; } = 260;
 
     /// <summary>Interface zoom chosen with Ctrl and + or -; null follows the screen.</summary>
@@ -133,7 +142,7 @@ public sealed class PreferencesStore(string path)
                 } saved
                 && saved.Questions.All(question => question is { Id: not null, Text: not null, Labels: not null }))
             {
-                return (saved with { Prompt = saved.Prompt ?? string.Empty, ChangePrompt = saved.ChangePrompt ?? string.Empty }, false);
+                return (saved with { Prompt = saved.Prompt ?? string.Empty, AuthorName = saved.AuthorName ?? string.Empty, ChangePrompt = saved.ChangePrompt ?? string.Empty }, false);
             }
         }
         catch (JsonException)

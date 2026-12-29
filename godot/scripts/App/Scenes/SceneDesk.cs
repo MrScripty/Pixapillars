@@ -66,6 +66,7 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
 {
     private const float NewSize = 1;
     private readonly List<string> _selected = [];
+    private SceneSource? _source;
     private SceneDraft? _draft;
     private Scene? _kept;
     private Scene? _seen;
@@ -153,6 +154,9 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
     /// <summary>The rule whose look is being worked on: the picked one, or else the first.</summary>
     public LookRule? Rule => Scene?.Rules is { Count: > 0 } rules ? rules.FirstOrDefault(rule => rule.Id == _rule) ?? rules[0] : null;
 
+    /// <summary>Whether the user is just dragging something.</summary>
+    public bool IsHeld => _draft?.IsHeld == true;
+
     public bool CanUndo => _draft?.CanUndo == true;
 
     public bool CanRedo => _draft?.CanRedo == true;
@@ -222,16 +226,13 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
         Changed?.Invoke();
     }
 
-    public GalleryImage? Find(PictureName name) =>
-        studio.Walls.FirstOrDefault(wall => wall.Id == name.Wall)?.Find(name.Image);
+    public GalleryImage? Find(PictureName name) => Source.Find(name);
 
     public IReadOnlyList<Project> Projects => studio.Book.Projects;
 
-    public PieceText TextOf(Piece piece)
-    {
-        var image = piece.Picture is { } name ? Find(name) : null;
-        return new PieceText(piece.Name, GroupName(piece.Group), image?.Prompt ?? piece.Block?.Prompt, image?.Labels.Select(label => label.Label).ToArray());
-    }
+    public PieceText TextOf(Piece piece) => Source.TextOf(piece);
+
+    private SceneSource Source => _source ??= new SceneSource(studio, () => Project);
 
     /// <summary>Changes the scene. Changes of the same kind in quick succession are undone together.</summary>
     public void Change(Func<Scene, Scene> change, string? kind = null)
@@ -1039,7 +1040,7 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
         }
     }
 
-    public string? GroupName(string? id) => Project?.Groups.FirstOrDefault(group => group.Id == id)?.Name;
+    public string? GroupName(string? id) => Source.GroupName(id);
 
     private static string NewId() => Guid.NewGuid().ToString("N");
 

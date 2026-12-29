@@ -4,6 +4,7 @@ using Pixapillars.Library;
 using Pixapillars.Pumas;
 using Pixapillars.Reading;
 using Pixapillars.Scenes;
+using Pixapillars.Tracking;
 
 namespace Pixapillars.App;
 
@@ -62,11 +63,13 @@ public sealed class Studio : IRunSink, IDisposable
         Selection = new Selection(this);
         Book = new ProjectBook(this, new ProjectStore(paths.Projects), paths.Exports);
         Desk = new SceneDesk(this);
+        Tracker = new Tracker(this, new TrackStore(paths.Tracking));
         Grader = new Grader(CrispenClient.Find(), _closing.Token);
         (Renders, Exports) = (paths.Renders, paths.Exports);
         Surrounds = new Surrounds(paths.Surrounds);
         ShotFiles = new ShotFiles(paths);
         Imports = new Imports(this);
+        Agents = new AgentDesk(this, paths.Root);
         _preferencesStore = new PreferencesStore(paths.Preferences);
         (Preferences, PreferencesWereSetAside) = _preferencesStore.Load();
         Pumas.Changed += () =>
@@ -105,8 +108,14 @@ public sealed class Studio : IRunSink, IDisposable
     /// <summary>The scene that is open to work on.</summary>
     public SceneDesk Desk { get; }
 
+    /// <summary>How far the work on shots and assets is.</summary>
+    public Tracker Tracker { get; }
+
     /// <summary>The color tables of the grades in view.</summary>
     public Grader Grader { get; }
+
+    /// <summary>Does what agents ask for, when the user lets them in.</summary>
+    public AgentDesk Agents { get; }
 
     /// <summary>The folder for finished pictures of scenes.</summary>
     public string Renders { get; }
@@ -242,6 +251,7 @@ public sealed class Studio : IRunSink, IDisposable
         var (walls, unreadable) = await Store.LoadAsync(_closing.Token);
         _walls.AddRange(walls);
         unreadable += await Book.OpenAsync(walls);
+        unreadable += await Tracker.OpenAsync(Book.Projects);
         Open = _walls.FirstOrDefault(wall => wall.Prompt == Preferences.Prompt.Trim()) ?? _walls.FirstOrDefault();
         if (PreferencesWereSetAside)
         {
@@ -254,15 +264,18 @@ public sealed class Studio : IRunSink, IDisposable
 
         AnnounceWall();
         _connection = Pumas.RunAsync(Preferences.PumasAddress, _closing.Token);
+        Agents.Start();
     }
 
     /// <summary>Stops the current image and the connection. Finished images are already saved.</summary>
     public async Task CloseAsync()
     {
+        Agents.Dispose();
         _stopRun?.Cancel();
         _closing.Cancel();
         await Task.WhenAny(Task.WhenAll(_run, _connection, Sorting.CloseAsync()), Task.Delay(TimeSpan.FromSeconds(3)));
         await Book.SaveChangedAsync();
+        await Tracker.SaveChangedAsync();
         await SavePreferencesAsync();
     }
 
@@ -287,6 +300,7 @@ public sealed class Studio : IRunSink, IDisposable
         _preferencesChanged = true;
         RunProblem = null;
         AdoptModels();
+        Agents.Follow();
         if (before.SearchModelId != next.SearchModelId)
         {
             Sorting.ForgetSearch();
@@ -580,7 +594,7 @@ public sealed class Studio : IRunSink, IDisposable
     public async Task<GalleryImage> AddVersionAsync(
         GalleryImage source, PictureResult result, string model, GenerationSettings settings, string words, TimeSpan duration, IPictureSet? set)
     {
-        var image = await AddPictureAsync(source.Wall, result, model, settings, new PictureChange(source.Id, words), duration, CancellationToken.None, source.Guide);
+        var image = await AddPictureAsync(source.Wall, result, model, settings, new PictureChange(source.Id, words) { First = Versions.KeyOf(source) }, duration, CancellationToken.None, source.Guide);
         if (set is not null)
         {
             await Book.JoinAsync(set, source.Id, image);
@@ -783,7 +797,7 @@ public sealed class Studio : IRunSink, IDisposable
         // A changed version stays with the image it was made from, even if that one was removed in the meantime.
         var wall = Run!.Source?.Wall ?? (Wall)Run.Set;
         var plan = Run.Plan.Pictures!;
-        var change = source is null ? null : new PictureChange(source, plan.Prompt);
+        var change = source is null ? null : new PictureChange(source, plan.Prompt) { First = wall.Find(source) is { } from ? Versions.KeyOf(from) : null };
         var image = await AddPictureAsync(wall, result, plan.Model.DisplayName, settings, change, duration, cancellationToken);
         _estimator.Record(EstimateKey(plan, source), settings, duration.TotalSeconds);
         if (source is not null)

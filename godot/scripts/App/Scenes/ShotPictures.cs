@@ -14,26 +14,19 @@ public sealed partial class ShotPictures : Node
     private const int LongEdge = 768;
     private const int Samples = 6;
     private const double Quiet = 0.5;
-    private readonly Studio _studio;
     private readonly SceneDesk _desk;
-    private readonly SceneStage _stage;
-    private readonly FrameComposer _composer;
-    private readonly CanvasItem _screen;
+    private readonly StillMaker _stills;
     private readonly Dictionary<string, (Subject Of, Texture2D Picture)> _made = new(StringComparer.Ordinal);
     private double _wait;
     private bool _isDrawing;
     private bool _isComplete;
 
-    public ShotPictures(Studio studio, SceneAssets assets, CanvasItem screen)
+    public ShotPictures(Studio studio, StillMaker stills)
     {
-        (_studio, _desk, _screen) = (studio, studio.Desk, screen);
-        _stage = new SceneStage(assets, studio.Grader, followsGrades: false) { HidesHelpers = true, Samples = Samples };
-        _composer = new FrameComposer(studio.ShotFiles, studio.Grader);
-        AddChild(_stage);
-        AddChild(_composer);
+        (_desk, _stills) = (studio.Desk, stills);
         _desk.Changed += Again;
         studio.Grader.Changed += Again;
-        assets.Arrived += Again;
+        stills.Assets.Arrived += Again;
     }
 
     /// <summary>There is a new picture.</summary>
@@ -48,17 +41,12 @@ public sealed partial class ShotPictures : Node
     /// <summary>The newest picture of a shot, which may be a little behind, or null.</summary>
     public Texture2D? Find(string id) => _made.TryGetValue(id, out var made) ? made.Picture : null;
 
-    public void Clear()
-    {
-        _made.Clear();
-        _stage.Clear();
-        _stage.FrameSize = Vector2I.One;
-    }
+    public void Clear() => _made.Clear();
 
     public override void _Process(double delta)
     {
         _wait -= delta;
-        if (!_isDrawing && !_isComplete && _wait <= 0 && _desk.Whole is { } scene && !_desk.IsPlaying && IsWanted())
+        if (!_isDrawing && !_stills.IsBusy && !_isComplete && _wait <= 0 && _desk.Whole is { } scene && !_desk.IsPlaying && IsWanted())
         {
             _ = DrawAsync(scene);
         }
@@ -85,26 +73,14 @@ public sealed partial class ShotPictures : Node
                 return;
             }
 
-            var (width, height) = scene.FrameShape.Pixels(LongEdge);
-            var size = new Vector2I(width, height);
-            var hasScene = next.Shot.Shows == ShotContent.Scene;
-            if (hasScene)
+            // When the user goes on working this ends, and is done again later.
+            using var picture = await _stills.MakeAsync(
+                scene, _desk, next.Shot, Math.Min(next.Shot.Poster, next.Shot.Length - 1), LongEdge, Samples, () => IsWanted() && _desk.Whole is not null && _wait <= 0);
+            if (picture is null)
             {
-                _stage.FrameSize = size;
-                _stage.Show(scene.In(next.Shot), _desk);
-                while (_stage.IsLoading || !_stage.IsFinished)
-                {
-                    await FrameComposer.DrawnAsync(_screen);
-                    if (!IsWanted() || _desk.Whole is null || _wait > 0)
-                    {
-                        // The user goes on working. This is done again later.
-                        return;
-                    }
-                }
+                return;
             }
 
-            using var picture = await _composer.ComposeAsync(
-                hasScene ? _stage.Picture : null, scene.In(next.Shot).Grade, size, layer => layer.Show(next.Shot, Math.Min(next.Shot.Poster, next.Shot.Length - 1), scene.FrameRate), _screen);
             picture.Convert(Image.Format.Rgb8);
             picture.GenerateMipmaps();
             if (_desk.Whole?.Id == scene.Id)

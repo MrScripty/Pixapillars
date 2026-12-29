@@ -8,9 +8,11 @@
 | `Library/` | Walls, projects, GLB files and preferences on disk, checking 3D models from elsewhere, copies for other programs, the wall layout | `Generation/`, `Reading/`, `Scenes/` |
 | `Grading/` | Color corrections and the connection to Crispen | nothing here |
 | `Scenes/` | What a scene is, its shots, lights and rules, time and keys, how looks combine, undo, presets, cutting out and blending images, writing USD, PDF and the arguments for videos | `Grading/` |
+| `Tracking/` | Statuses, notes, versions of shots, how two differ, which shot uses what, and their files | `Library/`, `Scenes/` |
+| `Agents/` | What agents can ask for and in which form, the MCP server, the socket to the open app, changes to scenes | `Tracking/`, `Scenes/` |
 | `Crawl/` | How the caterpillar walks, rides images and falls | `Library/` (the wall layout) |
 | `Ui/` | Design tokens and reusable controls | Godot |
-| `App/` | The app's state (`Studio`) and its views, those of a scene in `App/Scenes/` | everything |
+| `App/` | The app's state (`Studio`) and its views, those of a scene in `App/Scenes/`, those of tracking in `App/Track/`, what is done for agents in `App/Agents/` | everything |
 
 All but `Ui/` and `App/` don't use Godot. The test project compiles them without the
 engine, so a Godot type there breaks the build.
@@ -126,3 +128,29 @@ engine, so a Godot type there breaks the build.
   them: there Crispen gets the ungraded picture and the whole grade.
 - A Crispen grade works on the numbers of the file as they are. The tables take sRGB, so the picture for a render is saved as
   sRGB in half floats too. In linear light the same grade would look different.
+
+## Tracking
+
+- `Tracker` owns the statuses and versions of all projects, on the main thread. They are in `tracking/<project>/`, beside the project's own
+  file, so an earlier version of the app still opens the project. A file that can't be read is never written.
+- A shot is named by its scene and its own id, because a copied scene keeps the ids of its shots.
+- A version is the shot as a scene of its own (`ShotStill.Of`), with everything it shows and nothing else. Its picture is drawn
+  afterwards and can be made again from that.
+- `ShotStill.Print` is a fingerprint of what can be seen. An approval holds the one it was given for and counts only while the shot still
+  has it. Names, notes and hidden objects aren't in it.
+- `ShotStill.BringBack` may change nothing but its shot. What another shot shows differently comes back as a copy that is hidden in the
+  scene and shown by this shot. The tests check that with many made-up scenes.
+- Only a person can approve, and take an approval back. `Track` and `StatusRecord` refuse it from an agent, also in a file.
+- All versions of an image are one asset, named by the image they began with (`ShotUses.KeyOf`).
+- `StillMaker` draws all pictures of shots that aren't on the canvas, one at a time.
+- `Track.Notes` is written as `comments` in the form of Fire Moss's `web/src/lib/comments/thread.ts`. Fields of our own are marked in `Note.cs`; Fire
+  Moss passes over them. Only its author changes a message, only people resolve.
+- A spot on a 3D model is in the coordinates of its file, on an image in fractions of its size, so a note stays on it in every scene and
+  in the viewer. Where to draw its pin is asked for each frame (`NotePins.Locate`).
+- `NotePins` lies over a picture and takes only the left button. All else goes on to the canvas or the viewer below.
+- Agents start `launcher.sh --mcp`, which is the small program in `godot/mcp/`. It speaks MCP and passes each call to the open app over a Unix socket
+  (`AgentWire`). It is compiled from the same files, but the app trusts nothing it says and checks every call again.
+- `AgentTools.All` is the one list of what agents can do. Its `Form`s are both what agents are told, as JSON Schema, and what is checked.
+- The rules for agents are in `Track` (they can't approve, resolve or change what others wrote) and in `AgentDesk.ChangeAsync` (no change may alter an
+  approved shot). A new tool must go through `Tracker` and must not give a way around them.
+- `McpServer` answers clients with the handshake that ended with version 2025-11-25 and those since 2026-07-28 without one.

@@ -17,7 +17,9 @@ public sealed class Grader : IDisposable
     private readonly Dictionary<Grade, ImageTexture3D> _tables = [];
     private readonly Queue<Grade> _byAge = new();
     private HashSet<Grade> _inView = [];
+    private HashSet<Grade> _aside = [];
     private Queue<Grade> _wanted = new();
+    private readonly Queue<Grade> _asides = new();
     private bool _isBaking;
 
     public Grader(string? program, CancellationToken closing)
@@ -59,6 +61,21 @@ public sealed class Grader : IDisposable
         _inView = grades.Select(grade => grade.Colors).Where(grade => !grade.IsNeutral).ToHashSet();
         _wanted = new Queue<Grade>(_inView.Where(grade => !_tables.ContainsKey(grade)));
         if (!_isBaking && _crispen is not null && _wanted.Count > 0)
+        {
+            _ = BakeAsync(_crispen);
+        }
+    }
+
+    /// <summary>Asks for the tables of a picture that is made aside, after those in view. They stay until another picture's are wanted.</summary>
+    public void WantAside(IEnumerable<Grade> grades)
+    {
+        _aside = grades.Select(grade => grade.Colors).ToHashSet();
+        foreach (var grade in _aside.Where(grade => !IsReady(grade) && !_asides.Contains(grade)).ToArray())
+        {
+            _asides.Enqueue(grade);
+        }
+
+        if (!_isBaking && _crispen is not null && _asides.Count > 0)
         {
             _ = BakeAsync(_crispen);
         }
@@ -107,7 +124,7 @@ public sealed class Grader : IDisposable
         Problem = null;
         try
         {
-            while (_wanted.TryDequeue(out var grade))
+            while (_wanted.TryDequeue(out var grade) || _asides.TryDequeue(out grade))
             {
                 var table = await crispen.BakeAsync(grade, _closing);
                 if (_tables.TryAdd(grade, ToTexture(table)))
@@ -127,6 +144,7 @@ public sealed class Grader : IDisposable
         catch (Exception error) when (error is CrispenException or IOException or UnauthorizedAccessException)
         {
             _wanted.Clear();
+            _asides.Clear();
             Problem = error.Message;
             Changed?.Invoke();
         }
@@ -142,7 +160,7 @@ public sealed class Grader : IDisposable
         for (var tries = _byAge.Count; _byAge.Count > Kept && tries > 0; tries--)
         {
             var oldest = _byAge.Dequeue();
-            if (_inView.Contains(oldest))
+            if (_inView.Contains(oldest) || _aside.Contains(oldest))
             {
                 _byAge.Enqueue(oldest);
             }

@@ -1,5 +1,7 @@
 using Godot;
 using Pixapillars.Library;
+using Pixapillars.Scenes;
+using Pixapillars.Tracking;
 using Pixapillars.Ui;
 
 namespace Pixapillars.App;
@@ -31,6 +33,11 @@ public partial class Viewer : Control
     private readonly UiButton _group = new("Add to group", "plus");
     private readonly UiButton _lookDev = new("Look dev", "scene") { TooltipText = "Put it in a scene and work on its material, light and color" };
     private readonly UiButton _takeOut = new("Take out", "minus") { TooltipText = "Takes it out of what is open. The image stays on its wall." };
+    private readonly AssetFields _asset;
+    private readonly NotesPanel _notes;
+    private readonly NotePins _pins;
+    private readonly UiButton _pin = new("Pin a note", "note") { TooltipText = "Then click where it belongs" };
+    private readonly VBoxContainer _noteFields;
     private readonly Label _hint = Layouts.Paragraph("Drag to turn it, scroll to come closer.", 13);
     private readonly UiButton _close = UiButton.OfIcon("close", "Close (Esc)", ButtonKind.Filled);
     private readonly UiButton _newer = UiButton.OfIcon("left", "Newer image (Left)", ButtonKind.Filled);
@@ -40,20 +47,40 @@ public partial class Viewer : Control
     private CancellationTokenSource? _loading;
     private Look _look = Look.Textured;
     private string? _staged;
+
+    /// <summary>From where to see the 3D model once it is there.</summary>
+    private NoteView? _view;
     private float _shown;
     private bool _open;
 
-    public Viewer(Studio studio, WallView wallView, PopoverLayer popovers)
+    public Viewer(Studio studio, WallView wallView, PopoverLayer popovers, CompareView compare)
     {
         _studio = studio;
         _wallView = wallView;
         _popovers = popovers;
+        _asset = new AssetFields(studio, popovers, compare);
+        _asset.VersionAsked += Show;
+        _asset.ShotAsked += (project, scene, shot) => ShotAsked?.Invoke(project, scene, shot);
+        _notes = new NotesPanel(studio, popovers);
+        _notes.NoteChosen += Visit;
+        _notes.DraftEnded += () => TakePin(false);
+        _pins = new NotePins { Notes = () => _notes.Notes, Locate = Locate, Selected = () => _notes.Selected, Draft = () => _notes.Draft?.Anchor };
+        _pins.Placed += PinAt;
+        _pins.Chosen += note =>
+        {
+            _notes.Choose(note.Id);
+            Visit(note);
+        };
+        _pin.Pressed += () => TakePin(!_pins.TakesClicks);
+        _noteFields = Sections.Section("Notes", _pin, _notes.Composer, _notes);
+        studio.Tracker.Changed += ShowNotes;
         Visible = false;
         FocusMode = FocusModeEnum.All;
         AccessibilityName = "Image viewer";
         AddChild(_stage);
         AddChild(_backdrop.Fill());
         AddChild(_photo);
+        AddChild(_pins);
         BuildDetails();
         foreach (var button in new[] { _newer, _older, _close })
         {
@@ -150,6 +177,9 @@ public partial class Viewer : Control
         }
     }
 
+    /// <summary>The user wants to go to a shot that uses the image.</summary>
+    public event Action<Project, Scene, Shot>? ShotAsked;
+
     /// <summary>The user wants the image in a scene. Comes with the button, to open a list at.</summary>
     public event Action<Control, IReadOnlyList<GalleryImage>>? LookDevAsked;
 
@@ -162,6 +192,9 @@ public partial class Viewer : Control
 
         switch (key.Keycode)
         {
+            case Key.Escape when _pins.TakesClicks:
+                TakePin(false);
+                break;
             case Key.Escape:
                 Close();
                 break;
@@ -274,7 +307,7 @@ public partial class Viewer : Control
         {
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         }.Grow(vertical: true);
-        promptScroll.AddChild(new VBoxContainer().Gap(22).With(new VBoxContainer().Gap(8).With(_looks, _hint), _prompt.Grow(), _facts).Grow());
+        promptScroll.AddChild(new VBoxContainer().Gap(22).With(new VBoxContainer().Gap(8).With(_looks, _hint), _prompt.Grow(), _asset, _noteFields, _facts).Grow());
         _details.AddChild(new VBoxContainer().Gap(8).With(
             Layouts.Pad(new Control(), 0, 32, 0, 0),
             promptScroll,
@@ -291,6 +324,7 @@ public partial class Viewer : Control
     {
         _photo.Position = Vector2.Zero;
         _photo.Size = Size;
+        _pins.Size = new Vector2(Math.Max(0, Size.X - DetailsWidth), Size.Y);
         _photo.Area = new Rect2(28, 28, Math.Max(100, Size.X - DetailsWidth - 56), Math.Max(100, Size.Y - 56));
         _details.Size = new Vector2(DetailsWidth, Size.Y);
         _close.Position = new Vector2(Size.X - 24 - 36, 20);
@@ -324,6 +358,107 @@ public partial class Viewer : Control
         }
     }
 
+    /// <summary>Opens a note about the image that is shown.</summary>
+    public void Choose(Note note)
+    {
+        ShowNotes();
+        _notes.Choose(note.Id);
+        Visit(note);
+    }
+
+    private void ShowNotes()
+    {
+        if (!_open || _image is null)
+        {
+            return;
+        }
+
+        var project = _studio.Tracker.ProjectOf(_image);
+        _noteFields.Visible = _pins.Visible = project is not null;
+        if (project is null)
+        {
+            return;
+        }
+
+        _pin.Disabled = _studio.Tracker.IsLocked(project);
+        var versions = _studio.Tracker.VersionsOf(ShotUses.KeyOf(_image)).Select(version => version.Id).ToHashSet(StringComparer.Ordinal);
+        _notes.Show(project, note => note.Anchor.OfImage is { } id && versions.Contains(id), "No one has pinned a note here yet.");
+    }
+
+    private void TakePin(bool takes)
+    {
+        _pins.TakesClicks = takes;
+        _pin.Show(takes ? "Click where it belongs" : "Pin a note", "note", ButtonKind.Filled);
+        if (!takes)
+        {
+            _notes.Compose(null);
+        }
+    }
+
+    private void PinAt(Vector2 at)
+    {
+        var place = (at - _photo.Shown.Position) / _photo.Shown.Size;
+        var name = _studio.Tracker.ProjectOf(_image!) is { } project && _studio.Tracker.FindAsset(project, ShotUses.KeyOf(_image!)) is { } asset ? _studio.Tracker.NameOf(project, asset) : _image!.Prompt;
+        var on = new NoteAnchor { Kind = NoteAnchor.Point, Item = _image!.Id, Print = ShotUses.PrintOf(_image) };
+        if (!new Rect2(0, 0, 1, 1).HasPoint(place))
+        {
+            return;
+        }
+
+        if (!CanTurn)
+        {
+            _notes.Compose(new NoteDraft(on with { Area = new NoteArea(place.X, place.Y) }, name));
+        }
+        else if (_stage.Pick(place) is { } point)
+        {
+            _notes.Compose(new NoteDraft(on with { Kind = NoteAnchor.Spot, X = point.X, Y = point.Y, Z = point.Z, View = _stage.View }, $"{name}, in 3D"));
+        }
+    }
+
+    private (Vector2, bool)? Locate(NoteAnchor anchor)
+    {
+        if (!_open || anchor.Item != _image?.Id)
+        {
+            return null;
+        }
+
+        if (anchor.Kind == NoteAnchor.Spot)
+        {
+            return CanTurn && _stage.Place(new Vector3((float)anchor.X!, (float)anchor.Y!, (float)anchor.Z!)) is var (at, isHidden) ? (OnPhoto(at), isHidden) : null;
+        }
+
+        return !ShowsShape && anchor.Area is { IsPoint: true } area ? (OnPhoto(new Vector2((float)area.X, (float)area.Y)), false) : null;
+
+        Vector2 OnPhoto(Vector2 place) => _photo.Shown.Position + (place * _photo.Shown.Size);
+    }
+
+    /// <summary>Shows the version, the side and the spot that a note is about.</summary>
+    private void Visit(Note note)
+    {
+        var anchor = note.Anchor;
+        if (_studio.Tracker.FindImage(anchor.Item) is not { } image)
+        {
+            return;
+        }
+
+        var isSpot = anchor.Kind == NoteAnchor.Spot && image.Shape is not null;
+        var look = isSpot ? (_look == Look.Image ? Look.Textured : _look) : Look.Image;
+        if (image.Id != _image?.Id || look != _look)
+        {
+            _look = look;
+            Show(image);
+        }
+
+        if (isSpot && CanTurn)
+        {
+            _stage.Look(anchor.View!);
+        }
+        else
+        {
+            _view = isSpot ? anchor.View : null;
+        }
+    }
+
     private void Step(int direction)
     {
         var images = _wallView.Images;
@@ -349,6 +484,11 @@ public partial class Viewer : Control
 
     private void Show(GalleryImage image)
     {
+        if (_image?.Id != image.Id)
+        {
+            TakePin(false);
+        }
+
         _image = image;
         var thumbnails = _studio.Thumbnails;
         _photo.Show(
@@ -471,6 +611,8 @@ public partial class Viewer : Control
         _older.Disabled = index <= 0;
         _takeOut.Visible = _set is not Wall;
         ShowFacts();
+        _asset.Show(_image);
+        ShowNotes();
         RefreshShapeButton();
     }
 
@@ -510,6 +652,11 @@ public partial class Viewer : Control
 
             _stage.Place(model);
             _staged = shape.File;
+            if (_view is { } view)
+            {
+                _view = null;
+                _stage.Look(view);
+            }
         }
 
         _stage.ShowTextures(_look == Look.Textured);
@@ -661,6 +808,9 @@ public partial class Viewer : Control
 
         /// <summary>How large the whole image is when nothing is zoomed.</summary>
         public Vector2 FittedSize => Fitted.Size / _zoom;
+
+        /// <summary>Where the image is now.</summary>
+        public Rect2 Shown => _rect;
 
         public bool Covers(Vector2 point) => _rect.HasPoint(point);
 

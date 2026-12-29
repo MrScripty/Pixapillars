@@ -49,7 +49,7 @@ subject() {
 
 format() {
     local project
-    for project in godot/Pixapillars.csproj godot/tests/Pixapillars.Tests.csproj; do
+    for project in godot/Pixapillars.csproj godot/tests/Pixapillars.Tests.csproj godot/mcp/Pixapillars.Mcp.csproj; do
         dotnet format whitespace "${project}" --verify-no-changes || fail "Run: dotnet format whitespace ${project}"
     done
 }

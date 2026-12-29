@@ -34,6 +34,9 @@ public partial class ProjectsPanel : VBoxContainer
     /// <summary>The user wants to work on a scene. A new one comes with the images to put in it.</summary>
     public event Action<Project, Scene, IReadOnlyList<(GalleryImage Image, PictureGroup? Group)>>? SceneOpened;
 
+    /// <summary>The user wants to see how far everything in a project is.</summary>
+    public event Action<Project>? TrackAsked;
+
     /// <summary>The user opened a group or project.</summary>
     public event Action? Opened;
 
@@ -96,6 +99,15 @@ public partial class ProjectsPanel : VBoxContainer
                 Open(await _studio.Book.CreateGroupAsync(project, name));
                 return null;
             }));
+        }
+
+        if (set is Project whole)
+        {
+            Add("Shots and assets", "Status, versions and what uses what", "tag", true, () =>
+            {
+                _popovers.Close();
+                TrackAsked?.Invoke(whole);
+            });
         }
 
         var home = set as Project ?? ((PictureGroup)set).Project;

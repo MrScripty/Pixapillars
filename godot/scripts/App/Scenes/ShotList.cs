@@ -1,6 +1,7 @@
 using Godot;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
+using Pixapillars.Tracking;
 using Pixapillars.Ui;
 
 namespace Pixapillars.App;
@@ -9,6 +10,7 @@ namespace Pixapillars.App;
 public sealed partial class ShotList : VBoxContainer
 {
     private readonly SceneDesk _desk;
+    private readonly Tracker _tracker;
     private readonly PopoverLayer _popovers;
     private readonly VBoxContainer _rows = new VBoxContainer().Gap(1);
     private readonly Label _empty = Layouts.Paragraph("Save a view to come back to it, or to give it a light and look of its own.", 13);
@@ -17,12 +19,13 @@ public sealed partial class ShotList : VBoxContainer
     private readonly SwitchRow _looks = new("Own looks", "Changes to looks and rules stay in this shot.");
     private readonly SwitchRow _color = new("Own color", "Changes to the color grading stay in this shot.");
     private readonly UiButton _view = new("Use this view") { TooltipText = "The camera has moved. Makes this the view of the shot." };
-    private IReadOnlyList<(string, string)> _shown = [];
+    private IReadOnlyList<(string, string, Progress)> _shown = [];
     private string? _open;
 
-    public ShotList(SceneDesk desk, PopoverLayer popovers)
+    public ShotList(Studio studio, PopoverLayer popovers)
     {
-        (_desk, _popovers) = (desk, popovers);
+        var desk = studio.Desk;
+        (_desk, _tracker, _popovers) = (desk, studio.Tracker, popovers);
         var add = UiButton.OfIcon("plus", "Save this view as a shot");
         add.CustomMinimumSize = new Vector2(30, 30);
         add.Pressed += () => AskForName(add);
@@ -36,6 +39,7 @@ public sealed partial class ShotList : VBoxContainer
             _rows,
             _own.With(_light, _looks, _color, _view));
         desk.Changed += Refresh;
+        studio.Tracker.Changed += Refresh;
         VisibilityChanged += Refresh;
     }
 
@@ -47,7 +51,7 @@ public sealed partial class ShotList : VBoxContainer
         }
 
         var open = _desk.OpenShot;
-        var next = scene.Shots.Select(shot => (shot.Id, shot.Name)).ToArray();
+        var next = _desk.Whole!.Shots.Select(shot => (shot.Id, shot.Name, _tracker.Of(_desk.Project!, _desk.Whole!, shot).Progress)).ToArray();
         if (!next.SequenceEqual(_shown) || open?.Id != _open)
         {
             (_shown, _open) = (next, open?.Id);
@@ -57,9 +61,9 @@ public sealed partial class ShotList : VBoxContainer
                 old.QueueFree();
             }
 
-            foreach (var shot in scene.Shots)
+            foreach (var (shot, (_, _, progress)) in scene.Shots.Zip(next))
             {
-                _rows.AddChild(Row(shot, shot.Id == open?.Id));
+                _rows.AddChild(Row(shot, progress, shot.Id == open?.Id));
             }
         }
 
@@ -74,9 +78,13 @@ public sealed partial class ShotList : VBoxContainer
         }
     }
 
-    private Control Row(Shot shot, bool isOpen)
+    private Control Row(Shot shot, Progress progress, bool isOpen)
     {
-        var row = new MenuRow(new Choice(shot.Id, shot.Name), isOpen, "camera") { TooltipText = isOpen ? "Leave this shot" : "Go into this shot" };
+        var row = new MenuRow(new Choice(shot.Id, shot.Name), isOpen, progress.Icon())
+        {
+            IconColor = progress.Color(),
+            TooltipText = $"{(isOpen ? "Leave this shot" : "Go into this shot")}. {progress.Name()}.",
+        };
         row.Pressed += () => _desk.Enter(isOpen ? null : shot.Id);
         var forget = UiButton.OfIcon("trash", $"Delete {shot.Name}");
         forget.CustomMinimumSize = new Vector2(28, 30);

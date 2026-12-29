@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Pixapillars.Mcp</RootNamespace>
+    <LangVersion>12.0</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The same engine-free code as in the app, so that both sides agree. -->
+    <Compile Include="../scripts/Agents/**/*.cs" LinkBase="Agents" />
+    <Compile Include="../scripts/Tracking/**/*.cs" LinkBase="Tracking" />
+    <Compile Include="../scripts/Library/**/*.cs" LinkBase="Library" />
+    <Compile Include="../scripts/Scenes/**/*.cs" LinkBase="Scenes" />
+    <Compile Include="../scripts/Grading/**/*.cs" LinkBase="Grading" />
+    <Compile Include="../scripts/Generation/**/*.cs" LinkBase="Generation" />
+    <Compile Include="../scripts/Reading/**/*.cs" LinkBase="Reading" />
+    <Compile Include="../scripts/Pumas/**/*.cs" LinkBase="Pumas" />
+  </ItemGroup>
+</Project>

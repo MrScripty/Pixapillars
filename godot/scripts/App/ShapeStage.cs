@@ -1,4 +1,5 @@
 using Godot;
+using Pixapillars.Tracking;
 using Pixapillars.Ui;
 
 namespace Pixapillars.App;
@@ -7,6 +8,9 @@ namespace Pixapillars.App;
 public sealed partial class ShapeStage : SubViewport
 {
     private const float FieldOfView = 30;
+
+    /// <summary>That of Fire Moss, which the distance in a note goes by.</summary>
+    private const float NoteFieldOfView = 40;
     private const float RestYaw = 0.3f;
     private const float RestPitch = 0.2f;
     private const float Breathing = 1.08f;
@@ -15,6 +19,7 @@ public sealed partial class ShapeStage : SubViewport
     private readonly Camera3D _camera = new() { Fov = FieldOfView };
     private readonly StandardMaterial3D _clay = new() { AlbedoColor = new Color(0.62f, 0.62f, 0.62f), Roughness = 0.75f };
     private Node3D? _model;
+    private TriangleMesh? _solid;
     private Vector3 _center;
     private Vector3 _half;
     private float _radius = 1;
@@ -137,7 +142,7 @@ public sealed partial class ShapeStage : SubViewport
     public void Clear()
     {
         _model?.QueueFree();
-        _model = null;
+        (_model, _solid) = (null, null);
     }
 
     public void ShowTextures(bool shown)
@@ -215,6 +220,62 @@ public sealed partial class ShapeStage : SubViewport
         }
     }
 
+    /// <summary>
+    /// A way of looking at a model in the terms of a note: its angles, and the distance compared to where a sphere around
+    /// the model just fits a camera with Fire Moss's field of view.
+    /// </summary>
+    /// <param name="toCamera">From the middle of the model to the camera.</param>
+    /// <param name="radius">Of the sphere around it.</param>
+    /// <param name="fieldOfView">Of the camera, in degrees.</param>
+    public static NoteView ViewFrom(Vector3 toCamera, float radius, float fieldOfView)
+    {
+        var length = Math.Max(1e-6f, toCamera.Length());
+        return new NoteView(
+            MathF.Atan2(toCamera.X, toCamera.Z),
+            Math.Clamp(MathF.Asin(Math.Clamp(toCamera.Y / length, -1, 1)), -NoteView.Steepest, NoteView.Steepest),
+            Math.Clamp(length * FitOf(radius, fieldOfView), NoteView.Nearest, NoteView.Farthest));
+    }
+
+    /// <summary>How the model is seen now.</summary>
+    public NoteView View => ViewFrom(_camera.GlobalPosition - _center, _radius, FieldOfView);
+
+    /// <summary>Looks at the model as someone did who wrote a note.</summary>
+    public void Look(NoteView view)
+    {
+        (_yaw, _pitch, _spin, _returning) = ((float)view.Yaw, Math.Clamp((float)view.Pitch, -1.5f, 1.5f), Vector2.Zero, false);
+        _zoom = Math.Clamp(DistanceToFit(Away(RestYaw, RestPitch)) * FitOf(_radius, FieldOfView) / (float)view.Distance, 0.5f, 8);
+        Redraw();
+    }
+
+    /// <summary>Where a point of the model is in the picture, in fractions, and whether something is in front of it. Null behind the camera.</summary>
+    public (Vector2 At, bool IsHidden)? Place(Vector3 point)
+    {
+        if (_model is null || Size.X < 1 || _camera.IsPositionBehind(point))
+        {
+            return null;
+        }
+
+        var from = _camera.GlobalPosition;
+        return (_camera.UnprojectPosition(point) / Size, Meet(from, (point - from).Normalized()) is { } front && front.DistanceTo(from) < point.DistanceTo(from) * 0.985f);
+    }
+
+    /// <summary>The point of the model at a place in the picture, as its file has it, or null beside it.</summary>
+    public Vector3? Pick(Vector2 place) => _model is null ? null : Meet(_camera.ProjectRayOrigin(place * Size), _camera.ProjectRayNormal(place * Size));
+
+    private static float FitOf(float radius, float fieldOfView) =>
+        MathF.Tan(Mathf.DegToRad(fieldOfView / 2)) * MathF.Cos(Mathf.DegToRad(NoteFieldOfView / 2)) / Math.Max(1e-6f, radius);
+
+    private Vector3? Meet(Vector3 from, Vector3 direction)
+    {
+        if (_solid is null)
+        {
+            _solid = new TriangleMesh();
+            _solid.CreateFromFaces(Meshes().SelectMany(mesh => mesh.Mesh.GetFaces().Select(point => mesh.GlobalTransform * point)).ToArray());
+        }
+
+        return _solid.IntersectRay(from, direction).TryGetValue("position", out var at) ? at.AsVector3() : null;
+    }
+
     public void Zoom(float factor)
     {
         _zoom = Math.Clamp(_zoom * factor, 0.5f, 8);
@@ -274,7 +335,14 @@ public sealed partial class ShapePainter : Node
     public bool IsBusy { get; private set; }
 
     /// <summary>Returns null when the model can't be read.</summary>
-    public async Task<Image?> DrawAsync(string path, Vector2I size)
+    public async Task<Image?> DrawAsync(string path, Vector2I size) => (await DrawAsync(path, size, null, null))?.Picture;
+
+    /// <summary>The same from anywhere, and where a point of the model is in the picture.</summary>
+    /// <param name="path">The GLB.</param>
+    /// <param name="size">Of the picture.</param>
+    /// <param name="view">From where to see it, or null for the pose of every preview.</param>
+    /// <param name="spot">The point, as the file has it.</param>
+    public async Task<(Image Picture, Vector2? At)?> DrawAsync(string path, Vector2I size, NoteView? view, Vector3? spot)
     {
         IsBusy = true;
         try
@@ -286,6 +354,11 @@ public sealed partial class ShapePainter : Node
 
             _stage.Size = size;
             _stage.Place(model);
+            if (view is not null)
+            {
+                _stage.Look(view);
+            }
+
             for (var frame = 0; frame < 2; frame++)
             {
                 // Nothing is drawn while nothing changes, so each frame has to be asked for.
@@ -294,8 +367,9 @@ public sealed partial class ShapePainter : Node
             }
 
             var image = _stage.GetTexture().GetImage();
+            var at = spot is { } point ? _stage.Place(point)?.At : null;
             _stage.Clear();
-            return image;
+            return (image, at);
         }
         finally
         {

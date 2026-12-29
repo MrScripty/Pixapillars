@@ -29,7 +29,7 @@ public sealed partial class ShotPanel : VBoxContainer
     private readonly FilePicker _clips = new("Choose a video", ("Videos", ShotFiles.ClipExtensions));
     private string? _shown;
 
-    public ShotPanel(Studio studio)
+    public ShotPanel(Studio studio, ShotTrackFields track)
     {
         (_studio, _desk) = (studio, studio.Desk);
         _set = new SliderSet<Shot>((change, kind) => _desk.ChangeShot((shot, _) => change(shot), $"shot {kind}"), _desk.Settle);
@@ -44,6 +44,7 @@ public sealed partial class ShotPanel : VBoxContainer
             new VBoxContainer().Gap(10).With(
                 _name,
                 _set.Add("Length", "In seconds. You can also drag the end of the shot in the timeline.", (0.05, 20), 0.05, 2, shot => shot.Length / Rate(), (shot, value) => shot with { Length = Math.Clamp(Frames(value), 1, Shot.Longest) })),
+            track,
             Sections.Section("What it shows", _shows, _file, _draw),
             Labelled("What happens", _action),
             Labelled("What is said", _dialogue),
@@ -85,7 +86,7 @@ public sealed partial class ShotPanel : VBoxContainer
         {
             _controls.AddChild(value);
             // Below what happens, which is what the model is told.
-            _controls.MoveChild(value, 3);
+            _controls.MoveChild(value, 4);
         }
     }
 
