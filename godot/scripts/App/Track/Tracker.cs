@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Godot;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
@@ -24,6 +25,8 @@ public sealed class Tracker(Studio studio, TrackStore store)
 {
     private const int PictureEdge = 1600;
     private const int PictureSamples = 48;
+    private const double QuietTime = 0.3;
+    private static readonly TimeSpan MostPerFrame = TimeSpan.FromMilliseconds(4);
     private static readonly string[] AuthorColors = ["e8a13c", "6fb7ff", "d58cff", "ff8f7a", "7fd1ae", "e5d352"];
     private readonly Dictionary<string, Track> _tracks = new(StringComparer.Ordinal);
     private readonly HashSet<string> _locked = new(StringComparer.Ordinal);
@@ -32,6 +35,8 @@ public sealed class Tracker(Studio studio, TrackStore store)
     private readonly Dictionary<string, Task> _drawing = new(StringComparer.Ordinal);
     private ILookup<string, GalleryImage>? _images;
     private int _imagesOf = -1;
+    private TimeSpan _spent;
+    private double _quiet = double.PositiveInfinity;
 
     /// <summary>A status, a version or the picture of one changed.</summary>
     public event Action? Changed;
@@ -84,7 +89,7 @@ public sealed class Tracker(Studio studio, TrackStore store)
         // What it shows only matters for an approval, and takes a moment to find out.
         var name = new ShotName(scene.Id, shot.Id);
         var track = Of(project);
-        return track.Of(name, track.Shots.GetValueOrDefault(name.ToString())?.Progress == Progress.Approved ? Look(scene, shot).Print : string.Empty);
+        return track.Of(name, track.Shots.GetValueOrDefault(name.ToString())?.Progress == Progress.Approved ? PrintToShow(scene, shot) : string.Empty);
     }
 
     public (Progress Progress, bool HasChanged) Of(Project project, TrackedAsset asset) => Of(project).OfAsset(asset.Key, ShotUses.PrintOf(asset.Shown));
@@ -290,6 +295,17 @@ public sealed class Tracker(Studio studio, TrackStore store)
         ? Task.FromResult<Image?>(null)
         : Stills.MakeAsync(scene, new SceneSource(studio, () => project), shot, frame ?? Math.Min(shot.Poster, shot.Length - 1), longEdge, PictureSamples, () => true);
 
+    /// <summary>Called for every frame. Shows what had to wait while the user was changing things.</summary>
+    public void Advance(double delta)
+    {
+        _spent = TimeSpan.Zero;
+        if (double.IsFinite(_quiet) && (_quiet -= delta) <= 0)
+        {
+            _quiet = double.PositiveInfinity;
+            Changed?.Invoke();
+        }
+    }
+
     /// <summary>Called on a timer and at the end.</summary>
     public async Task SaveChangedAsync()
     {
@@ -376,8 +392,14 @@ public sealed class Tracker(Studio studio, TrackStore store)
 
         var drawing = SaveDrawnAsync(project, version, alone);
         _drawing[version.Id] = drawing;
-        await drawing;
-        _drawing.Remove(version.Id);
+        try
+        {
+            await drawing;
+        }
+        finally
+        {
+            _drawing.Remove(version.Id);
+        }
     }
 
     private async Task SaveDrawnAsync(Project project, ShotVersion version, Scene alone)
@@ -396,6 +418,24 @@ public sealed class Tracker(Studio studio, TrackStore store)
         {
             // It can be drawn again when someone wants to see it.
         }
+    }
+
+    /// <summary>
+    /// The fingerprint for showing a status. With many approved shots all of them would take too long for one frame while
+    /// something is dragged, so the rest keep the one they had until it is quiet.
+    /// </summary>
+    private string PrintToShow(Scene scene, Shot shot)
+    {
+        if (_spent > MostPerFrame && _seen.TryGetValue(new ShotName(scene.Id, shot.Id), out var before) && before.HasPrint)
+        {
+            _quiet = QuietTime;
+            return before.Print;
+        }
+
+        var began = Stopwatch.GetTimestamp();
+        var print = Look(scene, shot).Print;
+        _spent += Stopwatch.GetElapsedTime(began);
+        return print;
     }
 
     /// <summary>What is known about how a shot looks now. It is worked out again only after something in it changed.</summary>
@@ -422,6 +462,8 @@ public sealed class Tracker(Studio studio, TrackStore store)
         public Subject Of { get; } = of;
 
         public string Print => _print.Value;
+
+        public bool HasPrint => _print.IsValueCreated;
 
         public IReadOnlyList<ShotUse> Uses => _uses.Value;
     }

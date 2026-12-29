@@ -57,6 +57,7 @@ public partial class Main : Control
         }
 
         _studio.Sorting.Advance();
+        _studio.Tracker.Advance(delta);
         _toasts.Area = _room.IsOpen ? _room.PictureArea : new Rect2(_wallArea.GlobalPosition, _wallArea.Size - new Vector2(0, _viewer.IsOpen ? 0 : _selection.Covered));
         _sinceSave += delta;
         if (_sinceSave > SaveInterval)
