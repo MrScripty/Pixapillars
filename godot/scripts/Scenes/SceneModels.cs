@@ -24,6 +24,10 @@ public sealed record Placement(Triple Position, Triple Turn, float Size)
 {
     public const float Smallest = 0.02f;
     public const float Largest = 200;
+
+    /// <summary>What a file from another program may have, which can be smaller or larger than what is set here by hand.</summary>
+    public const float Least = 0.00001f;
+    public const float Most = 100_000;
     public const float LeastStretch = 0.01f;
     public const float MostStretch = 100;
 
@@ -31,7 +35,7 @@ public sealed record Placement(Triple Position, Triple Turn, float Size)
     public Triple Stretch { get; init; } = new(1, 1, 1);
 
     [JsonIgnore]
-    public bool IsValid => Position.IsValid && Turn.IsValid && Sound.Within(Size, Smallest, Largest)
+    public bool IsValid => Position.IsValid && Turn.IsValid && Sound.Within(Size, Least, Most)
         && IsStretch(Stretch.X) && IsStretch(Stretch.Y) && IsStretch(Stretch.Z);
 
     private static bool IsStretch(float value) => Sound.Within(value, LeastStretch, MostStretch);
@@ -93,8 +97,11 @@ public sealed record Piece(string Id, string Name, PieceKind Kind, Placement Pla
     /// <summary>What is set for this object alone.</summary>
     public Look Look { get; init; } = Look.Unset;
 
+    /// <summary>For what came from a USD file: its path there.</summary>
+    public string? Prim { get; init; }
+
     [JsonIgnore]
-    public bool IsValid => Id is { Length: > 0 } && Name is not null && Placement is { IsValid: true } && Look is { IsValid: true }
+    public bool IsValid => Id is { Length: > 0 } && Name is not null && Prim is null or { Length: > 0 and <= 4000 } && Placement is { IsValid: true } && Look is { IsValid: true }
         && Sound.Within(Cutout, 0, 1) && Strokes is { Count: <= MostStrokes } && Strokes.All(stroke => stroke is { IsValid: true })
         && (Kind == PieceKind.Lamp
             ? Lamp is { IsValid: true } && Picture is null && Block is null
@@ -250,8 +257,8 @@ public sealed record Lighting
     public bool ExactColors { get; init; }
 
     [JsonIgnore]
-    public bool IsValid => Sound.Within(SunTurn, -360, 360) && Sound.Within(SunHeight, 0, 90) && Sound.Within(Sun, 0, StrongestSun)
-        && Sound.Within(Warmth, 1500, 15000) && Sound.Within(Softness, 0, 1) && Sound.Within(Fill, 0, 4) && Sound.Within(Surroundings, 0, StrongestSurroundings)
+    public bool IsValid => Sound.Within(SunTurn, -360, 360) && Sound.Within(SunHeight, 0, 90) && Sound.Within(Sun, 0, Scenes.Lamp.Brightest)
+        && Sound.Within(Warmth, 1500, 15000) && Sound.Within(Softness, 0, 1) && Sound.Within(Fill, 0, 4) && Sound.Within(Surroundings, 0, Scenes.Lamp.Brightest)
         && Enum.IsDefined(Behind) && Sound.IsColor(BackdropColor) && Sound.IsColor(FloorColor)
         && (Behind != Backdrop.Picture || BackdropPicture is not null)
         && BackdropPicture is null or { Wall.Length: > 0, Image.Length: > 0 }
@@ -363,6 +370,9 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
     /// <summary>The color correction of the finished picture.</summary>
     public Grade Grade { get; init; } = Grade.Neutral;
 
+    /// <summary>For a scene from a USD file: the name of what is known about that file.</summary>
+    public string? Usd { get; init; }
+
     [JsonIgnore]
     public FrameShape FrameShape => FrameShape.Find(Frame)!;
 
@@ -375,7 +385,7 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
         && Sounds is { Count: <= Timeline.MostSounds } && Sounds.All(sound => sound is { IsValid: true } && FindShot(sound.Shot) is not null)
         && Sounds.DistinctBy(sound => sound.Id).Count() == Sounds.Count
         && Style is { Length: <= Block.LongestPrompt } && Finish is { IsValid: true } && Rules is { Count: <= MostRules } && Rules.All(rule => rule is { IsValid: true }) && Rules.DistinctBy(rule => rule.Id).Count() == Rules.Count
-        && GroupLooks is not null && GroupLooks.Values.All(look => look is { IsValid: true });
+        && (Usd is null || Sound.IsFileName(Usd)) && GroupLooks is not null && GroupLooks.Values.All(look => look is { IsValid: true });
 
     /// <summary>The scene as the open shot has it, which is what the user sees and changes.</summary>
     [JsonIgnore]

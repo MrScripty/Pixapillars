@@ -1,13 +1,14 @@
-"""Reads a file and writes what the app needs of it into a folder: one description and one file of numbers."""
+"""Reads a file and writes what the app needs of it into a folder: a description, a GLB file for each shape, and images."""
 
 import hashlib
 import json
 import os
+import re
 
 import numpy as np
 from pxr import Kind, Sdf, Usd, UsdGeom, UsdLux, UsdShade, UsdUtils
 
-from . import VERSION, cameras, lights, places
+from . import VERSION, cameras, glb, lights, places
 from .geometry import Geometry, bound_box, is_solid, pose
 from .materials import Materials, Textures
 from .missing import Missing
@@ -98,18 +99,6 @@ def cut(stage, by_part, most):
     return sorted((branch.prim for branch in done), key=lambda prim: order[str(prim.GetPath())]), short
 
 
-class Numbers:
-    """One file with all points, one after the other."""
-
-    def __init__(self, path):
-        self.file = open(path, "xb")
-
-    def add(self, values, kind):
-        at = self.file.tell()
-        self.file.write(np.ascontiguousarray(values, dtype=kind).tobytes())
-        return at
-
-
 def read(path, folder, by_part=False, most=480, say=lambda done, total, words: None):
     stage = open_stage(path)
     missing, time = Missing(), time_of(stage)
@@ -134,7 +123,6 @@ def read(path, folder, by_part=False, most=480, say=lambda done, total, words: N
     materials = Materials(textures, missing, time)
     geometry = Geometry(stage, time, materials, missing)
     geometry.steps = _steps(chosen, time)
-    numbers = Numbers(os.path.join(folder, "points.bin"))
     models, objects, known, triangles = [], [], {}, 0
     for number, prim in enumerate(chosen):
         name = str(prim.GetPath())
@@ -155,7 +143,7 @@ def read(path, folder, by_part=False, most=480, say=lambda done, total, words: N
         if triangles > MOST_TRIANGLES:
             missing.add(name, "This file has too many triangles. This and what follows isn't shown", "gone")
             break
-        model = _model(parts, models, known, numbers, name)
+        model = _model(parts, models, known, materials, folder, name)
         shown = UsdGeom.Imageable(prim)
         entry = {
             "path": name,
@@ -169,7 +157,6 @@ def read(path, folder, by_part=False, most=480, say=lambda done, total, words: N
         if prim.IsInstanceProxy():
             entry["instance"] = True
         objects.append(entry)
-    numbers.file.close()
 
     shining, seeing = _others(stage, geometry, objects, change, meters, time, textures, missing)
     for prim in _missing_files(stage):
@@ -194,7 +181,7 @@ def read(path, folder, by_part=False, most=480, say=lambda done, total, words: N
     return {"objects": len(objects), "models": len(models), "lights": len(shining), "cameras": len(seeing), "missing": len(missing.list)}
 
 
-def _model(parts, models, known, numbers, name):
+def _model(parts, models, known, materials, folder, name):
     """Writes the surfaces of an object, unless another one has the very same. Those of one material become one."""
     joined = {}
     for part in parts:
@@ -202,34 +189,34 @@ def _model(parts, models, known, numbers, name):
     ready, digest = [], hashlib.sha256()
     for (material, _), same in joined.items():
         starts = np.cumsum([0, *[len(part.points) for part in same[:-1]]])
-        arrays = {
-            "points": (np.concatenate([part.points for part in same]).astype("<f4"), "<f4"),
-            "normals": (np.concatenate([part.normals for part in same]).astype("<f4"), "<f4"),
-            # The app goes around a triangle the other way.
-            "corners": (np.concatenate([part.corners[:, ::-1] + start for part, start in zip(same, starts)]).astype("<i4"), "<i4"),
+        lists = {
+            "points": np.concatenate([part.points for part in same]).astype("<f4"),
+            "normals": np.concatenate([part.normals for part in same]).astype("<f4"),
+            "corners": np.concatenate([part.corners + start for part, start in zip(same, starts)]).astype("<u4"),
         }
         for extra in same[0].extra:
-            arrays[extra] = (np.concatenate([part.extra[extra] for part in same]).astype("<f4"), "<f4")
-        if "places" in arrays:
-            values = arrays["places"][0].copy()
-            values[:, 1] = 1 - values[:, 1]
-            arrays["places"] = (values, "<f4")
-        digest.update(str(material).encode())
-        for key in sorted(arrays):
+            lists[extra] = np.concatenate([part.extra[extra] for part in same]).astype("<f4")
+        if "places" in lists:
+            # Images begin at the top there.
+            lists["places"][:, 1] = 1 - lists["places"][:, 1]
+        digest.update(materials.list[material]["id"].encode())
+        for key in sorted(lists):
             digest.update(key.encode())
-            digest.update((np.round(arrays[key][0], 5) + 0.0).tobytes() if key != "corners" else arrays[key][0].tobytes())
-        ready.append((material, arrays))
-    key = digest.hexdigest()
+            digest.update(lists[key].tobytes() if key == "corners" else (np.round(lists[key], 5) + 0.0).tobytes())
+        ready.append((material, lists))
+    key = digest.hexdigest()[:32]
     if key not in known:
         low, high = bound_box(parts)
         known[key] = len(models)
+        glb.write(os.path.join(folder, f"{key}.glb"), name.rsplit("/", 1)[-1], ready, materials.list)
         models.append({
             "name": name.rsplit("/", 1)[-1],
             "key": key,
             "low": low.tolist(),
             "high": high.tolist(),
-            "surfaces": [{"material": material, "count": len(arrays["points"][0]), "triangles": len(arrays["corners"][0]),
-                          **{part: numbers.add(values, kind) for part, (values, kind) in arrays.items()}} for material, arrays in ready],
+            "points": sum(len(lists["points"]) for _, lists in ready),
+            "triangles": sum(len(lists["corners"]) for _, lists in ready),
+            "materials": [material for material, _ in ready],
         })
     return known[key]
 
@@ -276,7 +263,19 @@ def _others(stage, geometry, objects, change, meters, time, textures, missing):
 
 
 def _missing_files(stage):
-    """Files that the stage is made of and that aren't there."""
+    """Files that the stage is made of and that aren't there or can't be read."""
+    result = {}
+    for error in stage.GetCompositionErrors():
+        found = re.search(r"asset @([^@]*)@", str(error))
+        asset, path = found[1] if found else "", str(error.rootSite.path or "/")
+        if not asset:
+            result[(path, f"It isn't put together as it should be: {first_line(error)}")] = None
+        elif asset.lower().endswith(".mtlx"):
+            result[(path, "Its materials are in a MaterialX file, which can't be read here")] = None
+        else:
+            result[(path, f"The file {os.path.basename(asset)} can't be read")] = None
     _, _, gone = UsdUtils.ComputeAllDependencies(Sdf.AssetPath(stage.GetRootLayer().identifier))
-    seen = {str(asset) for asset in gone}
-    return [("/", f"The file {os.path.basename(asset)} isn't there") for asset in sorted(seen) if os.path.splitext(asset)[1].lower().startswith(".usd")]
+    for asset in sorted({str(asset) for asset in gone}):
+        if os.path.splitext(asset)[1].lower().startswith(".usd") and not any(os.path.basename(asset) in words for _, words in result):
+            result[("/", f"The file {os.path.basename(asset)} isn't there")] = None
+    return list(result)

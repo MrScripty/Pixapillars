@@ -1,11 +1,15 @@
 """What surfaces look like, in the terms that the app has: color, roughness, metal, bumps, glow, holes and varnish."""
 
+import hashlib
+import json
 import os
 
 from pxr import Ar, Sdf, UsdShade
 
 LARGEST_TEXTURE = 400_000_000
 MOST_STEPS = 32
+# Goes up when the app is to make other surfaces of the same materials.
+LOOK = 1
 KINDS = {".png", ".jpg", ".jpeg", ".webp", ".exr", ".hdr", ".tga", ".bmp"}
 
 # How other descriptions of a surface call what a preview surface has, and what they have when nothing is said.
@@ -34,6 +38,7 @@ class Textures:
         self.folder = folder
         self.missing = missing
         self.known = {}
+        self.sums = {}
 
     def take(self, asset, where):
         """Copies an image and returns its name there, or None."""
@@ -55,8 +60,10 @@ class Textures:
                 self.missing.add(where, f"The image {os.path.basename(path)} can't be read or is too large")
             else:
                 name = f"image-{len(self.known) + 1}{ending}"
+                content = bytes(opened.GetBuffer())
+                self.sums[name] = hashlib.sha256(content).hexdigest()[:32]
                 with open(os.path.join(self.folder, name), "xb") as to:
-                    to.write(bytes(opened.GetBuffer()))
+                    to.write(content)
         self.known[path] = name
         return name
 
@@ -82,8 +89,15 @@ class Materials:
         key = (str(material.GetPath()) if material else "", colors)
         if key not in self.known:
             self.known[key] = len(self.list)
-            self.list.append(self._read(material) if material else {"name": "Color", "color": {"value": list(colors)} if colors else {"points": True}, "roughness": {"value": 0.5}})
+            self._add(self._read(material) if material else {"name": "Color", "color": {"value": list(colors)} if colors else {"points": True}, "roughness": {"value": 0.5}})
         return self.known[key]
+
+    def _add(self, material):
+        """Two materials that look the same have the same id, whatever they are called and wherever their images are."""
+        look = {name: {**part, "image": self.textures.sums[part["image"]]} if isinstance(part, dict) and "image" in part else part
+                for name, part in material.items() if name not in ("path", "name")}
+        material["id"] = hashlib.sha256(json.dumps([LOOK, look], sort_keys=True).encode()).hexdigest()[:32]
+        self.list.append(material)
 
     def _read(self, material):
         path = str(material.GetPath())
@@ -117,11 +131,7 @@ class Materials:
         if limit > 0:
             result["cut"] = limit
         elif "opacity" in result and (result["opacity"].get("value") or 0) < 1:
-            self.missing.add(path, "Glass and other half transparent surfaces are shown solid, with holes where nothing is left of them", "approximated")
-            result["cut"] = 0.5
-            if "image" not in result["opacity"]:
-                result.pop("opacity")
-                result.pop("cut")
+            self.missing.add(path, "Light goes straight through its glass", "approximated")
         if self._plain(shader, names.get("clearcoat"), 0.0) > 0 or self._is_connected(shader, "clearcoat"):
             self.missing.add(path, "A clear coat isn't shown")
         if kind == "UsdPreviewSurface":

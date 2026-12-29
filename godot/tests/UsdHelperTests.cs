@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Pixapillars.Library;
 using Pixapillars.Usd;
 
 namespace Pixapillars.Tests;
@@ -127,15 +128,16 @@ public static class UsdHelperTests
 
     private const string Whole = """
         {"version":1,"file":"a.usda","up":"Z","meters":0.01,"frame":null,
-         "models":[{"name":"A","key":"k","low":[0,0,0],"high":[1,1,0],"surfaces":[{"material":0,"count":3,"triangles":1,"points":0,"normals":36,"corners":72,"places":84}]}],
-         "materials":[{"name":"Red","color":{"image":"image-1.png","channel":"rgb","scale":[1,1,1,1],"bias":[0,0,0,0],"space":"auto","wrap":["repeat","repeat"]},"roughness":{"value":0.5}}],
+         "models":[{"name":"A","key":"0123456789abcdef0123456789abcdef","low":[0,0,0],"high":[1,1,0],"points":3,"triangles":1,"materials":[0]}],
+         "materials":[{"id":"0123456789abcdef0123456789abcdef","name":"Red","color":{"image":"image-1.png","channel":"rgb","scale":[1,1,1,1],"bias":[0,0,0,0],"space":"auto","wrap":["repeat","repeat"]},"roughness":{"value":0.5}}],
          "objects":[{"path":"/A","name":"A","model":0,"place":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"size":2,"hidden":false,"parts":["/A"]}],
          "lights":[],"cameras":[],"missing":[]}
         """;
 
     private static Task Checks() => InFolderAsync(async folder =>
     {
-        await File.WriteAllBytesAsync(Path.Combine(folder, UsdFile.PointsName), new byte[108]);
+        var model = Path.Combine(folder, "0123456789abcdef0123456789abcdef.glb");
+        await File.WriteAllBytesAsync(model, new byte[8]);
         async Task<UsdFile> ReadAsync(string scene)
         {
             await File.WriteAllTextAsync(Path.Combine(folder, UsdFile.SceneName), scene);
@@ -146,8 +148,8 @@ public static class UsdHelperTests
         Check.Equal((2f, "image-1.png", 0.5f), (whole.Objects[0].Size, whole.Materials[0].Color!.Image, whole.Materials[0].Roughness!.Number), "what is in it");
         foreach (var (from, to) in new[]
         {
-            ("\"version\":1", "\"version\":2"), ("\"places\":84", "\"places\":85"), ("\"material\":0", "\"material\":1"), ("\"model\":0", "\"model\":-1"),
-            ("image-1.png", "../image.png"), ("\"size\":2", "\"size\":0"), ("\"count\":3", "\"count\":2000000000"), ("[1,1,0]", "[1,1]"), ("\"missing\":[]", "\"missing\":null"),
+            ("\"version\":1", "\"version\":2"), ("\"materials\":[0]", "\"materials\":[1]"), ("\"key\":\"0", "\"key\":\"../"), ("\"key\":\"0", "\"key\":\"1"), ("\"id\":\"0", "\"id\":\"G"), ("\"model\":0", "\"model\":-1"),
+            ("image-1.png", "../image.png"), ("\"size\":2", "\"size\":0"), ("\"triangles\":1", "\"triangles\":0"), ("[1,1,0]", "[1,1]"), ("\"missing\":[]", "\"missing\":null"),
             ("\"objects\":[{", "\"objects\":[null,{"), ("\"scale\":[1,1,1,1]", "\"scale\":[1]"), ("}],", "}"),
         })
         {
@@ -155,8 +157,8 @@ public static class UsdHelperTests
             await Check.Throws<UsdException>(() => ReadAsync(Whole.Replace(from, to, StringComparison.Ordinal)), to);
         }
 
-        File.Delete(Path.Combine(folder, UsdFile.PointsName));
-        await Check.Throws<UsdException>(() => ReadAsync(Whole), "no numbers");
+        File.Delete(model);
+        await Check.Throws<UsdException>(() => ReadAsync(Whole), "no shape");
     });
 
     private const string Room = """
@@ -215,12 +217,11 @@ public static class UsdHelperTests
         await Helper(python).RunAsync(["read", file, target], null, default);
         var scene = await UsdFile.ReadAsync(target, default);
         Check.Equal(("/Room/Board", "a room.usda"), (scene.Objects.Single().Path, scene.File), "the object");
-        var surface = scene.Models.Single().Surfaces.Single();
-        await using var points = File.OpenRead(Path.Combine(target, UsdFile.PointsName));
-        var corners = UsdFile.List<float>(points, surface.Points, surface.Count * 3);
-        Check.Equal((2f, 4), (corners.Max(), surface.Count), "its points");
+        var model = scene.Models.Single();
+        Check.Equal((2f, 1f, 4, 2), (model.High[0], model.High[1], model.Points, model.Triangles), "its shape");
+        Check.True(ModelFile.Check(Path.Combine(target, $"{model.Key}.glb")), "a whole GLB file");
         Check.Equal(3f, scene.Objects[0].Place[13], "how high it is");
-        Check.Equal(0.5f, scene.Materials[surface.Material].Color!.Color!.Value.X, "its color");
+        Check.Equal(0.5f, scene.Materials[model.Materials.Single()].Color!.Color!.Value.X, "its color");
         Check.True(MathF.Abs(scene.Lights.Single().Strength - 1) < 1e-4f, "a light");
         Check.Equal((48f, 2f), (scene.Cameras.Single().Lens, scene.Cameras[0].Aspect), "a camera");
         Check.Equal("/Room/Hair", scene.Missing.Single().Path, "what can't be shown");
