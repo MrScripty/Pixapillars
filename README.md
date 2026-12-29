@@ -33,6 +33,8 @@ You need:
 - Godot 4.6.2 with .NET support. `./launcher.sh --get-godot` downloads it into `redistributable/`, or name your own in `GODOT`.
 - A graphics card with Vulkan.
 - For videos and sounds, FFmpeg.
+- To open and edit USD files, OpenUSD: `./launcher.sh --get-usd` installs it into `redistributable/`, from PyPI and checked against
+  known sums. It needs Python 3.12 or later. Everything else works without it.
 - For color grading, [Crispen](https://github.com/MrScripty/Crispen): `cargo build --release -p crispen-rpc` in its folder.
   Pixapillars finds it in `../../creative-media/Crispen`, on the `PATH`, or where `PIXAPILLARS_CRISPEN` says. Everything
   else works without it.
@@ -407,7 +409,7 @@ Pumas doesn't report progress for images, so the time left is estimated from the
 [godot/scripts/README.md](godot/scripts/README.md).
 
 Run `./launcher.sh --hooks` once in a new clone. Commits are then checked for their message, layout, large files and secrets, and
-pushes also for a build and passing tests. GitHub does the same for every pull request, and checks that the app starts. It
+pushes also for a build and passing tests. GitHub does the same for every pull request, with OpenUSD, and checks that the app starts. It
 has no Crispen and no graphics card, so run the tests on your own computer too, and look at what you changed.
 
 The Figtree typeface is included under the [SIL Open Font License](godot/assets/fonts/OFL.txt).

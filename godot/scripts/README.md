@@ -10,6 +10,7 @@
 | `Passes/` | EXR files, masks as Cryptomatte, and pictures of passes to look at | nothing here |
 | `Scenes/` | What a scene is, its shots, lights and rules, mixing lights after rendering, time and keys, how looks combine, undo, presets, cutting out and blending images, writing USD, PDF and the arguments for videos | `Grading/` |
 | `Tracking/` | Statuses, notes, versions of shots, how two differ, which shot uses what, and their files | `Library/`, `Scenes/` |
+| `Usd/` | Running the program that reads and writes USD, and checking what it says | `Scenes/` |
 | `Agents/` | What agents can ask for and in which form, the MCP server, the socket to the open app, changes to scenes | `Tracking/`, `Scenes/` |
 | `Crawl/` | How the caterpillar walks, rides images and falls | `Library/` (the wall layout) |
 | `Ui/` | Design tokens and reusable controls | Godot |
@@ -149,6 +150,17 @@ engine, so a Godot type there breaks the build.
   them: there Crispen gets the ungraded picture and the whole grade.
 - A Crispen grade works on the numbers of the file as they are. The tables take sRGB, so the picture for a render is saved as
   sRGB in half floats too. In linear light the same grade would look different.
+
+## USD files
+
+- OpenUSD is C++ and Python, so it runs in a program of its own: `godot/usd/pixusd`, which `UsdHelper` starts once for each task. A file
+  that makes it crash doesn't end the app. It says one line of JSON for each thing, and its result is in files in a folder: `scene.json`
+  with what there is, and `points.bin` with all points. `UsdFile` checks both before anything is made of them.
+- The program never saves a file that it opened. What it changes to look at a pose is in the session layer.
+- One object of the app is one prim: a component, an instance or a single mesh. `reader.cut` decides that. Its shape is seen from the prim, so
+  that copies share it; what turns can't express, such as being mirrored or slanted, goes into the shape. See `places.split`.
+- Whatever isn't shown is added to `Missing` where it is noticed. Nothing is left out silently.
+- `launcher.sh --get-usd` installs what `godot/usd/requirements.txt` names, by its sums. A newer OpenUSD needs new sums there.
 
 ## Tracking
 

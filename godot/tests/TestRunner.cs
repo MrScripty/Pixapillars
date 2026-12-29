@@ -23,6 +23,7 @@ public static class TestRunner
             .Concat(GuideTests.All)
             .Concat(ModelFileTests.All)
             .Concat(UsdTests.All)
+            .Concat(UsdHelperTests.All)
             .Concat(PassTests.All)
             .Concat(GradingTests.All)
             .Concat(ReadingTests.All)
