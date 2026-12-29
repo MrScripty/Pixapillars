@@ -134,6 +134,8 @@ public static class TrackTests
         Other("a moved object", Two.With(piece => piece.Id == "a", piece => piece with { Placement = piece.Placement with { Size = 2 } }));
         Other("a look", Two with { Look = new Look { Gloss = 0.2f } });
         Other("the light", Two with { Light = Two.Light with { Sun = 1 } });
+        Check.Equal(PrintOf(Two, "1"), PrintOf(Two.With(piece => piece.Id == "l", piece => piece with { Lamp = piece.Lamp! with { Shine = Lamp.Unless(1, 1), Falloff = Lamp.Unless(Lamp.UsualFalloff, Lamp.UsualFalloff) } }), "1"), "a lamp that is set back to the usual");
+        Other("a lamp's shadow", Two.With(piece => piece.Id == "l", piece => piece with { Lamp = piece.Lamp! with { Shadow = 0.5f } }));
         Other("a lamp", Two.With(piece => piece.Id == "l", piece => piece with { Lamp = piece.Lamp! with { Strength = 9 } }));
         Other("its view", Change(shot => shot with { View = shot.View with { Lens = 80 } }));
         Other("its length", Change(shot => shot with { Length = 10 }));
@@ -253,6 +255,17 @@ public static class TrackTests
         var hidden = SceneTests.Shape("c") with { Picture = new PictureName("w", "hidden"), Hidden = true };
         var scene = Two with { Pieces = [far, SceneTests.Shape("a") with { Picture = new PictureName("w", "near") }, hidden, LampPiece("l")] };
         Check.Equal("near True, far False", string.Join(", ", ShotUses.Of(scene, scene.Shots[0]).Select(use => $"{use.Picture.Image} {use.IsSeen}")), "scene");
+        var around = scene with
+        {
+            Light = scene.Light with { Behind = Backdrop.Picture, BackdropPicture = new PictureName("w", "behind") },
+            Pieces = [.. scene.Pieces, LampPiece("m") with { Lamp = Lamp.Default with { Picture = new PictureName("w", "thrown") } }, LampPiece("n") with { Lamp = Lamp.Default with { Strength = 0, Picture = new PictureName("w", "off") } }],
+        };
+        Check.Equal("behind far near thrown", string.Join(' ', ShotUses.Of(around, scene.Shots[0]).Select(use => use.Picture.Image).Order(StringComparer.Ordinal)), "the backdrop and what lamps shine with");
+        around = around with { Shots = around.Shots.Select((shot, index) => index == 0 ? shot.WithOwnLight(around, true) : shot).ToArray() };
+        var other = ShotUses.WithLights(around, picture => picture.Image == "far" ? picture : picture with { Image = picture.Image + "2" });
+        Check.Equal("a: near, b: far, c: hidden", string.Join(", ", other.Pieces.Where(piece => piece.Picture is not null).OrderBy(piece => piece.Id, StringComparer.Ordinal).Select(piece => $"{piece.Id}: {piece.Picture!.Image}")), "objects keep theirs");
+        Check.Equal("behind2 behind2 off2 off2 thrown2 thrown2", string.Join(' ', ShotUses.ByLights(other).Select(picture => picture.Image).Order(StringComparer.Ordinal)), "in the scene and in the shot with its own light");
+        Check.True(other.IsValid, "valid");
         Check.Equal(0, ShotUses.Of(scene, scene.Shots[0] with { Shows = ShotContent.Paper }).Count, "paper");
         return Task.CompletedTask;
     }
@@ -277,6 +290,7 @@ public static class TrackTests
         Says("new: c", Two with { Pieces = [.. Two.Pieces, SceneTests.Shape("c")] });
         Says("gone: b", Two with { Pieces = Two.Pieces.Where(piece => piece.Id != "b").ToArray() });
         Says("a: moved, another look", Two.With(piece => piece.Id == "a", piece => piece with { Placement = piece.Placement with { Size = 3 }, Look = new Look { Metal = 1 } }));
+        Says("l: shines differently", Two.With(piece => piece.Id == "l", piece => piece with { Lamp = piece.Lamp! with { Falloff = 2 } }));
         Says("l: shines differently", Two.With(piece => piece.Id == "l", piece => piece with { Lamp = piece.Lamp! with { Strength = 9 } }));
         return Task.CompletedTask;
 

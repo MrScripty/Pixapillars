@@ -13,14 +13,18 @@ public sealed partial class LookPanel : VBoxContainer
         "For everything in the scene, unless a group or an object has its own setting.",
         "For all objects of this group, unless one has its own setting.",
         "For the selected objects only.",
-        "For every object that is about certain words, also those you add later. An object's own look wins over it, and it wins over those of groups.",
+        "For every object that meets the conditions, also those you add later. An object's own look wins over it, and it wins over those of groups.",
     ];
+
+    private const string LightRule =
+        "For every light that meets the conditions. Brightness and color come on top of the lamp's own. In all else, what is set on the lamp wins.";
 
     private readonly SceneDesk _desk;
     private readonly PopoverLayer _popovers;
-    private readonly Segmented _reach = new("Change the look of", ("Everything", null), ("Group", null), ("Object", null), ("Rule", "Everything about certain words")) { Selected = 0 };
+    private readonly Segmented _reach = new("Change the look of", ("Everything", null), ("Group", null), ("Object", null), ("Rule", "Everything that meets conditions")) { Selected = 0 };
     private readonly Label _about = Layouts.Paragraph(string.Empty, 13);
     private readonly RuleFields _rule;
+    private readonly RuleLightFields _light;
     private readonly VBoxContainer _controls = new VBoxContainer().Gap(12);
     private readonly SliderSet<Look> _sliders;
     private readonly ColorField _paint;
@@ -54,6 +58,7 @@ public sealed partial class LookPanel : VBoxContainer
         _clear.Pressed += () => desk.ChangeLook(Reach, _ => Look.Unset);
 
         _rule = new RuleFields(desk, popovers);
+        _light = new RuleLightFields(desk, popovers);
         _controls.With(
             start,
             _paint,
@@ -63,7 +68,7 @@ public sealed partial class LookPanel : VBoxContainer
             Slider("Varnish", "A layer of clear varnish over everything.", (0, 1), look => look.Varnish, (look, value) => look with { Varnish = value }),
             Slider("Glow", "Light of its own, in its own colors.", (0, 8), look => look.Glow, (look, value) => look with { Glow = value }),
             Sections.Rows(4, copy, _paste, save, _clear));
-        this.Gap(12).With(_reach, _about, _rule, _controls);
+        this.Gap(12).With(_reach, _about, _rule, _light, _controls);
         _reach.Chosen += _ => Refresh();
         desk.Changed += Refresh;
         VisibilityChanged += Refresh;
@@ -95,10 +100,12 @@ public sealed partial class LookPanel : VBoxContainer
             _rule.Show();
         }
 
-        _controls.Visible = Reach switch { Reach.Group => group is not null, Reach.Rule => _desk.Rule is not null, _ => true };
+        _light.Visible = Reach == Reach.Rule && _desk.Rule?.Light is not null;
+        _light.Refresh();
+        _controls.Visible = Reach switch { Reach.Group => group is not null, Reach.Rule => _desk.Rule is { Light: null }, _ => true };
         _about.Text = Reach == Reach.Group
             ? group is null ? "This object isn't from a group of the project." : $"{group}: {char.ToLowerInvariant(Explanations[1][0])}{Explanations[1][1..]}"
-            : Explanations[_reach.Selected];
+            : _light.Visible ? LightRule : Explanations[_reach.Selected];
         var (own, wider) = (_desk.OwnLook(Reach), _desk.WiderLook(Reach));
         _sliders.Show(own, wider);
         var applies = own.Over(wider);

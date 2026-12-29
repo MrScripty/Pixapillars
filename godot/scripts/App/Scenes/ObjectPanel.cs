@@ -28,13 +28,17 @@ public sealed partial class ObjectPanel : VBoxContainer
     private readonly ImageFields _models;
     private readonly ColorField _lampColor;
     private readonly SliderSet<Lamp> _lampSet;
-    private readonly Segmented _lampKind = new("Kind of lamp", ("Bulb", "Shines in all directions"), ("Spot", "A cone of light"), ("Panel", "A lit rectangle with soft shadows. Its size and stretch are those of the panel."));
+    private readonly Segmented _lampKind = new("Kind of lamp", ("Bulb", "Shines in all directions"), ("Spot", "A cone of light"), ("Panel", "A lit rectangle with soft shadows. Its size and stretch are those of the panel."), ("Disc", "A lit circle with soft shadows"), ("Tube", "A lit tube, such as a neon lamp"));
     private readonly Control _spot;
     private readonly UiButton _aim = new("Aim at the middle of the view", "target") { TooltipText = "Turns it to what the camera looks at" };
     private readonly LinkField _link;
+    private readonly UiButton _lampPicture = new("Choose image", "image");
+    private readonly UiButton _noPicture = new("Without image", null, ButtonKind.Quiet);
+    private readonly Label _aboutPicture = Layouts.Paragraph(string.Empty, 13);
 
-    public ObjectPanel(SceneDesk desk, SceneCanvas canvas, PopoverLayer popovers, ImageFields models, RedrawField redraw)
+    public ObjectPanel(Studio studio, SceneCanvas canvas, PopoverLayer popovers, ImageFields models, RedrawField redraw)
     {
+        var desk = studio.Desk;
         (_desk, _models) = (desk, models);
         _sizes = new SliderSet<Placement>((change, kind) => desk.ChangeSelected(piece => piece with { Placement = change(piece.Placement) }, kind), desk.Settle);
         _lampSet = new SliderSet<Lamp>((change, kind) => desk.ChangeSelected(piece => piece.Lamp is { } lamp ? piece with { Lamp = change(lamp) } : piece, kind), desk.Settle);
@@ -62,11 +66,19 @@ public sealed partial class ObjectPanel : VBoxContainer
         _lamp = new VBoxContainer().Gap(10).With(
             _lampKind,
             _lampColor,
-            _lampSet.Add("Strength", "How bright the lamp is.", (0, 40), 0.1, 1, lamp => lamp.Strength, (lamp, value) => lamp with { Strength = value }),
+            _lampSet.Add("Strength", "How bright the lamp is.", (0, Lamp.Strongest), 0.1, 1, lamp => lamp.Strength, (lamp, value) => lamp with { Strength = value }),
             _lampSet.Add("Reach", "How far its light goes.", (0.1, 20), 0.1, 1, lamp => lamp.Reach, (lamp, value) => lamp with { Reach = value }),
+            _lampSet.Add("Falloff", "How fast it fades with distance. Real light has 2; at 0 it is as bright everywhere up to its reach.", (0, Lamp.MostFalloff), 0.05, 2, lamp => lamp.Falloff ?? Lamp.UsualFalloff, (lamp, value) => lamp with { Falloff = Lamp.Unless(value, Lamp.UsualFalloff) }),
             _spot,
+            _lampSet.Add("Diffuse light", "How much of it surfaces scatter. At 0 it only shows in what shines.", (0, Lamp.MostShare), 0.01, 2, lamp => lamp.Diffuse ?? 1, (lamp, value) => lamp with { Diffuse = Lamp.Unless(value, 1) }),
+            _lampSet.Add("Shine", "How strong it shows in what shines.", (0, Lamp.MostShare), 0.01, 2, lamp => lamp.Shine ?? 1, (lamp, value) => lamp with { Shine = Lamp.Unless(value, 1) }),
+            _lampSet.Add("Shadows", "How dark its shadows are. At 0 it throws none.", (0, 1), 0.01, 2, lamp => lamp.Shadow ?? 1, (lamp, value) => lamp with { Shadow = Lamp.Unless(value, 1) }),
+            _aboutPicture,
+            Sections.Rows(2, _lampPicture, _noPicture),
             _link,
             _aim);
+        _lampPicture.Pressed += () => PictureMenu.Open(studio, popovers, _lampPicture, picture => ChangeLamp(lamp => lamp with { Picture = picture }));
+        _noPicture.Pressed += () => ChangeLamp(lamp => lamp with { Picture = null });
         _controls.With(
             new VBoxContainer().Gap(10).With(_several, _name),
             _image,
@@ -146,7 +158,16 @@ public sealed partial class ObjectPanel : VBoxContainer
             _lampSet.Show(lamp, Lamp.Of(lamp.Kind));
             _lampKind.Selected = (int)lamp.Kind;
             _spot.Visible = lamp.Kind == LampKind.Spot;
-            _aim.Visible = lamp.Kind != LampKind.Bulb;
+            _aim.Visible = !lamp.ShinesAround;
+            _noPicture.Visible = lamp.Picture is not null;
+            _lampPicture.Show(lamp.Picture is null ? "Choose image" : "Other image", "image", ButtonKind.Filled);
+            _aboutPicture.Text = lamp switch
+            {
+                { Picture: { } gone } when _desk.Find(gone) is null => "Its image is gone, so it shines without.",
+                { IsWide: true } => lamp.Picture is null ? "It can shine with the colors of an image." : "It shines with the colors of an image.",
+                { Kind: LampKind.Bulb } => lamp.Picture is null ? "It can throw a panorama around itself." : "It throws an image around itself.",
+                _ => lamp.Picture is null ? "It can throw an image, like a projector." : "It throws an image, like a projector.",
+            };
             _link.Show(lamp.Link);
         }
 
@@ -161,15 +182,17 @@ public sealed partial class ObjectPanel : VBoxContainer
         _models.Visible = _brush.Visible;
     }
 
-    /// <summary>Another kind of lamp in the same place. A panel is a real thing with a size; the others are small.</summary>
+    /// <summary>Another kind of lamp in the same place. Some are real things with a size; the others are small.</summary>
     private static Piece OfKind(Piece piece, Lamp lamp, LampKind kind) => piece with
     {
         Name = piece.Name == SceneDesk.NameOf(lamp.Kind) ? SceneDesk.NameOf(kind) : piece.Name,
         Lamp = lamp with { Kind = kind },
-        Placement = kind == LampKind.Panel ? piece.Placement with { Size = 1 }
-            : lamp.Kind == LampKind.Panel ? piece.Placement with { Size = 0.16f, Stretch = new Triple(1, 1, 1) }
-            : piece.Placement,
+        Placement = (lamp with { Kind = kind }).IsWide == lamp.IsWide ? piece.Placement
+            : lamp.IsWide ? piece.Placement with { Size = 0.16f, Stretch = new Triple(1, 1, 1) }
+            : piece.Placement with { Size = 1 },
     };
+
+    private void ChangeLamp(Func<Lamp, Lamp> change) => _desk.ChangeSelected(piece => piece.Lamp is { } lamp ? piece with { Lamp = change(lamp) } : piece);
 
     /// <summary>
     /// Lets three fields change one part of the placement. A typed number is the

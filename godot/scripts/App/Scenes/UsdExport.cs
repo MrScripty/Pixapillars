@@ -82,6 +82,11 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
             parts.Add("color corrections of surfaces");
         }
 
+        if (work.HasBeams)
+        {
+            parts.Add("some of what its lamps can do here, such as thrown images and another falloff");
+        }
+
         return parts.Count == 0 ? string.Empty : $" It is without {string.Join(" and ", parts)}.";
     }
 
@@ -112,7 +117,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
 
         var light = scene.Light;
         var floor = light.Floor && light.Behind is Backdrop.Color or Backdrop.Sky ? Linear(new Color(light.FloorColor)) : (System.Numerics.Vector3?)null;
-        var document = new UsdStage(name, scene.FrameShape.Aspect, objects, Lights(scene), Dome(work, light), cameras.Select(Camera).ToArray(), floor);
+        var document = new UsdStage(name, scene.FrameShape.Aspect, objects, Lights(work, scene.Lit(studio.Desk.TextOf)), Dome(work, light), cameras.Select(Camera).ToArray(), floor);
         await Task.Run(() =>
         {
             using var to = new StreamWriter(Path.Combine(work.Folder, $"{AssetExport.SafeName(name)}.usda"));
@@ -224,7 +229,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
         return ImageTexture.CreateFromImage(cut);
     }
 
-    private static UsdLight[] Lights(Scene scene)
+    private UsdLight[] Lights(Work work, Scene scene)
     {
         var lights = new List<UsdLight>();
         var main = scene.Light;
@@ -233,7 +238,11 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
             lights.Add(new UsdLight("Main light", UsdLightKind.Sun, Matrix(new Transform3D(SceneStage.SunTurn(main), Vector3.Zero)), Linear(SceneStage.SunColor(main)), main.Sun, main.Link)
             {
                 Size = Math.Max(0.5f, 2 * main.Softness * SceneStage.SunSize),
+                Diffuse = main.SunDiffuse ?? 1,
+                Specular = main.SunShine ?? 1,
+                HasShadow = main.SunShadow != 0,
             });
+            work.HasBeams |= main.SunShadow is > 0 and < 1;
         }
 
         foreach (var piece in scene.Pieces.Where(piece => piece is { Hidden: false, Lamp: not null }))
@@ -243,10 +252,18 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
             var body = SceneStage.PlaceOf(placement, box);
             var place = new Transform3D(SceneStage.TurnOf(placement) * SceneStage.Downward, body * box.GetCenter());
             var scale = placement.Size / Math.Max(box.Size.X, Math.Max(box.Size.Y, box.Size.Z));
-            lights.Add(new UsdLight(piece.Name, lamp.Kind == LampKind.Panel ? UsdLightKind.Rectangle : UsdLightKind.Ball, Matrix(place), Linear(new Color(lamp.Color)), lamp.Strength, lamp.Link)
+            var picture = lamp.Picture is { } name && studio.Desk.Find(name) is { } image ? studio.Store.ImagePath(image.Wall, image) : null;
+            var kind = lamp.Kind switch { LampKind.Panel => UsdLightKind.Rectangle, LampKind.Disc => UsdLightKind.Disc, LampKind.Tube => UsdLightKind.Tube, _ => UsdLightKind.Ball };
+            var isShown = kind == UsdLightKind.Rectangle && File.Exists(picture);
+            work.HasBeams |= lamp.Falloff is not null || lamp.Shadow is > 0 and < 1 || (picture is not null && !isShown);
+            lights.Add(new UsdLight(piece.Name, kind, Matrix(place), Linear(new Color(lamp.Color)), lamp.Strength, lamp.Link)
             {
                 Size = SceneStage.LampSize / 2 * scale,
-                Sides = new System.Numerics.Vector2(placement.Stretch.X, placement.Stretch.Z) * scale,
+                Sides = new System.Numerics.Vector2(placement.Stretch.X, placement.Stretch.Z * (lamp.Kind == LampKind.Tube ? SceneStage.TubeWidth : 1)) * scale,
+                File = isShown ? work.Copy(picture!) : null,
+                Diffuse = lamp.Diffuse ?? 1,
+                Specular = lamp.Shine ?? 1,
+                HasShadow = lamp.Shadow != 0,
                 Cone = lamp.Kind == LampKind.Spot ? lamp.Cone : null,
                 Edge = lamp.Edge,
             });
@@ -265,7 +282,7 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
 
         if (light is { Surround: { } around, Behind: not Backdrop.Sky } && File.Exists(studio.Surrounds.PathOf(around)))
         {
-            return new UsdDome(work.Copy(studio.Surrounds.PathOf(around)), light.Surroundings, light.SurroundTurn);
+            return new UsdDome(work.Copy(studio.Surrounds.PathOf(around)), light.Surroundings, light.SurroundTurn) { Color = Linear(new Color(light.SurroundColor ?? LightGain.White)) };
         }
 
         using var sky = stage.DrawSky(SkySize);
@@ -314,6 +331,9 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
         public HashSet<string> Lost { get; } = new(StringComparer.Ordinal);
 
         public bool HasGrades { get; set; }
+
+        /// <summary>Whether a lamp does something that USD has no word for.</summary>
+        public bool HasBeams { get; set; }
 
         /// <summary>A file name nothing else has, without its ending.</summary>
         public string Name(string wanted)

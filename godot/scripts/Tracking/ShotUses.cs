@@ -22,16 +22,34 @@ public static class ShotUses
     /// <summary>What exactly is approved of an asset: one image with one 3D model.</summary>
     public static string PrintOf(GalleryImage image) => image.Shape is { } shape ? $"{image.Id} {shape.File}" : image.Id;
 
+    /// <summary>Every image that a scene or one of its shots uses, some more than once.</summary>
+    public static IEnumerable<PictureName> In(Scene scene) => scene.Pieces.Select(piece => piece.Picture).Concat(ByLights(scene)).OfType<PictureName>();
+
+    /// <summary>The images behind a scene and those its lamps shine with, also where a shot has its own light.</summary>
+    public static IEnumerable<PictureName> ByLights(Scene scene) => scene.Pieces.Select(piece => piece.Lamp?.Picture).Append(scene.Light.BackdropPicture)
+        .Concat(scene.Shots.Select(shot => shot.Light).OfType<ShotLight>().SelectMany(light => light.Lamps.Values.Select(state => state.Lamp.Picture).Append(light.Light.BackdropPicture)))
+        .OfType<PictureName>();
+
+    /// <summary>The scene with other images behind it and in its lamps.</summary>
+    public static Scene WithLights(Scene scene, Func<PictureName, PictureName> other)
+    {
+        return scene.With(piece => piece.Lamp?.Picture is not null, piece => piece with { Lamp = Of(piece.Lamp!) }) with
+        {
+            Light = Behind(scene.Light),
+            Shots = scene.Shots.Select(shot => shot.Light is { } light
+                ? shot with { Light = new ShotLight(Behind(light.Light), light.Lamps.ToDictionary(pair => pair.Key, pair => pair.Value with { Lamp = Of(pair.Value.Lamp) })) }
+                : shot).ToArray(),
+        };
+
+        Lamp Of(Lamp lamp) => lamp.Picture is { } picture ? lamp with { Picture = other(picture) } : lamp;
+        Lighting Behind(Lighting light) => light.BackdropPicture is { } picture ? light with { BackdropPicture = other(picture) } : light;
+    }
+
     /// <summary>Each image once, those in the picture first.</summary>
     public static IReadOnlyList<ShotUse> Of(Scene scene, Shot shot)
     {
         var alone = ShotStill.Of(scene, shot);
         var pieces = alone.Pieces.Where(piece => piece.Picture is not null).ToArray();
-        if (pieces.Length == 0)
-        {
-            return [];
-        }
-
         shot = alone.Shots[0];
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var frame in Moments(shot))
@@ -49,7 +67,22 @@ public static class ShotUses
 
         return pieces.GroupBy(piece => piece.Picture!)
             .Select(same => new ShotUse(same.Key, same.First().Name, same.Any(piece => seen.Contains(piece.Id))))
+            .Concat(Around(alone)).GroupBy(use => use.Picture).Select(same => same.OrderByDescending(use => use.IsSeen).First())
             .OrderByDescending(use => use.IsSeen).ToArray();
+    }
+
+    /// <summary>Images that aren't objects: the backdrop, and what lamps shine with, which can be seen wherever their light falls.</summary>
+    private static IEnumerable<ShotUse> Around(Scene alone)
+    {
+        if (alone.Light is { Behind: Backdrop.Picture, BackdropPicture: { } backdrop })
+        {
+            yield return new ShotUse(backdrop, "Backdrop", true);
+        }
+
+        foreach (var piece in alone.Pieces.Where(piece => piece.Lamp is { Picture: not null, Strength: > 0 }))
+        {
+            yield return new ShotUse(piece.Lamp!.Picture!, piece.Name, true);
+        }
     }
 
     /// <summary>The frames to look at: those with keys, and enough between them.</summary>

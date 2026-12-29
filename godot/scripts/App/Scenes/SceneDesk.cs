@@ -795,10 +795,11 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
         var (place, size) = kind switch
         {
             LampKind.Spot => (target + new Triple(1.4f, 1.8f, 1.2f), 0.16f),
-            LampKind.Panel => (target + new Triple(-1.3f, 1.4f, 1), 1f),
+            LampKind.Panel or LampKind.Disc => (target + new Triple(-1.3f, 1.4f, 1), 1f),
+            LampKind.Tube => (target + new Triple(0, 1.3f, 0.6f), 1f),
             _ => (target + new Triple(0.8f, 0.9f, 0.8f), 0.1f),
         };
-        AddPieces([new Piece(NewId(), NameOf(kind), PieceKind.Lamp, new Placement(place, kind == LampKind.Bulb ? default : Aim.From(place, target), size)) { Lamp = Lamp.Of(kind) }]);
+        AddPieces([new Piece(NewId(), NameOf(kind), PieceKind.Lamp, new Placement(place, Lamp.Of(kind).ShinesAround ? default : Aim.From(place, target), size)) { Lamp = Lamp.Of(kind) }]);
     }
 
     /// <summary>What a lamp is called until the user names it.</summary>
@@ -924,9 +925,16 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
             .Take(Pixapillars.Scenes.Scene.MostRules - scene.Rules.Count)],
     });
 
-    /// <summary>The objects a rule is about.</summary>
-    public IReadOnlyList<Piece> Matches(LookRule rule) =>
-        Scene?.Pieces.Where(piece => piece.Kind != PieceKind.Lamp && rule.Matches(TextOf(piece))).ToArray() ?? [];
+    /// <summary>The objects a rule is about, or the lamps.</summary>
+    public IReadOnlyList<Piece> Matches(LookRule rule) => Scene?.About(rule, TextOf) ?? [];
+
+    public void ChangeRuleLight(Func<LightChange, LightChange> change, string? kind = null)
+    {
+        if (Rule is { Id: var id })
+        {
+            ChangeRule(id, rule => rule with { Light = change(rule.Light ?? LightChange.None) }, kind is null ? null : $"rule light {kind}");
+        }
+    }
 
     public void ChangeLight(Func<Lighting, Lighting> change, string? kind = null) =>
         Change(scene => scene with { Light = change(scene.Light) }, kind is null ? null : $"light {kind}");

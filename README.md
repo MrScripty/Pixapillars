@@ -139,12 +139,20 @@ The images of the project's groups, or those on the wall, are at the bottom: cli
   everything, for a group, for one object or by a rule. The closest setting wins, and what isn't set comes from the wider
   one, so a change to a group reaches all its objects but leaves alone what you set for one of them. **Save** keeps a look for all
   scenes of the project, **Copy** and **Paste** move it to other objects.
-- **Rule**, in the Look panel, gives a look to every object that is about certain words, such as "teapot", also to those you
-  add later. It can look at names, groups, prompts and labels. A rule wins over groups, and an object's own look over rules.
+- **Rule**, in the Look panel, gives a look to every object that meets certain conditions, also to those you add later. A
+  condition looks for words, such as "teapot", in names, groups, prompts and labels, or at the kind of object. **Add condition**
+  adds up to nine more. All of them have to be met or any of them, and each can ask that the words are not there, as in "rim, but
+  not top". A rule wins over groups, and an object's own look over rules.
+- A rule for **Lights** changes the lamps and the main light that meet its conditions: brightness and color on top of what they
+  have, and diffuse light, shine, shadow and falloff where nothing is set on the lamp itself. It can also turn them off. The
+  settings of the lamps stay as they are, so switching the rule off brings the light back. Agents see rules but can't change them.
 - **Light** has ready-made setups, the main light, bounced light, and what is behind: a color, a sky, one of your images or
   a panorama. **Light from around** takes a panorama (HDR, EXR or an image twice as wide as high) and lights the scene with
-  it. **Add lamp** puts bulbs, spots and panels in the scene; a larger panel makes softer shadows. The button **Lights
-  everything** of each light limits it to some objects, or leaves some out.
+  it. The button **Lights everything** of each light limits it to some objects, or leaves some out.
+- **Add lamp** puts bulbs, spots, panels, discs and tubes in the scene. The larger a lamp, the softer its shadows. Besides
+  color, strength and reach each has a **Falloff**, and **Diffuse light**, **Shine** and **Shadows** on their own, so a lamp can
+  give a kettle a highlight and light nothing else, or fill a scene without a shadow. The main light has these three too.
+  **Choose image** has a spot throw an image like a projector, a bulb throw a panorama around itself, and a larger lamp shine with the image's colors.
 - **Color** grades with Crispen: the finished picture, or only the surfaces of a group or an object. Detail, sharpness, mist
   and film grain show in the rendered image only.
 
@@ -271,11 +279,12 @@ Cryptomatte node that is set to Image to pick objects.
 
 - The pictures of the lights add up to the whole. For half of all pixels the sum is exact to about 0.2 %, and for 99 of 100
   to about 1 % without bounced light and 3 to 8 % with it. Shiny metal mirrors bounced light less exactly, and single pixels can be further off.
-- The engine has room for the shadows of about 40 bulbs at once. With more, some throw none in the whole picture but do in their own,
-  so the sum differs there. With 60 bulbs, 1 of 100 pixels was off by 17 % or more.
+- The shadows of all lamps share one picture, so they are coarser with more than about 30 bulbs, and coarser still with more than 90. With 60
+  bulbs, 99 of 100 pixels were exact to 4 %.
 - The main light's shadow on a floor that only catches shadows is part of "Background and glow", since that floor shows the picture behind it.
   The sun in the sky belongs there too, and its light to the surroundings.
 - Depth isn't smoothed at edges, on purpose. Depth, normals, masks and base color are sharp also where the image is out of focus; the light is blurred like the image.
+- Reflections that are more than 32 times as bright as white are held there, or single white dots would be left of them.
 - They show the scene without its glow and color grade, without what is drawn on a shot, and without its fades. A shot that
   shows an image or a video has none.
 - A floor that only catches shadows has depth, normals and a mask, but no color.
@@ -286,9 +295,25 @@ it should look like, how close it has to stay to the render, and how many versio
 compare the two. The mouse wheel makes a rendered image smaller, or larger down to its pixels; drag with the middle or right button to move
 it, and press **0** to fit the window again. Image models can't be told how much to change, so "Exact" is a request in words and not a guarantee.
 
+**Mix lights**, above an image that was rendered with a picture for each light, is a mixing desk for them. Give each light another brightness and
+color, turn it off or look at it alone, and the image follows at once, without rendering again. **Save image** keeps the mix as another
+image beside the render. **Apply to scene** gives the lights of the scene, or of the shot, the same brightness and color; rendered
+again, 99 of 100 pixels were the same to 3 %. It can be undone there, and doing it twice changes nothing more. **Reset all** and
+**Apply to scene** take it back as well, except for lights you changed in the scene since.
+
+- Rendering takes about as long for each light as for the image; 60 lamps at 1920 pixels took six minutes. It says which light it is at.
+- "Background and glow" can only be changed in the image: what is behind the scene and what shines by itself have no light of their own in it.
+- Where a light can't be as bright in the scene, it gets as bright as it can, and the app says so.
+- It works for the images rendered last, not for videos, for older files or for what an image model painted over; that shows the render's lights.
+- Glow from just outside the image is missing at its edges.
+
+Some things about lights are as far as the engine goes. The main light can't throw an image. Shadows can be made lighter, but not colored.
+In the view a large lamp is a small one with blurred shadows until the view rests; only then, and in rendered images, light comes from all over it.
+Shiny objects show a large lamp as a soft highlight, not as a sharp reflection. Bounced light follows the diffuse light of a lamp, and ignores its shine.
+
 **Export scene as USD** writes the scene for Blender, Houdini or Katana into `gallery/exports/`: objects, materials, lights with
-what they fall on, and all cameras. A shot with its own light or looks gets a file of its own. Color grades aren't
-included. Blender 5.0 shows the main light four times too strong; divide its strength by 4 there.
+what they fall on, and all cameras. A shot with its own light or looks gets a file of its own. Color grades,
+images that bulbs, spots, discs and tubes shine with, falloff and half-transparent shadows aren't included, since USD has no words for them. Blender 5.0 shows the main light four times too strong; divide its strength by 4 there.
 
 ### Sort
 

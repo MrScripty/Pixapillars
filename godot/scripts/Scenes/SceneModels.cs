@@ -166,6 +166,9 @@ public enum Backdrop
 /// <summary>The light of a scene and what is around it.</summary>
 public sealed record Lighting
 {
+    public const float StrongestSun = 8;
+    public const float StrongestSurroundings = 4;
+
     /// <summary>Where the main light comes from, in degrees around the scene and above the floor.</summary>
     public float SunTurn { get; init; } = -40;
 
@@ -181,6 +184,18 @@ public sealed record Lighting
 
     /// <summary>Which objects the main light falls on.</summary>
     public LightLink Link { get; init; } = LightLink.Everything;
+
+    /// <summary>A color that the light of its warmth goes through, or null for none.</summary>
+    public string? SunColor { get; init; }
+
+    /// <summary>How much of the main light surfaces scatter, or null for all of it.</summary>
+    public float? SunDiffuse { get; init; }
+
+    /// <summary>How strong the main light shows in what shines, or null for as strong as it is.</summary>
+    public float? SunShine { get; init; }
+
+    /// <summary>How dark the shadows of the main light are, or null for as dark as they get.</summary>
+    public float? SunShadow { get; init; }
 
     /// <summary>
     /// A number that never did anything. It is kept as it is, and in this place, because the fingerprint of what someone
@@ -199,6 +214,9 @@ public sealed record Lighting
     /// <summary>The same as it is written: null for 1, as in all scenes from before it was there.</summary>
     [JsonPropertyName("surroundings")]
     public float? SurroundingsSet { get; init; }
+
+    /// <summary>A color that the light from all around goes through, or null for none.</summary>
+    public string? SurroundColor { get; init; }
 
     /// <summary>The file of the panorama whose light comes from all around and which shiny things mirror, or null for a plain studio.</summary>
     public string? Surround { get; init; }
@@ -232,11 +250,12 @@ public sealed record Lighting
     public bool ExactColors { get; init; }
 
     [JsonIgnore]
-    public bool IsValid => Sound.Within(SunTurn, -360, 360) && Sound.Within(SunHeight, 0, 90) && Sound.Within(Sun, 0, 8)
-        && Sound.Within(Warmth, 1500, 15000) && Sound.Within(Softness, 0, 1) && Sound.Within(Fill, 0, 4) && Sound.Within(Surroundings, 0, 4)
+    public bool IsValid => Sound.Within(SunTurn, -360, 360) && Sound.Within(SunHeight, 0, 90) && Sound.Within(Sun, 0, StrongestSun)
+        && Sound.Within(Warmth, 1500, 15000) && Sound.Within(Softness, 0, 1) && Sound.Within(Fill, 0, 4) && Sound.Within(Surroundings, 0, StrongestSurroundings)
         && Enum.IsDefined(Behind) && Sound.IsColor(BackdropColor) && Sound.IsColor(FloorColor)
         && (Behind != Backdrop.Picture || BackdropPicture is not null)
         && BackdropPicture is null or { Wall.Length: > 0, Image.Length: > 0 }
+        && Lamp.AreShares(SunDiffuse, SunShine, SunShadow) && (SunColor is null || Sound.IsColor(SunColor)) && (SurroundColor is null || Sound.IsColor(SurroundColor))
         && Link is { IsValid: true } && Sound.Within(SurroundTurn, -360, 360) && Sound.Within(Bounce, 0, 2)
         && (Surround is null ? Behind != Backdrop.Surround : Sound.IsFileName(Surround))
         && Sound.Within(FloorShine, 0, 1) && Sound.Within(Bloom, 0, 1) && Sound.Within(Exposure, -4, 4);
@@ -403,9 +422,33 @@ public sealed record Scene(string Id, string Name, DateTimeOffset CreatedAt)
             return look;
         }
 
-        var text = textOf?.Invoke(piece) ?? new PieceText(piece.Name);
-        return Rules.Reverse().Where(rule => rule.Matches(text)).Aggregate(look, (wider, rule) => rule.Look.Over(wider));
+        var text = TextOf(piece, textOf);
+        return Rules.Reverse().Where(rule => rule.Light is null && rule.Matches(text)).Aggregate(look, (wider, rule) => rule.Look.Over(wider));
     }
+
+    /// <summary>The scene with its lights as rules make them. Everything that shows or measures light needs this one, and everything that changes the scene the other.</summary>
+    /// <param name="textOf">What is written about an object. Without it, rules know only its name and kind.</param>
+    public Scene Lit(Func<Piece, PieceText>? textOf = null)
+    {
+        var rules = Rules.Where(rule => rule is { Light: not null, IsOff: false }).Reverse().ToArray();
+        if (rules.Length == 0)
+        {
+            return this;
+        }
+
+        return With(piece => piece.Lamp is not null, piece => For(TextOf(piece, textOf)) is var change && change == LightChange.None ? piece : piece with { Lamp = change.Of(piece.Lamp!) }) with
+        {
+            Light = For(LookRule.MainLight) is var main && main == LightChange.None ? Light : main.Of(Light),
+        };
+
+        LightChange For(PieceText text) => rules.Where(rule => rule.Matches(text)).Aggregate(LightChange.None, (wider, rule) => rule.Light!.Over(wider));
+    }
+
+    private static PieceText TextOf(Piece piece, Func<Piece, PieceText>? textOf) => (textOf?.Invoke(piece) ?? new PieceText(piece.Name)) with { Kind = PieceText.KindOf(piece) };
+
+    /// <summary>The objects a rule is about, or the lamps.</summary>
+    public IReadOnlyList<Piece> About(LookRule rule, Func<Piece, PieceText>? textOf = null) =>
+        Pieces.Where(piece => (piece.Lamp is not null) == (rule.Light is not null) && rule.Matches(TextOf(piece, textOf))).ToArray();
 
     public Scene With(Func<Piece, bool> which, Func<Piece, Piece> change) =>
         this with { Pieces = Pieces.Select(piece => which(piece) ? change(piece) : piece).ToArray() };

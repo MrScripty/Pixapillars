@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Godot;
 using Pixapillars.Passes;
+using Pixapillars.Scenes;
 
 namespace Pixapillars.App;
 
@@ -22,7 +23,8 @@ public sealed class PassMaker(SceneStage stage, SceneCanvas canvas, Func<string,
     /// <param name="path">The file. It is written under another name first.</param>
     /// <param name="looks">How often to look at each pixel for data.</param>
     /// <param name="cancel">Ends it early.</param>
-    public async Task SaveAsync(PassChoice choice, string path, int looks, CancellationToken cancel)
+    /// <param name="atLight">Is told which light is next, and of how many.</param>
+    public async Task SaveAsync(PassChoice choice, string path, int looks, CancellationToken cancel, Action<int, int>? atLight = null)
     {
         var size = stage.FrameSize;
         var channels = new List<ExrChannel>();
@@ -42,10 +44,13 @@ public sealed class PassMaker(SceneStage stage, SceneCanvas canvas, Func<string,
             channels.AddRange(Color(string.Empty, await LightAsync(new float[size.X * size.Y * PixelStore.Parts], cancel), size.X, ExrKind.Half));
             if (choice.Lights)
             {
+                notes[MixNotes.Name] = stage.MixNotes(PassNames.Plain).Write();
                 var store = lights = new PixelStore(path + ".lights", size.X, size.Y);
                 var light = new float[size.X * size.Y * PixelStore.Parts];
-                foreach (var part in stage.LightParts(PassNames.Plain))
+                var parts = stage.LightParts(PassNames.Plain);
+                foreach (var (part, index) in parts.Select((part, index) => (part, index)))
                 {
+                    atLight?.Invoke(index + 1, parts.Count);
                     stage.Only = part;
                     await LightAsync(light, cancel);
                     var number = await Task.Run(() => store.Add(light), cancel);

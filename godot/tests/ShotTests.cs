@@ -1,5 +1,6 @@
 using Pixapillars.Grading;
 using Pixapillars.Scenes;
+using Pixapillars.Tracking;
 
 namespace Pixapillars.Tests;
 
@@ -9,6 +10,9 @@ public static class ShotTests
     public static IEnumerable<(string, Func<Task>)> All =>
     [
         ("a rule finds the words of an object", RuleWords),
+        ("a rule can have several conditions, all or any of which must be met", RuleConditions),
+        ("rules change lights without changing what is set on them", RulesLight),
+        ("rules from before keep their written form and fingerprint", OldRules),
         ("a rule comes between an object's own look and its group's", RuleCascade),
         ("a new object follows the rules at once", RuleForNewObject),
         ("a light falls only on what it is linked to", Links),
@@ -52,6 +56,73 @@ public static class ShotTests
         return Task.CompletedTask;
 
         static LookRule Rule(string words) => new("r", words, Look.Unset);
+    }
+
+    private static Task RuleConditions()
+    {
+        var teapot = new PieceText("Old teapot", "Kitchen", null, ["ceramic"]) { Kind = "3D model object" };
+        var picture = new PieceText("Teapot sketch", "Drawings") { Kind = "image object" };
+        var rule = new LookRule("r", "teapot", Look.Unset).With([new RuleTest("teapot"), new RuleTest("model", RuleField.Kind)]);
+        Check.Equal((true, false), (rule.Matches(teapot), rule.Matches(picture)), "all");
+        Check.Equal((true, true), With(rule with { TakesAny = true }), "any");
+        Check.Equal((false, true), With(rule.With([new RuleTest("teapot"), new RuleTest("kitchen", RuleField.Group, true)])), "not");
+        Check.Equal((true, false), With(rule.With([new RuleTest("sketch", RuleField.Name, true)])), "only a not");
+        Check.Equal((true, true), With(rule.With([new RuleTest("teapot"), new RuleTest(" , ")])), "empty ones are passed over");
+        Check.Equal((false, false), With(rule.With([new RuleTest(string.Empty, IsNot: true)])), "nothing asked, nothing found");
+        Check.True(!rule.With([new RuleTest("model")]).Matches(teapot), "the kind must be asked for");
+        Check.Equal("teapot and not kitchen", rule.With([new RuleTest("teapot"), new RuleTest("kitchen", RuleField.Group, true)]).Title, "title");
+        Check.True(rule.With([.. Enumerable.Repeat(new RuleTest("a"), LookRule.MostTests)]).IsValid, "most");
+        Check.True(!rule.With([.. Enumerable.Repeat(new RuleTest("a"), LookRule.MostTests + 1)]).IsValid, "too many");
+        Check.Equal(rule, rule.With([.. rule.Tests]), "same tests, same rule");
+        return Task.CompletedTask;
+
+        (bool, bool) With(LookRule rule) => (rule.Matches(teapot), rule.Matches(picture));
+    }
+
+    private static Task RulesLight()
+    {
+        var spot = LampPiece("Rim left", Lamp.Of(LampKind.Spot) with { Strength = 2, Color = "ffffff" });
+        var other = LampPiece("Rim right", Lamp.Of(LampKind.Panel) with { Strength = 30, Color = "ffffff", Shadow = 0.5f });
+        var key = LampPiece("Key", Lamp.Of(LampKind.Spot) with { Strength = 2 });
+        var scene = Two with
+        {
+            Pieces = [.. Two.Pieces, spot, other, key],
+            Light = Two.Light with { Sun = 1 },
+            Rules =
+            [
+                new LookRule("1", "left", Look.Unset) { Light = new LightChange { Brightness = 3 } },
+                new LookRule("2", "rim", Look.Unset) { Light = new LightChange { Brightness = 2, Color = "ff0000", Shadow = 0, Falloff = Lamp.UsualFalloff } },
+                new LookRule("3", "main", Look.Unset) { Where = RuleField.Kind, Light = new LightChange { TurnsOff = true } },
+                new LookRule("4", "a", new Look { Gloss = 0.5f }),
+            ],
+        };
+        Check.True(scene.IsValid, "valid");
+        var lit = scene.Lit();
+        Check.Equal((6f, "ff0000", 0f), Of("Rim left"), "the first rule that sets something wins, and the rest is filled in");
+        Check.Equal((60f, "ff0000", 0.5f), Of("Rim right"), "what is set on the lamp wins");
+        Check.True(lit.Find("Rim left")!.Lamp!.Falloff is null, "the usual isn't written");
+        Check.True(ReferenceEquals(key, lit.Find("Key")), "others are left alone");
+        Check.Equal(0f, lit.Light.Sun, "main light");
+        Check.Equal("Rim left, Rim right", string.Join(", ", scene.About(scene.Rules[1]).Select(piece => piece.Name)), "lamps only");
+        Check.Equal(2f, scene.Find("Rim left")!.Lamp!.Strength, "the scene stays as it is");
+        Check.True(!(scene with { Rules = [new LookRule("1", "a", Look.Unset) { Light = new LightChange { Brightness = 5 } }] }).IsValid, "too bright");
+
+        // A mix counts from the lamp itself, since the rule is asked again afterwards.
+        var notes = MixNotes.Of(scene);
+        Check.Equal("4, 2, 30, 2", string.Join(", ", notes.Lights.Where(light => light.Lamp is not null).Select(light => $"{light.Strength:0.#}")), "notes");
+        var (mixed, count, _) = notes.Apply(scene, LightMix.Usual.With("Rim left", _ => new LightGain(0.5f, LightGain.White, false)));
+        Check.Equal((1, 3f), (count, mixed.Lit().Find("Rim left")!.Lamp!.Strength), "half of what was seen");
+        return Task.CompletedTask;
+
+        (float, string, float?) Of(string name) => lit.Find(name)!.Lamp is { } lamp ? (lamp.Strength, lamp.Color, lamp.Shadow) : default;
+    }
+
+    private static Task OldRules()
+    {
+        // Taken from the version before rules had more than one condition.
+        var scene = Two with { Rules = [new LookRule("r", "a, b c", new Look { Gloss = 0.25f }) { Where = RuleField.Name }, new LookRule("s", "b", Look.Unset) { IsOff = true }] };
+        Check.Equal("414cc2db7fb02b2da447880587cdc974", ShotStill.Print(scene, scene.Shots[0]), "an approved shot stays approved");
+        return Task.CompletedTask;
     }
 
     private static Task RuleCascade()

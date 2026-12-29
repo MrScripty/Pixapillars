@@ -20,6 +20,10 @@ public static class SceneTests
         ("a scene from before stretching is not stretched", OldPlacement),
         ("a scene whose surroundings had no strength yet is lit as it was", OldSurroundings),
         ("the light of a scene has a part for each light", LightHasParts),
+        ("a picture says how its lights were", MixIsWritten),
+        ("a mix changes, turns off or singles out lights", MixCounts),
+        ("a mix is given to the lights of the scene", MixIsApplied),
+        ("a mix for a shot with its own light stays there", MixStaysInShot),
         ("undo leaves the camera where it is", UndoKeepsCamera),
         ("a change that makes a scene invalid is refused", RefusesInvalid),
         ("every preset is valid", PresetsAreValid),
@@ -55,6 +59,75 @@ public static class SceneTests
         Check.Equal("Main light|Key|Key 2|Main light 2|Surroundings|Background and glow", string.Join('|', LightPart.Of(scene).Select(part => part.Name)), "what shines");
         Check.Equal("l m n", string.Join(' ', LightPart.Of(scene).Select(part => part.Lamp).OfType<string>()), "lamps are known by the object");
         Check.Equal("Background and glow", string.Join('|', LightPart.Of(Empty with { Light = new Lighting { Sun = 0, Surroundings = 0 } }).Select(part => part.Name)), "in the dark");
+        return Task.CompletedTask;
+    }
+
+    private static Scene Lit => Empty with
+    {
+        Pieces = [new("l", "Key", PieceKind.Lamp, new Placement(default, default, 0.2f)) { Lamp = Lamp.Default with { Strength = 5, Color = "ff8000" } }, Shape("a")],
+        Light = new Lighting { Sun = 2, Bloom = 0.5f },
+        Shots = [new Shot("s", "One", Viewpoint.Default), new Shot("t", "Two", Viewpoint.Default)],
+    };
+
+    private static Task MixIsWritten()
+    {
+        var notes = MixNotes.Of(Lit with { OpenShot = "s" }, name => name);
+        Check.Equal("Main light 2 ffffff|Key 5 ff8000|Surroundings 1 ffffff|Background and glow 1 ffffff", string.Join('|', notes.Lights.Select(light => $"{light.Name} {light.Strength} {light.Color}")), "the lights as they were");
+        var read = MixNotes.Read(new Dictionary<string, string> { [MixNotes.Name] = notes.Write() })!;
+        Check.Equal((notes.Scene, "s", 0.5f, notes.Write()), (read.Scene, read.Shot, read.Bloom, read.Write()), "back");
+        Check.True(MixNotes.Read(new Dictionary<string, string>()) is null, "none");
+        foreach (var wrong in new[] { "", "{}", "[1]", notes.Write().Replace("\"version\":1", "\"version\":2"), notes.Write().Replace("ff8000", "orange"), notes.Write().Replace("\"Key\"", "\"Main light\"") })
+        {
+            Check.True(MixNotes.Read(new Dictionary<string, string> { [MixNotes.Name] = wrong }) is null, wrong);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static Task MixCounts()
+    {
+        var mix = LightMix.Usual.With("Key", gain => gain with { Brightness = 2, Color = "ff0000" }).With("Sun", gain => gain with { IsOff = true });
+        Check.Equal((2f, 0f, 0f), mix.Counted("Key").Factor, "brighter and red");
+        Check.Equal((0f, 0f, 0f), mix.Counted("Sun").Factor, "off");
+        Check.Equal((1f, 1f, 1f), mix.Counted("Other").Factor, "as it was");
+        Check.Equal((0f, 0f, 0f), (mix with { Alone = "Key" }).Counted("Other").Factor, "one alone");
+        Check.True(mix.With("Key", _ => LightGain.Usual).With("Sun", _ => LightGain.Usual).IsUsual, "all back");
+        return Task.CompletedTask;
+    }
+
+    private static Task MixIsApplied()
+    {
+        var notes = MixNotes.Of(Lit with { OpenShot = "s" });
+        var mix = LightMix.Usual.With("Main light", gain => gain with { Brightness = 0.5f, Color = "8080ff" }).With("Key", gain => gain with { Brightness = 3 }).With("Surroundings", gain => gain with { IsOff = true });
+        var (scene, count, left) = notes.Apply(Lit, mix);
+        Check.Equal((3, 0), (count, left.Count), "all of them");
+        Check.Equal((1f, "8080ff", 0f, 15f, "ff8000"), (scene.Light.Sun, scene.Light.SunColor, scene.Light.Surroundings, scene.Find("l")!.Lamp!.Strength, scene.Find("l")!.Lamp!.Color), "what they are now");
+        Check.Equal(scene.Light, notes.Apply(scene, mix).Scene.Light, "twice is once");
+        Check.Equal(15f, notes.Apply(scene, LightMix.Usual).Scene.Find("l")!.Lamp!.Strength, "what isn't mixed is left alone");
+        Check.Equal(5f, notes.Apply(scene, LightMix.Usual, mix).Scene.Find("l")!.Lamp!.Strength, "what an earlier mix changed goes back");
+        Check.Equal(Lit.Light, notes.Apply(scene, LightMix.Usual, mix).Scene.Light, "exactly");
+        var touched = scene.With(piece => piece.Id == "l", piece => piece with { Lamp = piece.Lamp! with { Strength = 7 } });
+        Check.Equal((2, 7f), notes.Apply(touched, LightMix.Usual, mix) is var back ? (back.Count, back.Scene.Find("l")!.Lamp!.Strength) : default, "but not what the user changed since");
+
+        // Together they give the same light: ff8000 is 1 and 0.216, and the filter lets through 0.216 of its red.
+        var filtered = notes.Apply(Lit, LightMix.Usual.With("Key", gain => gain with { Color = "80ff00" })).Scene.Find("l")!.Lamp!;
+        Check.Equal(("ffff00", 1.08f), (filtered.Color, MathF.Round(filtered.Strength, 2)), "a color as bright as it can be");
+
+        var much = notes.Apply(Lit with { Light = Lit.Light }, LightMix.Usual.With("Surroundings", gain => gain with { Brightness = 4 }).With("Background and glow", gain => gain with { Brightness = 2 }));
+        Check.Equal((1, 1, 4f), (much.Count, much.Left.Count, much.Scene.Light.Surroundings), "what is behind can't be changed");
+        Check.Equal(40f, (notes with { Lights = [notes.Lights[1] with { Strength = 30 }] }).Apply(Lit, mix).Scene.Find("l")!.Lamp!.Strength, "no brighter than a lamp can be");
+        Check.Equal(0, notes.Apply(Lit with { Shots = [] }, mix).Count, "without its shot");
+        Check.Equal(0, notes.Apply(Lit with { Pieces = [] }, LightMix.Usual.With("Key", gain => gain with { Brightness = 3 })).Count, "without the lamp");
+        return Task.CompletedTask;
+    }
+
+    private static Task MixStaysInShot()
+    {
+        var own = Lit with { OpenShot = "s" };
+        own = own with { Shots = own.Shots.Select(shot => shot.Id == "s" ? shot.WithOwnLight(own.Seen, true) : shot).ToArray() };
+        var notes = MixNotes.Of(own.Seen);
+        var changed = notes.Apply(own with { OpenShot = "t" }, LightMix.Usual.With("Main light", gain => gain with { Brightness = 2 })).Scene;
+        Check.Equal((2f, 4f, "t"), (changed.Light.Sun, changed.In(changed.FindShot("s")!).Light.Sun, changed.OpenShot!), "a shot with its own light keeps it to itself");
         return Task.CompletedTask;
     }
 
