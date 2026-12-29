@@ -39,7 +39,7 @@ public static class SceneReport
                 ["name"] = groupName(group),
                 ["look"] = Look(seen.GroupLooks.GetValueOrDefault(group) ?? Scenes.Look.Unset),
             }).ToArray()),
-            ["rules"] = new JsonArray(seen.Rules.Where(rule => !rule.IsOff).Select(rule => (JsonNode)new JsonObject { ["words"] = rule.Words, ["look"] = Look(rule.Look) }).ToArray()),
+            ["rules"] = new JsonArray(seen.Rules.Where(rule => !rule.IsOff).Select(rule => (JsonNode)Rule(rule)).ToArray()),
             ["objects"] = new JsonArray(seen.Pieces.Where(piece => piece.Lamp is null).Select(piece => (JsonNode)Object(piece, shot, assetOf)).ToArray()),
             ["lamps"] = new JsonArray(seen.Pieces.Where(piece => piece.Lamp is not null).Select(piece => (JsonNode)Lamp(piece, shot, assetOf)).ToArray()),
         };
@@ -47,6 +47,31 @@ public static class SceneReport
 
     /// <summary>With as many digits as are of use.</summary>
     public static JsonNode Number(double value) => JsonValue.Create(Math.Round(value, 4));
+
+    /// <summary>What is reported about lamps is what is set on them; what rules do to them comes on top.</summary>
+    private static JsonObject Rule(LookRule rule)
+    {
+        var json = new JsonObject
+        {
+            ["conditions"] = new JsonArray(rule.Tests.Where(test => !test.IsEmpty).Select(test => (JsonNode)new JsonObject { ["in"] = $"{test.Where}".ToLowerInvariant(), ["not"] = test.IsNot, ["words"] = test.Words }).ToArray()),
+            ["needs"] = rule.TakesAny == true ? "any" : "all",
+        };
+        if (rule.Light is not { } light)
+        {
+            json["look"] = Look(rule.Look);
+            return json;
+        }
+
+        var change = new JsonObject();
+        Set(change, "timesAsBright", light.TurnsOff == true ? 0 : light.Brightness);
+        Set(change, "colorFilter", light.Color);
+        Set(change, "diffuse", light.Diffuse);
+        Set(change, "shine", light.Shine);
+        Set(change, "shadow", light.Shadow);
+        Set(change, "falloff", light.Falloff);
+        json["changesLights"] = change;
+        return json;
+    }
 
     private static JsonObject Object(Piece piece, Shot shot, Func<PictureName, string?> assetOf)
     {

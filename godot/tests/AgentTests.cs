@@ -34,6 +34,7 @@ public static class AgentTests
         ("a change says whether kept versions can undo it", CanBeUndone),
         ("half a character is refused and doesn't end the server", HalfCharacters),
         ("what a report calls something is what a change takes", ReportFits),
+        ("agents see the conditions of rules and what they do", ReportRules),
     ];
 
     private static Scene Two => new("s", "Courtyard", DateTimeOffset.UnixEpoch)
@@ -430,6 +431,24 @@ public static class AgentTests
         Refused(() => Apply(scene, "1", 0, """[{"camera": {"distance": 3}}]"""));
         scene = Apply(scene, "1", 24, """[{"place": {"object": "a", "position": [5, 0, 0]}}]""");
         Check.Equal(5f, scene.FindShot("1")!.Moves["a"][1].Placement.Position.X, "what moves gets its key also without a word");
+        return Task.CompletedTask;
+    }
+
+    private static Task ReportRules()
+    {
+        var scene = Two with
+        {
+            Rules =
+            [
+                new LookRule("1", "rim", Look.Unset) { Also = [new RuleTest("spot", RuleField.Kind, true)], TakesAny = true, Light = new LightChange { Brightness = 2, TurnsOff = true, Shadow = 0.5f } },
+                new LookRule("2", "a", new Look { Gloss = 0.5f }),
+                new LookRule("3", "b", new Look { Gloss = 1 }) { IsOff = true },
+            ],
+        };
+        Check.Equal(
+            """[{"conditions":[{"in":"anything","not":false,"words":"rim"},{"in":"kind","not":true,"words":"spot"}],"needs":"any","changesLights":{"timesAsBright":0,"shadow":0.5}},{"conditions":[{"in":"anything","not":false,"words":"a"}],"needs":"all","look":{"gloss":0.5}}]""",
+            SceneReport.Of(scene, scene.FindShot("1")!, 0, _ => null, _ => null)["rules"]!.ToJsonString(),
+            "rules");
         return Task.CompletedTask;
     }
 

@@ -925,9 +925,16 @@ public sealed class SceneDesk(Studio studio) : ISceneSource
             .Take(Pixapillars.Scenes.Scene.MostRules - scene.Rules.Count)],
     });
 
-    /// <summary>The objects a rule is about.</summary>
-    public IReadOnlyList<Piece> Matches(LookRule rule) =>
-        Scene?.Pieces.Where(piece => piece.Kind != PieceKind.Lamp && rule.Matches(TextOf(piece))).ToArray() ?? [];
+    /// <summary>The objects a rule is about, or the lamps.</summary>
+    public IReadOnlyList<Piece> Matches(LookRule rule) => Scene?.About(rule, TextOf) ?? [];
+
+    public void ChangeRuleLight(Func<LightChange, LightChange> change, string? kind = null)
+    {
+        if (Rule is { Id: var id })
+        {
+            ChangeRule(id, rule => rule with { Light = change(rule.Light ?? LightChange.None) }, kind is null ? null : $"rule light {kind}");
+        }
+    }
 
     public void ChangeLight(Func<Lighting, Lighting> change, string? kind = null) =>
         Change(scene => scene with { Light = change(scene.Light) }, kind is null ? null : $"light {kind}");
