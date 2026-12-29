@@ -36,9 +36,15 @@ public sealed record Author(string Id, string Name, string Color, bool IsAgent =
 /// <param name="Of">For an approval: what exactly was approved. Anything else isn't.</param>
 public sealed record StatusRecord(Progress Progress, Author By, DateTimeOffset At, string? Of = null)
 {
+    /// <summary>
+    /// The approval there was before an agent said something else about a later state. It holds again
+    /// when that state is back, for what a person approved isn't an agent's to take away.
+    /// </summary>
+    public StatusRecord? Standing { get; init; }
+
     [JsonIgnore]
     public bool IsValid => Enum.IsDefined(Progress) && By is { IsValid: true } && (Progress == Progress.Approved) == Of is { Length: > 0 and <= Track.LongestKey }
-        && !(Progress == Progress.Approved && By.IsAgent);
+        && !(Progress == Progress.Approved && By.IsAgent) && Standing is null or { Progress: Progress.Approved, Standing: null, IsValid: true };
 }
 
 /// <summary>A shot in a project. Copies of scenes have shots with the same identifiers, so the scene belongs to its name.</summary>

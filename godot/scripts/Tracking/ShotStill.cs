@@ -200,6 +200,7 @@ public static class ShotStill
             Dialogue = now.Dialogue,
             Picture = then.Picture ?? now.Picture,
             Clip = then.Clip ?? now.Clip,
+            ClipSkip = then.Clip is null ? now.ClipSkip : then.ClipSkip,
             Moves = moves,
             Light = new ShotLight(wanted.Light, all.Where(piece => piece.Lamp is not null).ToDictionary(
                 piece => piece.Id,

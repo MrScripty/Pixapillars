@@ -66,6 +66,8 @@ public sealed partial class StillMaker : Node
                 _stage.Again();
                 while (_stage.IsLoading || !_stage.IsFinished || !HasGrades())
                 {
+                    // Those that couldn't be made are asked for again, for else this would wait for good.
+                    _studio.Grader.WantAside(grades);
                     await FrameComposer.DrawnAsync(_screen);
                     if (!goesOn())
                     {
@@ -84,6 +86,7 @@ public sealed partial class StillMaker : Node
         finally
         {
             _idle = 0;
+            _studio.Grader.WantAside([]);
             _composer.Rest();
             _turn.Release();
         }

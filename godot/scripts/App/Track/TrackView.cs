@@ -178,6 +178,7 @@ public sealed partial class TrackView : Control
     {
         var (progress, hasChanged) = _tracker.Of(project, scene, shot);
         var versions = _tracker.Of(project).VersionsOf(new ShotName(scene.Id, shot.Id));
+        var print = _tracker.PrintOf(scene, shot);
         var uses = _tracker.UsesOf(scene, shot).Where(use => use.IsSeen).Select(use => _studio.Desk.Find(use.Picture)).OfType<GalleryImage>().ToArray();
         return new Line(
             $"{scene.Id}/{shot.Id}",
@@ -191,7 +192,7 @@ public sealed partial class TrackView : Control
             null,
             uses,
             [],
-            next => _tracker.Try(() => _tracker.SetAsync(project, scene.Id, shot.Id, next, _tracker.Me)),
+            next => _tracker.Try(() => _tracker.SetAsync(project, scene.Id, shot.Id, next, _tracker.Me, print)),
             () => ShotAsked?.Invoke(project, scene, shot));
     }
 
@@ -235,6 +236,7 @@ public sealed partial class TrackView : Control
         private readonly HBoxContainer _uses = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }.Gap(6);
         private PictureTile? _cover;
         private Line _line = null!;
+        private Line _asked = null!;
         private string _shown = string.Empty;
         private float _hover;
 
@@ -244,7 +246,8 @@ public sealed partial class TrackView : Control
             _progress = new ProgressButton(view._popovers);
             CustomMinimumSize = new Vector2(0, Height);
             MouseDefaultCursorShape = CursorShape.PointingHand;
-            _progress.Chosen += progress => _line.SetProgress(progress);
+            _progress.Opening += () => _asked = _line;
+            _progress.Chosen += progress => _asked.SetProgress(progress);
             Pressed += () => _line.Open();
             this.With(_progress, _uses);
             Resized += Arrange;

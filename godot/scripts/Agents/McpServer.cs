@@ -22,6 +22,7 @@ public sealed class McpServer(string version, IReadOnlyList<AgentTool> tools, Fu
     private const int BadRequest = -32600;
     private const int NoMethod = -32601;
     private const int BadParams = -32602;
+    private const int Broken = -32603;
     private const int OtherVersion = -32022;
 
     /// <summary>Those with a handshake, the newest first.</summary>
@@ -78,6 +79,11 @@ public sealed class McpServer(string version, IReadOnlyList<AgentTool> tools, Fu
             return WriteAsync(output, Failure(null, BadRequest, "An id has to be text or a whole number."));
         }
 
+        if (!AgentWire.IsReadable(message))
+        {
+            return WriteAsync(output, Failure(hasId && AgentWire.IsReadable(id) ? id : null, BadParams, AgentWire.Unreadable));
+        }
+
         if (!message.TryGetProperty("method", out var named) || named.ValueKind != JsonValueKind.String)
         {
             // Nothing was asked of the client, so an answer from it means nothing.
@@ -92,7 +98,7 @@ public sealed class McpServer(string version, IReadOnlyList<AgentTool> tools, Fu
         {
             if (method == "notifications/cancelled" && Get(parameters, "requestId") is { } other && _running.TryGetValue(other.GetRawText(), out var running))
             {
-                running.Cancel();
+                Cancel(running);
             }
 
             return Task.CompletedTask;
@@ -127,6 +133,11 @@ public sealed class McpServer(string version, IReadOnlyList<AgentTool> tools, Fu
         {
             // Nobody waits for an answer to what was cancelled.
             return;
+        }
+        catch (Exception error)
+        {
+            // Whatever went wrong, the client mustn't wait for good.
+            answer = Failure(id, Broken, $"Something went wrong ({error.GetType().Name}).");
         }
         finally
         {
@@ -229,6 +240,18 @@ public sealed class McpServer(string version, IReadOnlyList<AgentTool> tools, Fu
             ["serverInfo"] = Info(),
             ["instructions"] = AgentTools.Instructions,
         };
+    }
+
+    private static void Cancel(CancellationTokenSource running)
+    {
+        try
+        {
+            running.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // It was answered at just this moment.
+        }
     }
 
     private static JsonObject Capabilities() => new() { ["tools"] = new JsonObject() };

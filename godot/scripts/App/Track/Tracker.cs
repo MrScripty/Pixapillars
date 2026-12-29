@@ -89,7 +89,7 @@ public sealed class Tracker(Studio studio, TrackStore store)
         // What it shows only matters for an approval, and takes a moment to find out.
         var name = new ShotName(scene.Id, shot.Id);
         var track = Of(project);
-        return track.Of(name, track.Shots.GetValueOrDefault(name.ToString())?.Progress == Progress.Approved ? PrintToShow(scene, shot) : string.Empty);
+        return track.Of(name, track.Shots.GetValueOrDefault(name.ToString()) is { Progress: Progress.Approved } or { Standing: not null } ? PrintToShow(scene, shot) : string.Empty);
     }
 
     public (Progress Progress, bool HasChanged) Of(Project project, TrackedAsset asset) => Of(project).OfAsset(asset.Key, ShotUses.PrintOf(asset.Shown));
@@ -155,17 +155,32 @@ public sealed class Tracker(Studio studio, TrackStore store)
     }
 
     /// <summary>Gives a shot a status. With an approval, a version of what was approved is kept.</summary>
-    public async Task SetAsync(Project project, string scene, string shot, Progress progress, Author by)
+    /// <param name="project">The project of the shot.</param>
+    /// <param name="scene">The scene.</param>
+    /// <param name="shot">The shot.</param>
+    /// <param name="progress">The status.</param>
+    /// <param name="by">Who gives it.</param>
+    /// <param name="seen">The fingerprint of what they were shown, so that they don't approve something else.</param>
+    public async Task SetAsync(Project project, string scene, string shot, Progress progress, Author by, string? seen = null)
     {
+        if (Find(project, scene, shot) is not var (now, open))
+        {
+            return;
+        }
+
+        // An agent may change the shot while the version is saved. That isn't what was approved.
+        var print = PrintOf(now, open);
         if (progress == Progress.Approved && !by.IsAgent)
         {
+            if (seen is not null && seen != print)
+            {
+                throw new TrackingException($"“{open.Name}” has just changed. Look at it again before you approve it.");
+            }
+
             await KeepAsync(project, scene, shot, "Approved", by);
         }
 
-        if (Find(project, scene, shot) is var (now, open))
-        {
-            Put(project, Of(project).With(new ShotName(scene, shot), progress, by, DateTimeOffset.Now, PrintOf(now, open)));
-        }
+        Put(project, Of(project).With(new ShotName(scene, shot), progress, by, DateTimeOffset.Now, print));
     }
 
     public void SetAsset(Project project, string asset, Progress progress, Author by)

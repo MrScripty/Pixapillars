@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Pixapillars.Scenes;
+using Pixapillars.Tracking;
 
 namespace Pixapillars.Agents;
 
@@ -132,6 +133,21 @@ public static class SceneOrders
         ], TakesOne: true),
         Most,
         "Made in this order as one step. Each entry has exactly one of the changes, such as {\"look\": {\"object\": \"Kettle\", \"gloss\": 0.4}}");
+
+    /// <summary>
+    /// Whether the kept versions of the shots that look different have everything a change took away.
+    /// What is said about a shot isn't in them, nor is anything that none of these shots shows.
+    /// </summary>
+    public static bool CanBeBroughtBack(Scene before, Scene after, IReadOnlyCollection<Shot> changed)
+    {
+        var kept = changed.SelectMany(shot => ShotStill.Of(before, shot).Pieces).Select(piece => piece.Id).ToHashSet(StringComparer.Ordinal);
+        return changed.Count > 0 && !before.Shots.Any(shot => HasOtherWords(shot, after))
+            && before.Pieces.All(piece => kept.Contains(piece.Id) || piece.Equals(after.Find(piece.Id)));
+    }
+
+    /// <summary>Whether something else is said about a shot after a change.</summary>
+    public static bool HasOtherWords(Shot before, Scene after) => after.FindShot(before.Id) is not { } shot
+        || (shot.Name, shot.Action, shot.Dialogue) != (before.Name, before.Action, before.Dialogue);
 
     /// <summary>Makes the changes as a shot has the scene, or without one in the scene itself.</summary>
     /// <param name="scene">With all its shots.</param>

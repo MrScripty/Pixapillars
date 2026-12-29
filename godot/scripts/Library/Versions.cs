@@ -7,8 +7,15 @@ public static class Versions
     public static IReadOnlyList<GalleryImage> Of(GalleryImage image)
     {
         var wall = image.Wall;
-        var root = First(image).Id;
-        return wall.Images.Where(other => First(other).Id == root).OrderBy(other => other.Number).ToArray();
+        var root = KeyOf(image);
+        return wall.Images.Where(other => KeyOf(other) == root).OrderBy(other => other.Number).ToArray();
+    }
+
+    /// <summary>The same for all versions: what was painted for them, or else the image they all come from, even when it is deleted.</summary>
+    public static string KeyOf(GalleryImage image)
+    {
+        var first = First(image);
+        return first.Guide?.Asset ?? first.Change?.First ?? first.Change?.Of ?? first.Id;
     }
 
     /// <summary>The image it all began with, as far as it is still there.</summary>

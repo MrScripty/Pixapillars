@@ -31,6 +31,8 @@ public static class AgentTests
         ("all changes are made or none", AllOrNone),
         ("a change for one shot leaves the others alone", ForOneShot),
         ("objects and cameras get keys at a frame", AtFrame),
+        ("a change says whether kept versions can undo it", CanBeUndone),
+        ("half a character is refused and doesn't end the server", HalfCharacters),
         ("what a report calls something is what a change takes", ReportFits),
     ];
 
@@ -198,6 +200,41 @@ public static class AgentTests
         Check.Equal(8, answers.Count(answer => answer["error"] is not null), "what is wrong is said");
         Check.Equal(-32700, (int?)answers.First(answer => answer["error"] is not null)["error"]!["code"], "what isn't JSON");
         Check.Equal("last", (string?)answers.Single(answer => answer["result"] is not null)["id"], "it still answers");
+    }
+
+    private static async Task HalfCharacters()
+    {
+        const string Half = "\\ud83d";
+        var answers = await TalkAsync($$$"""
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "clientInfo": {"name": "{{{Half}}}"} }}
+            {"jsonrpc": "2.0", "id": "{{{Half}}}", "method": "ping"}
+            {"jsonrpc": "2.0", "id": 2, "method": "{{{Half}}}"}
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "reply", "arguments": {"project": "p", "note": 1, "text": "{{{Half}}}"}, {{{Meta}}} }}
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "reply", "arguments": {"{{{Half}}}": 1}, {{{Meta}}} }}
+            {"jsonrpc": "2.0", "id": 5, "method": "tools/list", "params": { {{{Meta}}} }}
+
+            """);
+        Check.Equal(5, answers.Count(answer => answer["error"] is not null), "each is refused");
+        Check.Equal(5, (int?)answers.Single(answer => answer["result"] is not null)["id"], "it still answers");
+        Refused(() => AgentWire.Read(Encoding.UTF8.GetBytes($$"""{"version": 1, "tool": "reply", "client": "x", "arguments": {"text": "{{Half}}"} }""")));
+    }
+
+    private static Task CanBeUndone()
+    {
+        // The second object shows in neither shot.
+        var scene = Two with { Pieces = Two.Pieces.Select(piece => piece.Id == "b" ? piece with { Hidden = true } : piece).ToArray() };
+        bool Can(string changes)
+        {
+            var next = Apply(scene, "1", 0, changes);
+            return SceneOrders.CanBeBroughtBack(scene, next, scene.Shots.Where(shot => ShotStill.Print(scene, shot) != ShotStill.Print(next, next.FindShot(shot.Id)!)).ToArray());
+        }
+
+        Check.True(Can("""[{"look": {"object": "a", "gloss": 0.5}}]"""), "a look");
+        Check.True(Can("""[{"remove": {"object": "a"}}]"""), "an object that shows");
+        Check.True(!Can("""[{"remove": {"object": "b"}}]"""), "an object that doesn't");
+        Check.True(!Can("""[{"remove": {"object": "b"}}, {"look": {"object": "a", "gloss": 0.5}}]"""), "both at once");
+        Check.True(!Can("""[{"shot": {"action": "Something else"}}]"""), "words");
+        return Task.CompletedTask;
     }
 
     private static async Task Cancelled()
