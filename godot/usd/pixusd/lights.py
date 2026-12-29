@@ -4,6 +4,7 @@ The app measures a light by what a white surface that faces it gives back at a d
 bright the light itself is.
 """
 
+import json
 import math
 
 import numpy as np
@@ -52,6 +53,16 @@ def factor(prim, kind, scale, meters, time):
 
 def read(prim, world, change, meters, time, textures, missing):
     """world is where the light is in the stage, and change leads from the stage to the app."""
+    try:
+        result = _read(prim, world, change, meters, time, textures, missing)
+        json.dumps(result, allow_nan=False)
+        return result
+    except (ValueError, OverflowError):
+        missing.add(prim.GetPath(), "This light is damaged", "gone")
+        return None
+
+
+def _read(prim, world, change, meters, time, textures, missing):
     kind = KINDS.get(prim.GetTypeName())
     path = str(prim.GetPath())
     if kind is None:
@@ -66,6 +77,8 @@ def read(prim, world, change, meters, time, textures, missing):
     most = color.max()
     result = {"path": path, "name": prim.GetName(), "kind": kind, "color": (color / most if most > 0 else np.ones(3)).tolist()}
     intensity = float(api.GetIntensityAttr().Get(time) if api.GetIntensityAttr().Get(time) is not None else 1) * most
+    if prim.GetTypeName() == "DomeLight_1":
+        world = upright(prim, time) @ world
     placed = world @ change
     _, _, rigid = places.split(placed)
     result["place"] = rigid.reshape(-1).tolist()
@@ -106,6 +119,15 @@ def read(prim, world, change, meters, time, textures, missing):
         result["image"] = textures.take(file, path)
     if len(prim.GetRelationship("light:filters").GetTargets() if prim.GetRelationship("light:filters") else []):
         missing.add(path, "Its filters aren't shown")
+    return result
+
+
+def upright(prim, time):
+    """This kind has its pole along the axis that is up in the file, or along the one that it names."""
+    pole = prim.GetAttribute("poleAxis").Get(time)
+    result = np.eye(4)
+    if pole == "Z" or (pole != "Y" and UsdGeom.GetStageUpAxis(prim.GetStage()) == "Z"):
+        result[:3, :3] = [[1, 0, 0], [0, 0, 1], [0, -1, 0]]
     return result
 
 
@@ -192,6 +214,7 @@ def _write_link(api, link, writer):
     collections = [(api.GetLightLinkCollectionAPI(), link["mode"])]
     collections.append((api.GetShadowLinkCollectionAPI(), "all" if link.get("shadowsOfAll") else link["mode"]))
     for collection, mode in collections:
+        collection.CreateExpansionRuleAttr().Set(Usd.Tokens.expandPrims)
         collection.CreateIncludeRootAttr().Set(mode != "only")
         collection.CreateIncludesRel().SetTargets(targets if mode == "only" else [])
         collection.CreateExcludesRel().SetTargets(targets if mode == "except" else [])

@@ -468,7 +468,22 @@ public sealed partial class UsdExport(Studio studio, SceneAssets assets, SceneSt
                 using var image = texture.GetImage();
                 if (image.IsCompressed())
                 {
+                    // Compressed normal maps only have two of their three numbers.
+                    var isFlat = image.GetFormat() == Image.Format.RgtcRg;
                     image.Decompress();
+                    if (isFlat)
+                    {
+                        image.ClearMipmaps();
+                        image.Convert(Image.Format.Rgb8);
+                        var pixels = image.GetData();
+                        for (var at = 0; at < pixels.Length; at += 3)
+                        {
+                            var (x, y) = ((pixels[at] / 127.5f) - 1, (pixels[at + 1] / 127.5f) - 1);
+                            pixels[at + 2] = (byte)((MathF.Sqrt(Math.Max(0, 1 - (x * x) - (y * y))) * 127.5f) + 128);
+                        }
+
+                        image.SetData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgb8, pixels);
+                    }
                 }
 
                 image.ClearMipmaps();

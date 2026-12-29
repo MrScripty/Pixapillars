@@ -16,6 +16,7 @@ uniform bool vertex_colors = false;
 // For models from USD files: light of their own, holes, and glass.
 uniform sampler2D shine : source_color, filter_linear_mipmap_anisotropic, hint_default_white;
 uniform vec3 shine_color = vec3(0.0);
+uniform bool ends = false; // its images don't begin again beyond their rims
 uniform float cut = 0.0; // what is less opaque is a hole; at 0 it is glass
 uniform float moment = 0.0; // another number for each of the pictures that are averaged
 
@@ -26,18 +27,22 @@ float dots(vec2 place) {
 #endif
 
 void fragment() {
-	vec3 own = texture(colors, UV).rgb * tint.rgb;
+	vec2 place = UV;
+#ifdef EXTRAS
+	place = ends ? clamp(UV, 0.0, 1.0) : UV;
+#endif
+	vec3 own = texture(colors, place).rgb * tint.rgb;
 	if (vertex_colors) {
 		own *= COLOR.rgb;
 	}
 #ifdef EXTRAS
 	// Glass lets as many of the averaged pictures through as it should. That needs no order, and its shadow is right too.
-	float opaque = texture(colors, UV).a * tint.a;
+	float opaque = texture(colors, place).a * tint.a;
 	if (opaque < (cut > 0.0 ? cut : shows > 0 ? 0.5 : max(0.001, fract(dots(FRAGCOORD.xy) + moment * 0.61803399)))) {
 		discard;
 	}
 #endif
-	vec4 made = texture(surface, UV);
+	vec4 made = texture(surface, place);
 	ALBEDO = color_of(own);
 	ROUGHNESS = clamp(made.g * roughness - gloss, SMOOTHEST, 1.0);
 	METALLIC = clamp(made.b * metallic + metal, 0.0, 1.0);
@@ -46,14 +51,14 @@ void fragment() {
 		NORMAL = VIEW;
 	}
 #ifdef BUMPS
-	NORMAL_MAP = texture(bumps, UV).rgb;
+	NORMAL_MAP = texture(bumps, place).rgb;
 	NORMAL_MAP_DEPTH = bump_depth;
 #endif
 	CLEARCOAT = varnish;
 	CLEARCOAT_ROUGHNESS = SMOOTHEST;
 	EMISSION = ALBEDO * glow * own_light;
 #ifdef EXTRAS
-	EMISSION += texture(shine, UV).rgb * shine_color * own_light;
+	EMISSION += texture(shine, place).rgb * shine_color * own_light;
 #endif
 	SPECULAR = 0.5;
 	if (shows > 0) {

@@ -7,10 +7,23 @@ from . import meshes, places
 
 SOLIDS = {"Cube", "Sphere", "Cylinder", "Cylinder_1", "Cone", "Capsule", "Capsule_1", "Plane"}
 MOST_COPIES = 20_000
+MOST_IN_COPIES = 4_000_000
+# Copies are often made of what isn't there by itself, since it is only described or of a class.
+IN_COPIES = Usd.PrimIsActive & Usd.PrimIsLoaded
 
 
 def is_solid(prim):
     return prim.IsA(UsdGeom.Mesh) or prim.GetTypeName() in SOLIDS
+
+
+def bound_material(prim):
+    """The material of a surface, also when the file only has one for a certain use."""
+    binding = UsdShade.MaterialBindingAPI(prim)
+    for purpose in (UsdShade.Tokens.allPurpose, UsdShade.Tokens.full, UsdShade.Tokens.preview):
+        material = binding.ComputeBoundMaterial(purpose)[0]
+        if material:
+            return material
+    return None
 
 
 def numbers(value, width=None):
@@ -47,6 +60,7 @@ class Geometry:
         self.missing = missing
         self.spaces = UsdGeom.XformCache(time)
         self.known = {}
+        self.within = []
         # How often smooth surfaces are divided.
         self.steps = 2
 
@@ -70,7 +84,7 @@ class Geometry:
             return self.world(prim) @ np.linalg.inv(self.home)
         return places.matrix(local) @ within
 
-    def _collect(self, prim, place, result, within=False):
+    def _collect(self, prim, place, result, within=False, of=Usd.PrimDefaultPredicate):
         shown = UsdGeom.Imageable(prim)
         if shown and shown.GetPurposeAttr().Get() in (UsdGeom.Tokens.proxy, UsdGeom.Tokens.guide):
             return
@@ -82,8 +96,8 @@ class Geometry:
             return
         if is_solid(prim):
             result.extend(part.moved(place) for part in self.solid(prim))
-        for child in prim.GetFilteredChildren(Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate)):
-            self._collect(child, self._own(child, place), result, True)
+        for child in prim.GetFilteredChildren(Usd.TraverseInstanceProxies(of)):
+            self._collect(child, self._own(child, place), result, True, of)
 
     def _copies(self, prim, outer, result):
         copies = UsdGeom.PointInstancer(prim)
@@ -94,24 +108,34 @@ class Geometry:
         if kinds is None or where is None or len(where) != len(kinds):
             self.missing.add(prim.GetPath(), "Its copies can't be read", "gone")
             return
-        if len(kinds) > MOST_COPIES:
-            self.missing.add(prim.GetPath(), f"Only {MOST_COPIES} of its {len(kinds)} copies are shown", "approximated")
-        prototypes = {}
-        for number, (kind, place) in enumerate(zip(kinds[:MOST_COPIES].astype(int), where)):
+        prototypes, shown, parts, triangles = {}, 0, 0, 0
+        for number, (kind, place) in enumerate(zip(kinds.astype(int), where)):
             if (len(mask) and not mask[number]) or not 0 <= kind < len(targets):
                 continue
             if kind not in prototypes:
                 prototypes[kind] = []
                 source = self.stage.GetPrimAtPath(targets[kind])
-                if source and not source.IsA(UsdGeom.PointInstancer):
+                if not source or not source.IsActive():
+                    self.missing.add(prim.GetPath(), f"What it makes copies of ({targets[kind]}) isn't there", "gone")
+                elif prim.GetPath() in self.within:
+                    self.missing.add(prim.GetPath(), "It makes copies of itself", "gone")
+                else:
+                    self.within.append(prim.GetPath())
                     # The place that a prototype itself has counts too, but not that of what it is in.
-                    self._collect(source, self._own(source, np.eye(4)), prototypes[kind])
+                    self._collect(source, self._own(source, np.eye(4)), prototypes[kind], of=IN_COPIES)
+                    self.within.pop()
+            parts += len(prototypes[kind])
+            triangles += sum(len(part.corners) for part in prototypes[kind])
+            if parts > MOST_COPIES or triangles > MOST_IN_COPIES:
+                self.missing.add(prim.GetPath(), f"Only {shown} of its {len(kinds)} copies are shown", "approximated")
+                break
+            shown += 1
             result.extend(part.moved(places.matrix(place) @ outer) for part in prototypes[kind])
 
     def solid(self, prim):
         """The parts of one mesh, in its own space. Copies in instances share them."""
         source = prim.GetPrimInPrototype() if prim.IsInstanceProxy() else prim
-        bound = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()[0]
+        bound = bound_material(prim)
         key = (source.GetPath(), bound.GetPath() if bound else None, self._color_of(prim))
         if key not in self.known:
             try:
@@ -124,7 +148,7 @@ class Geometry:
     def _color_of(self, prim):
         color = UsdGeom.PrimvarsAPI(prim).FindPrimvarWithInheritance("displayColor")
         value = color.ComputeFlattened(self.time) if color and color.HasValue() else None
-        return tuple(round(float(part), 5) for part in value[0]) if value is not None and len(value) == 1 else None
+        return tuple(round(float(part), 5) for part in value[0]) if value is not None and len(value) == 1 and np.isfinite(value[0]).all() else None
 
     def _shape(self, prim, bound):
         get = lambda name, usual: prim.GetAttribute(name).Get(self.time) if prim.GetAttribute(name) and prim.GetAttribute(name).Get(self.time) is not None else usual
@@ -176,14 +200,15 @@ class Geometry:
         if is_smooth and len(surface.faces) == len(counts):
             surface = self._divide(mesh, surface)
             normals = None
-        if normals is None or len(normals) != len(surface.indices):
+        is_made = normals is None or len(normals) != len(surface.indices)
+        if is_made:
             bilinear = scheme.Get(self.time) in (UsdGeom.Tokens.none, UsdGeom.Tokens.bilinear)
             normals = meshes.flat_normals(surface) if bilinear else meshes.smooth_normals(surface)[surface.indices]
 
         extra = dict(surface.on_corners)
         extra.update({name: values[surface.indices] for name, values in surface.on_points.items()})
         is_left = mesh.GetOrientationAttr().Get(self.time) == UsdGeom.Tokens.leftHanded
-        if is_left and mesh.GetNormalsAttr().Get(self.time) is None:
+        if is_left and is_made:
             normals = -normals
         result = []
         for path, material, faces in subsets:
@@ -287,7 +312,7 @@ class Geometry:
         prim = mesh.GetPrim()
         rest, result = np.ones(faces, bool), []
         for subset in UsdShade.MaterialBindingAPI(prim).GetMaterialBindSubsets():
-            material = UsdShade.MaterialBindingAPI(subset.GetPrim()).ComputeBoundMaterial()[0]
+            material = bound_material(subset.GetPrim())
             chosen = np.zeros(faces, bool)
             indices = numbers(subset.GetIndicesAttr().Get(self.time))
             if indices is None:
@@ -308,7 +333,7 @@ def pose(stage, time):
     for prim in Usd.PrimRange(stage.GetPseudoRoot(), Usd.PrimDefaultPredicate):
         if prim.IsA(UsdSkel.Root):
             result.append(str(prim.GetPath()))
-            at = time.GetValue() if not time.IsDefault() else 0
+            at = 0 if time.IsDefault() or time.IsEarliestTime() else time.GetValue()
             UsdSkel.BakeSkinning(UsdSkel.Root(prim), Gf.Interval(at, at))
     return result
 

@@ -1163,7 +1163,7 @@ public sealed partial class SceneCanvas : Control
     }
 
     private void SizeBy(float factor) =>
-        Place((_, before) => before with { Size = Math.Clamp(before.Size * factor, Placement.Smallest, Placement.Largest) });
+        Place((_, before) => before with { Size = before.SizedBy(factor) });
 
     /// <summary>Puts the dragged objects somewhere, worked out from where they were when the drag began.</summary>
     private void Place(Func<string, Placement, Placement> place) => _desk.ChangeSelected(

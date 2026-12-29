@@ -333,7 +333,8 @@ What the file calls one whole is one object, however many parts it has. Up to 50
 and takes the rest from your file, so whatever can't be shown here is still in it. Open the new file in Blender or another
 program to see both together, and keep the two in the same folder. It can say what was moved, turned, resized, hidden, renamed, painted or
 taken out, changed lights and cameras, and new objects, lamps and shots, whose files go into `room edits files`. Saving again replaces the
-edits of that scene, and nothing else. If the folder can't be written to, the layer goes to `gallery/exports/`. OpenUSD
+edits of that scene. If you or another program added something to them since, they stay and the new ones get another name. Things
+in the file that are made of what you changed, such as copies, stay as they were. If the folder can't be written to, the layer goes to `gallery/exports/`. OpenUSD
 then checks the result, and **USD** shows what it found and what couldn't be written.
 
 What USD has no words for stays in the scene here: color corrections, falloff, half-transparent shadows, images that lamps other than panels
@@ -342,6 +343,7 @@ shine with, what moves in shots, light and looks that a single shot has for itse
 These are the limits of what is shown:
 
 - What moves is shown in one pose, and of choices (variants) only the chosen one. Curves, points, volumes and NURBS aren't shown.
+- Groups of scattered copies are shown up to 20,000 parts or 4 million triangles each, and a file with more than 2 million parts isn't opened.
 - One far light and one light all around are shown. Glass doesn't bend light.
 - Materials are shown as far as they are made of USD's own preview surface. Those in MaterialX files are plain so far.
 - Smooth surfaces (subdivision) are made of triangles once; Loop subdivision is shown without smoothing.

@@ -18,6 +18,8 @@ public static class UsdArrivalTests
         ("a USD file without lights gets those of a new scene and says so", Dark),
         ("cameras of a USD file become shots that see the same", Sees),
         ("too many or impossible objects are listed, not lost silently", Limits),
+        ("a camera that is out of reach doesn't make a scene that can't be read", OutOfReach),
+        ("of several lights from all around, the one that is shown is always the same", Domes),
         ("objects are shown under what they are in", Hierarchy),
         ("what is known about a USD file is written and read", Remembers),
     ];
@@ -32,6 +34,36 @@ public static class UsdArrivalTests
 
     private static void Near(Vector3 expected, Vector3 actual, string what) =>
         Check.True((expected - actual).Length() < 1e-3f * Math.Max(1, expected.Length()), $"{what}: expected {expected}, got {actual}");
+
+    private static Task OutOfReach()
+    {
+        var far = Places.Rows(Matrix4x4.CreateTranslation(0, 0, 2_000_000));
+        var file = Empty with
+        {
+            Objects = [new UsdPiece("/A", "A", 0, Origin, 1, false)],
+            Cameras = [new UsdView("/Far", "Far", far, 35, 16f / 9, 6, 2.8f), new UsdView("/Near", "Near", Places.Rows(Matrix4x4.CreateTranslation(0, 1, 9)), 35, 16f / 9, 6, 2.8f)],
+        };
+        var (scene, origin) = UsdArrival.Make(new Scene("s", "Test", default), "/files/.usda", file, Assets, Sizes);
+        Check.True(scene.IsValid && scene.Name.Length > 0, "it can be read again");
+        Check.Equal("Near", scene.Shots.Single().Name, "the shot that can be shown");
+        Check.True(origin.Missing.Any(note => note.Path == "/Far"), "and the other one is listed");
+        Check.True(Make(file with { Objects = [new UsdPiece("/A", "A", 0, far, 1, false)], Cameras = [] }).Scene.IsValid, "far objects");
+        return Task.CompletedTask;
+    }
+
+    private static Task Domes()
+    {
+        UsdLamp Dome(string name, float strength, string? image = null, bool hidden = false) => new("/" + name, name, UsdLamp.Dome, [1, 1, 1], Origin, strength) { Image = image, Hidden = hidden };
+        var file = Empty with
+        {
+            Objects = [new UsdPiece("/A", "A", 0, Origin, 1, false)],
+            Lights = [Dome("Plain", 9), Dome("Weak", 1, "a.png"), Dome("Strong", 2, "b.png"), Dome("Hidden", 50, "c.png", true)],
+        };
+        Check.Equal("Strong Weak Plain", string.Join(' ', UsdArrival.DomesOf(file).Select(light => light.Name)), "with an image first");
+        var (scene, origin) = Make(file);
+        Check.Equal((2f, "/Strong"), (scene.Light.Surroundings, origin.Dome), "the light of the same one");
+        return Task.CompletedTask;
+    }
 
     private static Task Turns()
     {

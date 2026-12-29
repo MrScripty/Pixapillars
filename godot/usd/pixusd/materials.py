@@ -2,9 +2,10 @@
 
 import hashlib
 import json
+import math
 import os
 
-from pxr import Ar, Sdf, UsdShade
+from pxr import Ar, Sdf, Usd, UsdShade
 
 LARGEST_TEXTURE = 400_000_000
 MOST_STEPS = 32
@@ -76,6 +77,12 @@ class Textures:
         return None
 
 
+def _whole(value):
+    """A value, or None when it has something in it that isn't a number."""
+    parts = value if hasattr(value, "__len__") and not isinstance(value, str) else [value]
+    return None if any(isinstance(part, float) and not math.isfinite(part) for part in parts) else value
+
+
 class Materials:
     def __init__(self, textures, missing, time):
         self.textures = textures
@@ -110,6 +117,8 @@ class Materials:
                 kind = shader.GetIdAttr().Get() if shader else None
                 if kind in MATERIALX or kind == "UsdPreviewSurface":
                     break
+        if any(attribute.ValueMightBeTimeVarying() for node in Usd.PrimRange(material.GetPrim(), Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate)) for attribute in node.GetAuthoredAttributes()):
+            self.missing.add(path, "It changes in the file and is shown in one state", "moving")
         if kind == "UsdPreviewSurface":
             names, usual = {name: name for name in (*PREVIEW, "normal")}, PREVIEW
         elif kind in MATERIALX:
@@ -160,7 +169,7 @@ class Materials:
     def _plain(self, shader, name, usual):
         attribute = shader.GetInput(name) if name else None
         value = attribute.Get(self.time) if attribute else None
-        return float(value) if isinstance(value, (int, float)) else usual
+        return float(value) if isinstance(value, (int, float)) and math.isfinite(value) else usual
 
     @staticmethod
     def _is_connected(shader, name):
@@ -180,7 +189,11 @@ class Materials:
             value = source.Get(self.time)
             if value is None or is_normal:
                 return plain
-            return {"value": float(value) if isinstance(value, (int, float)) else [float(part) for part in value][:3]}
+            numbers = [float(value)] if isinstance(value, (int, float)) else [float(part) for part in value][:3]
+            if not all(map(math.isfinite, numbers)):
+                self.missing.add(path, "One of its values isn't a number", "gone")
+                return plain
+            return {"value": numbers[0] if isinstance(value, (int, float)) else numbers}
 
         node = UsdShade.Shader(source.GetPrim())
         kind = node.GetIdAttr().Get() or ""
@@ -199,14 +212,14 @@ class Materials:
     def _fallback(self, node, usual, path):
         value = node.GetInput("fallback").Get(self.time) if node.GetInput("fallback") else None
         self.missing.add(path, "A value that is read from the object isn't shown")
-        return {"value": float(value)} if isinstance(value, (int, float)) else None if usual is None else {"value": list(usual) if isinstance(usual, tuple) else usual}
+        return {"value": float(value)} if isinstance(value, (int, float)) and math.isfinite(value) else None if usual is None else {"value": list(usual) if isinstance(usual, tuple) else usual}
 
     def _texture(self, node, output, path):
         file = self._asset(node.GetInput("file"))
         image = self.textures.take(file, path) if file else None
         if image is None:
             return None
-        get = lambda name, usual: (node.GetInput(name).Get(self.time) if node.GetInput(name) else None) or usual
+        get = lambda name, usual: _whole(node.GetInput(name).Get(self.time) if node.GetInput(name) else None) or usual
         space = str(get("sourceColorSpace", "auto"))
         result = {
             "image": image,
@@ -229,7 +242,7 @@ class Materials:
             node = UsdShade.Shader(source[0].source.GetPrim())
             kind = node.GetIdAttr().Get() if node else None
             if kind == "UsdTransform2d":
-                get = lambda name, usual: (node.GetInput(name).Get(self.time) if node.GetInput(name) else None) or usual
+                get = lambda name, usual: _whole(node.GetInput(name).Get(self.time) if node.GetInput(name) else None) or usual
                 result["moved"] = [float(part) for part in (*get("scale", (1, 1)), get("rotation", 0), *get("translation", (0, 0)))]
                 entry = node.GetInput("in")
             elif kind == "UsdPrimvarReader_float2":
@@ -244,7 +257,14 @@ class Materials:
     def _asset(self, entry):
         found = UsdShade.Utils.GetValueProducingAttributes(entry) if entry else []
         value = found[0].Get(self.time) if found else None
-        return value if isinstance(value, Sdf.AssetPath) else None
+        if not isinstance(value, Sdf.AssetPath):
+            return None
+        if "<UDIM>" in value.path and not value.resolvedPath:
+            # OpenUSD only finds whole names, and others are meant from the file that has them.
+            for spec in found[0].GetPropertyStack(self.time):
+                if spec.HasDefaultValue() and spec.default.path:
+                    return Sdf.AssetPath(Sdf.ComputeAssetPathRelativeToLayer(spec.layer, spec.default.path))
+        return value
 
     def _image_before(self, node):
         """The first image on the way to a node of MaterialX."""

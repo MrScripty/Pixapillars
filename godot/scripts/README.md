@@ -164,8 +164,12 @@ engine, so a Godot type there breaks the build.
 - `UsdEdits` compares a scene with its `UsdOrigin`, and `writer.py` turns that into a layer with the file as its sublayer. All objects, lamps
   and cameras of the file are listed, also those that didn't change, so that they stay when what they are in is moved. A place is changed by
   one more transform before all others, so what moves in the file goes on moving.
-- The layer grows under a hidden name and replaces only a file that says it is from the same scene, and only a folder with a
-  `.pixapillars` file in it. A copy of an object has no `Prim`, because only one of them can be the one in the file.
+- In USD, what is written about a prim also goes to whatever refers to it or is a copy of it. `sharing.py` finds these, and writes on them
+  what they had before. Instancers get prototypes of their own when what they copy is changed. Whatever writes about a prim of the file
+  calls `Sharing.keep` right after, before anything else is measured.
+- The layer grows under a hidden name and replaces only a file that says it is from the same scene and still has the sum it was
+  written with. Of the folder with new objects only files that are as they were made are removed (`.pixapillars` in it lists them).
+- The program works for as long as its input is open. Closing that, or the end of the app, makes it stop and clean up. A copy of an object has no `Prim`, because only one of them can be the one in the file.
 - New lamps are described in meters and scaled as a whole. Blender doesn't scale the radius of a round lamp, and takes
   `normalize` in centimeter files for ten thousand times as bright.
 - The GLBs only name their materials (`usd-` and an id). `SurfaceShelf` has these, by the sum of what they are, so hundreds of objects share a few

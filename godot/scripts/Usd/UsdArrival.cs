@@ -62,7 +62,7 @@ public static class UsdArrival
         var ids = pieces.ToDictionary(piece => piece.Prim!, piece => piece.Id, StringComparer.Ordinal);
         var reach = Math.Clamp(Extent(originals) * 4, 5, 100);
         var suns = file.Lights.Where(light => light is { Kind: UsdLamp.Sun, Hidden: false }).OrderByDescending(light => light.Strength).ToArray();
-        var domes = file.Lights.Where(light => light is { Kind: UsdLamp.Dome, Hidden: false }).ToArray();
+        var domes = DomesOf(file);
         notes.AddRange(suns.Skip(1).Select(light => new UsdNote(light.Path, "Only one light from far away can be shown, and this is another", "left out")));
         notes.AddRange(domes.Skip(1).Select(light => new UsdNote(light.Path, "Only one light from all around can be shown, and this is another", "left out")));
         notes.AddRange(file.Lights.Where(light => light is { Hidden: true, Kind: UsdLamp.Sun or UsdLamp.Dome }).Select(light => new UsdNote(light.Path, "It is hidden in the file", "left out")));
@@ -87,6 +87,12 @@ public static class UsdArrival
         foreach (var camera in file.Cameras.Take(Scene.MostShots))
         {
             var view = ViewOf(camera, middle, notes);
+            if (!view.IsValid)
+            {
+                notes.Add(new UsdNote(camera.Path, "It is too far away to be a shot here", "gone"));
+                continue;
+            }
+
             if (MathF.Abs(camera.Aspect - frame.Aspect) > Tolerance)
             {
                 notes.Add(new UsdNote(camera.Path, $"Its picture has other proportions; all shots have {frame.Id} here", "approximated"));
@@ -103,7 +109,7 @@ public static class UsdArrival
             Light = lighting,
             Shots = shots,
             Frame = frame.Id,
-            View = shots.Count > 0 ? shots[0].View : Around(originals, middle),
+            View = shots.Count > 0 ? shots[0].View : Around(originals, middle) is { IsValid: true } all ? all : Viewpoint.Default,
         };
         return (scene, new UsdOrigin
         {
@@ -132,9 +138,13 @@ public static class UsdArrival
         }
     }
 
+    /// <summary>All lights from all around that can be seen. The first is the one that is shown.</summary>
+    public static IReadOnlyList<UsdLamp> DomesOf(UsdFile file) => file.Lights.Where(light => light is { Kind: UsdLamp.Dome, Hidden: false })
+        .OrderByDescending(light => light.Image is not null).ThenByDescending(light => light.Strength).ToArray();
+
     private static string Id() => Guid.NewGuid().ToString("N");
 
-    private static string Name(string name) => name.Length > 200 ? name[..200] : name;
+    private static string Name(string name) => name.Length switch { 0 => "Unnamed", > 200 => name[..200], _ => name };
 
     private static Triple Corner(float[] corner) => new(corner[0], corner[1], corner[2]);
 

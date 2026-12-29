@@ -21,6 +21,9 @@ def read(prim, world, change, meters, time, missing):
         return None
     if abs(seen.horizontalApertureOffset) > 1e-6 or abs(seen.verticalApertureOffset) > 1e-6:
         missing.add(path, "Its picture isn't shifted here", "approximated")
+    if not np.isfinite([seen.focusDistance, seen.fStop]).all():
+        missing.add(path, "How sharp it sees at which distance isn't said in numbers", "approximated")
+    near = lambda value: max(0.0, value) if np.isfinite(value) else 0.0
     _, _, rigid = places.split(world @ change)
     if abs(rigid[0, 1]) > 0.01:
         missing.add(path, "It is tilted to the side in the file and stands upright here", "approximated")
@@ -30,8 +33,8 @@ def read(prim, world, change, meters, time, missing):
         "place": rigid.reshape(-1).tolist(),
         "lens": length * FILM / high,
         "aspect": wide / high,
-        "focus": max(0.0, seen.focusDistance * meters),
-        "stop": max(0.0, seen.fStop),
+        "focus": near(seen.focusDistance * meters),
+        "stop": near(seen.fStop),
     }
 
 

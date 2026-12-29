@@ -114,6 +114,9 @@ public static class GuideTests
     {
         var scene = With([Stroke(0.05f, (0.3f, 0.6f), (0.4f, 0.7f))]);
         var (placement, block) = (scene.Pieces[0].Placement, scene.Pieces[0].Block!);
+        var huge = new Placement(new Triple(0, 0, 0), default, 900);
+        Check.True(Math.Abs(Guiding.Slide(huge, 1, new Vector3(0, 0, 10), 1.01f).Size - 909) < 0.1f && huge.SizedBy(0.5f) == 450, "what a file made larger than usual doesn't jump");
+        Check.Equal(Placement.Largest, (huge with { Size = 150 }).SizedBy(2), "what is set by hand ends there");
         var far = Guiding.Slide(placement, block.ShownAspect, Guiding.EyeOf(View), 2.5f);
         Check.True(MathF.Abs((far.Size / placement.Size) - 2.5f) < 1e-3f, "larger");
         foreach (var (x, y) in new[] { (0f, 0f), (1, 0.3f) })

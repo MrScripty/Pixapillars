@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Godot;
@@ -141,9 +142,9 @@ public sealed class UsdDesk
                 }
 
                 Report($"Opening {name}", "Materials", 0.5f);
-                await _shelf.AddAsync(file.Materials, folder, cancellationToken);
-                var assets = await BringAsync(name, file, folder, cancellationToken);
-                await ArriveAsync(path, project, file, assets);
+                var lost = (await _shelf.AddAsync(file.Materials, folder, cancellationToken)).ToList();
+                var assets = await BringAsync(name, file, folder, lost, cancellationToken);
+                await ArriveAsync(path, project, file with { Missing = [.. file.Missing, .. lost] }, assets);
             }
             finally
             {
@@ -204,7 +205,20 @@ public sealed class UsdDesk
     internal static string? FindPython()
     {
         var installed = Path.Combine(Root, "redistributable", "usd");
-        return UsdHelper.FindPython() ?? (File.Exists(Path.Combine(installed, "installed.txt")) ? Path.Combine(installed, "bin", "python") : null);
+        return UsdHelper.FindPython() ?? (IsSame(Path.Combine(installed, "installed.txt"), ProjectSettings.GlobalizePath("res://usd/requirements.txt")) ? Path.Combine(installed, "bin", "python") : null);
+
+        // An app that needs another version offers to get it.
+        static bool IsSame(string made, string wanted)
+        {
+            try
+            {
+                return File.Exists(made) && File.Exists(wanted) && File.ReadAllBytes(made).AsSpan().SequenceEqual(File.ReadAllBytes(wanted));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
     }
 
     internal static UsdHelper Helper(string python) => new(python, ProjectSettings.GlobalizePath("res://usd/pixusd"));
@@ -250,7 +264,7 @@ public sealed class UsdDesk
     }
 
     /// <summary>Puts the shapes on a wall for this file, and keeps its images. What is there already isn't made again.</summary>
-    private async Task<UsdAssets> BringAsync(string name, UsdFile file, string folder, CancellationToken cancellationToken)
+    private async Task<UsdAssets> BringAsync(string name, UsdFile file, string folder, List<UsdNote> lost, CancellationToken cancellationToken)
     {
         var wall = await _studio.WallOfAsync($"USD: {name}");
         await AddModelsAsync(wall, name, file.Models, folder, cancellationToken);
@@ -263,10 +277,14 @@ public sealed class UsdDesk
             {
                 pictures[light.Image!] = picture;
             }
+            else
+            {
+                lost.Add(new UsdNote(light.Path, "The image it shines with can't be read", "gone"));
+            }
         }
 
         _studio.AnnounceWall();
-        return new UsdAssets(models, pictures, await PanoramaAsync(name, file, folder));
+        return new UsdAssets(models, pictures, await PanoramaAsync(name, file, folder, lost));
     }
 
     private static string IdOf(Wall wall, string key) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{wall.Id} {key}")))[..32].ToLowerInvariant();
@@ -364,14 +382,8 @@ public sealed class UsdDesk
 
             using (image)
             {
-                if (image.GetFormat() is not (Image.Format.Rgb8 or Image.Format.Rgba8 or Image.Format.L8))
-                {
-                    image.Convert(Image.Format.Rgbaf);
-                    image.LinearToSrgb();
-                    image.Convert(Image.Format.Rgb8);
-                }
-
-                var png = image.SavePngToBuffer();
+                using var shown = image.GetFormat() is Image.Format.Rgb8 or Image.Format.Rgba8 or Image.Format.L8 ? (Image)image.Duplicate() : ForScreens(image);
+                var png = shown.SavePngToBuffer();
                 return (png, image.GetSize(), Convert.ToHexString(SHA256.HashData(png)));
             }
         }, cancellationToken);
@@ -392,6 +404,21 @@ public sealed class UsdDesk
         return new PictureName(wall.Id, id);
     }
 
+    /// <summary>Numbers of light as a usual image. The engine only does this for images that have whole numbers already.</summary>
+    private static Image ForScreens(Image image)
+    {
+        image.Convert(Image.Format.Rgbf);
+        var light = MemoryMarshal.Cast<byte, float>(image.GetData());
+        var pixels = new byte[light.Length];
+        for (var at = 0; at < pixels.Length; at++)
+        {
+            var level = Math.Clamp(light[at], 0, 1);
+            pixels[at] = (byte)(((level <= 0.0031308f ? level * 12.92f : (1.055f * MathF.Pow(level, 1 / 2.4f)) - 0.055f) * 255) + 0.5f);
+        }
+
+        return Image.CreateFromData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgb8, pixels);
+    }
+
     private static GalleryImage Describe(string id, string file, string name, int width, int height, int number) =>
         new(id, number, $"{number:D5}-{id[..6]}.png", width, height, 0, $"From {file}", new GenerationSettings(width, height, null, null, null, null), 0, DateTimeOffset.Now)
         {
@@ -399,9 +426,9 @@ public sealed class UsdDesk
         };
 
     /// <summary>The panorama that lights the file, or a white one for light of one color. Returns null when it has none that can be shown.</summary>
-    private async Task<string?> PanoramaAsync(string name, UsdFile file, string folder)
+    private async Task<string?> PanoramaAsync(string name, UsdFile file, string folder, List<UsdNote> lost)
     {
-        if (file.Lights.Where(light => light is { Kind: UsdLamp.Dome, Hidden: false }).MaxBy(light => light.Image is not null) is not { } dome)
+        if (UsdArrival.DomesOf(file).FirstOrDefault() is not { } dome)
         {
             return null;
         }
@@ -426,7 +453,7 @@ public sealed class UsdDesk
         }
         catch (InvalidDataException error)
         {
-            _studio.Say($"The light around {name} isn't shown. {error.Message}");
+            lost.Add(new UsdNote(dome.Path, $"Its light isn't shown. {error.Message}".TrimEnd('.'), "gone"));
             return null;
         }
     }
@@ -434,7 +461,12 @@ public sealed class UsdDesk
     /// <summary>Makes the scene, and remembers what it was at first.</summary>
     private async Task ArriveAsync(string path, Project? project, UsdFile file, UsdAssets assets)
     {
-        project ??= await _studio.Book.HomeAsync();
+        if (project is null || !_studio.Book.Projects.Contains(project))
+        {
+            // It could have been deleted meanwhile.
+            project = await _studio.Book.HomeAsync();
+        }
+
         var known = $"{Guid.NewGuid():N}.json";
         UsdOrigin? origin = null;
         var scene = await _studio.Book.CreateSceneAsync(project, Path.GetFileNameWithoutExtension(path), empty =>

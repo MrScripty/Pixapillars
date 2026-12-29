@@ -234,6 +234,7 @@ public static class ShotStill
     private static Piece Bare(Piece piece, bool withName) => piece with
     {
         Id = string.Empty,
+        Prim = null,
         Name = withName ? piece.Name : string.Empty,
         Placement = Nowhere,
         Hidden = false,

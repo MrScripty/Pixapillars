@@ -1006,11 +1006,11 @@ public sealed partial class SceneStage : SubViewport
     }
 
     /// <summary>
-    /// Whether a surface shines by itself or has holes or glass that are shown.
+    /// Whether a surface shines by itself, has holes or glass that are shown, or images that end at their rims.
     /// Only those from USD files do, so that older scenes stay as they are.
     /// </summary>
     internal static bool IsRich(BaseMaterial3D? made) =>
-        made?.ResourceName.StartsWith(UsdModel.MaterialPrefix, StringComparison.Ordinal) == true && (made.EmissionEnabled || made.Transparency != BaseMaterial3D.TransparencyEnum.Disabled);
+        made?.ResourceName.StartsWith(UsdModel.MaterialPrefix, StringComparison.Ordinal) == true && (made.EmissionEnabled || !made.TextureRepeat || made.Transparency != BaseMaterial3D.TransparencyEnum.Disabled);
 
     /// <summary>The material of a file, in a form that looks can change.</summary>
     private static ShaderMaterial From(BaseMaterial3D? made)
@@ -1041,6 +1041,7 @@ public sealed partial class SceneStage : SubViewport
 
         if (isRich)
         {
+            material.SetShaderParameter("ends", !made.TextureRepeat);
             material.SetShaderParameter("cut", made.Transparency == BaseMaterial3D.TransparencyEnum.AlphaScissor ? made.AlphaScissorThreshold : 0);
             if (made.EmissionEnabled)
             {

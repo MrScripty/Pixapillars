@@ -110,6 +110,11 @@ public static class SceneTests
         Check.Equal((2, 7f), notes.Apply(touched, LightMix.Usual, mix) is var back ? (back.Count, back.Scene.Find("l")!.Lamp!.Strength) : default, "but not what the user changed since");
 
         // Together they give the same light: ff8000 is 1 and 0.216, and the filter lets through 0.216 of its red.
+        var blinding = Lit with { Pieces = Lit.Pieces.Select(piece => piece.Id == "l" ? piece with { Lamp = piece.Lamp! with { Strength = 5000 } } : piece).ToArray() };
+        var strong = MixNotes.Of(blinding);
+        Check.Equal(5000f, MixNotes.Read(new Dictionary<string, string> { [MixNotes.Name] = strong.Write() })!.Lights.Single(light => light.Lamp == "l").Strength, "a lamp of a USD file is read");
+        Check.Equal(10000f, strong.Apply(blinding, LightMix.Usual.With("Key", gain => gain with { Brightness = 2 })).Scene.Find("l")!.Lamp!.Strength, "and can be made brighter still");
+
         var filtered = notes.Apply(Lit, LightMix.Usual.With("Key", gain => gain with { Color = "80ff00" })).Scene.Find("l")!.Lamp!;
         Check.Equal(("ffff00", 1.08f), (filtered.Color, MathF.Round(filtered.Strength, 2)), "a color as bright as it can be");
 

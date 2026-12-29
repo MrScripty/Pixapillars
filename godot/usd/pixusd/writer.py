@@ -3,20 +3,24 @@
 What isn't mentioned in the layer stays as the file has it, also what the app can't show.
 """
 
+import hashlib
 import json
 import os
 import shutil
+import time
 import uuid
 
 import numpy as np
-from pxr import Gf, Kind, Sdf, Usd, UsdGeom, UsdShade, UsdSkel, UsdValidation
+from pxr import Ar, Gf, Kind, Sdf, Usd, UsdGeom, UsdLux, UsdSkel, UsdValidation
 
-from . import VERSION, cameras, lights, looks, places
+from . import ENDING, VERSION, cameras, lights, looks, places
 from .reader import INSIDE, Unreadable, first_line, open_stage, time_of
+from .sharing import Sharing
 
 MARK = "pixapillars"
 OP = "pixapillars"
 MOST_NAMES = 1000
+LONG_AGO = 3600
 # What a stage says of itself is only read from its uppermost layer, so it is said there again.
 OF_STAGE = ("defaultPrim", "upAxis", "metersPerUnit", "kilogramsPerUnit", "timeCodesPerSecond", "framesPerSecond", "startTimeCode", "endTimeCode",
             "autoPlay", "playbackMode", "renderSettingsPrimPath", "colorConfiguration", "colorManagementSystem", "expressionVariables")
@@ -57,6 +61,27 @@ def write(description, say=lambda done, total, words: None):
     raise Unreadable(f"The changes can't be written. {problem}")
 
 
+def _sum(layer):
+    """What tells whether a layer is still as it was made. The sum itself isn't part of that."""
+    copy = Sdf.Layer.CreateAnonymous(".usda")
+    copy.TransferContent(layer)
+    data = dict(copy.customLayerData)
+    data[MARK] = {key: value for key, value in dict(data.get(MARK) or {}).items() if key != "sum"}
+    copy.customLayerData = data
+    return hashlib.sha256(copy.ExportToString().encode()).hexdigest()
+
+
+def _sums(folder):
+    result = {}
+    for inner, _, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(inner, name)
+            if name != f".{MARK}" and os.path.isfile(path) and not os.path.islink(path):
+                with open(path, "rb") as file:
+                    result[os.path.relpath(path, folder)] = hashlib.file_digest(file, "sha256").hexdigest()
+    return result
+
+
 class _Writer:
     def __init__(self, edits, before, folder, own, say):
         self.edits = edits
@@ -77,21 +102,26 @@ class _Writer:
             raise PermissionError(f"Nothing can be written into {self.folder}.")
         target, files = self._names()
         # Beside its later place, so that everything it refers to by a relative path is found from the start.
-        self.path = os.path.join(self.folder, f".{uuid.uuid4().hex}.usda")
+        self._sweep()
+        self.path = os.path.join(self.folder, f".{MARK}-{uuid.uuid4().hex}.usda")
         copied = None
         try:
             if self.edits.get("files"):
                 copied = os.path.join(self.folder, files)
                 shutil.copytree(os.path.join(self.own, self.edits["files"]), copied)
+                made = _sums(copied)
                 with open(os.path.join(copied, f".{MARK}"), "w", encoding="utf-8") as mark:
-                    mark.write("Pixapillars replaces this folder when the changes are saved again.\n")
+                    json.dump({"about": "Pixapillars replaces these files when the changes are saved again.", "scene": self.edits["scene"], "files": made}, mark)
             self.files = files
             self._begin(files if copied else "")
             self._change()
+            self.layer.customLayerData = {**self.layer.customLayerData, MARK: {**self.layer.customLayerData[MARK], "sum": _sum(self.layer)}}
             self.layer.Save()
             result = self._check()
             old = self._files_of(target)
-            os.replace(self.path, target)
+            with ENDING:
+                os.replace(self.path, target)
+                copied = None
         except BaseException:
             if copied:
                 shutil.rmtree(copied, ignore_errors=True)
@@ -99,19 +129,18 @@ class _Writer:
         finally:
             if os.path.exists(self.path):
                 os.remove(self.path)
-        if old and old != files:
-            self._remove(old)
+        self._remove(old, files, target)
         return {"file": target, "missed": self.missed.list, **result}
 
     # Files
 
     def _names(self):
-        """The first name that is free, or that has what this scene wrote there before."""
+        """The first name that is free, or that has just what this scene wrote there before. What others added to that stays."""
         stem = os.path.splitext(os.path.basename(self.edits["source"]))[0]
         for number in range(1, MOST_NAMES):
             name = f"{stem} edits" + (f" {number}" if number > 1 else "")
             target = os.path.join(self.folder, f"{name}.usda")
-            if not os.path.lexists(target) or self._mark_of(target).get("scene") == self.edits["scene"]:
+            if not os.path.lexists(target) or self._is_ours(target):
                 break
         else:
             raise Unreadable("There are too many files with these names.")
@@ -120,6 +149,15 @@ class _Writer:
             if not os.path.lexists(os.path.join(self.folder, files)):
                 return target, files
         raise Unreadable("There are too many folders with these names.")
+
+    def _is_ours(self, path):
+        mark = self._mark_of(path)
+        if mark.get("scene") != self.edits["scene"] or os.path.islink(path):
+            return False
+        try:
+            return mark.get("sum") == _sum(Sdf.Layer.OpenAsAnonymous(path))
+        except Exception:
+            return False
 
     @staticmethod
     def _mark_of(path):
@@ -134,26 +172,70 @@ class _Writer:
     def _files_of(self, target):
         return str(self._mark_of(target).get("files", "")) if os.path.exists(target) else ""
 
-    def _remove(self, name):
-        """Removes the objects of the layer that was just replaced, but only a folder that the app made."""
-        old = os.path.join(self.folder, name)
-        if os.path.basename(name) == name and os.path.isfile(os.path.join(old, f".{MARK}")) and not os.path.islink(old):
-            shutil.rmtree(old, ignore_errors=True)
+    def _sweep(self):
+        """Removes layers that weren't finished because the app was gone in the middle. Those of now are left alone."""
+        for name in os.listdir(self.folder):
+            path = os.path.join(self.folder, name)
+            if name.startswith(f".{MARK}-") and name.endswith(".usda") and os.path.isfile(path) and not os.path.islink(path) and time.time() - os.path.getmtime(path) > LONG_AGO:
+                os.remove(path)
+
+    def _remove(self, old, now, target):
+        """Removes the objects of the layer that was just replaced, but only folders that the app made for this scene and that no other file here uses."""
+        for name in os.listdir(self.folder):
+            path = os.path.join(self.folder, name)
+            note = os.path.join(path, f".{MARK}")
+            if name == now or os.path.islink(path) or not os.path.isfile(note):
+                continue
+            try:
+                with open(note, encoding="utf-8") as file:
+                    mark = json.load(file)
+                if (mark["scene"] != self.edits["scene"] and name != old) or self._is_used(name, target):
+                    continue
+                now_there = _sums(path)
+                for made, content in mark["files"].items():
+                    # Only what is still as it was made. Others may have put something there.
+                    if now_there.get(made) == content:
+                        os.remove(os.path.join(path, made))
+                os.remove(note)
+                for inner, _, _ in os.walk(path, topdown=False):
+                    if not os.listdir(inner):
+                        os.rmdir(inner)
+            except (OSError, ValueError, KeyError, AttributeError, TypeError):
+                # Something else than the app wrote it, or it is in use. It stays.
+                continue
+
+    def _is_used(self, folder, target):
+        """Whether another layer here refers to something in a folder. Someone could have made a copy of one of ours."""
+        for name in os.listdir(self.folder):
+            path = os.path.join(self.folder, name)
+            if path == target or not name.lower().endswith((".usd", ".usda", ".usdc")) or not os.path.isfile(path):
+                continue
+            try:
+                layer = Sdf.Layer.OpenAsAnonymous(path)
+                if any(folder in str(used).replace("\\", "/").split("/") for used in layer.GetCompositionAssetDependencies()) or folder in layer.ExportToString():
+                    return True
+            except Exception:
+                # What can't be read could use it.
+                return True
+        return False
 
     def near(self, path):
         """A path as it is written in the layer: from its folder on when it is in there, and else the whole."""
-        outer, bracket, inner = path.partition("[")
+        outer, inner = path, ""
+        if Ar.IsPackageRelativePath(outer):
+            outer, inner = Ar.SplitPackageRelativePathOuter(outer)
         if "://" in outer or not os.path.isabs(outer):
             return path
         near = os.path.relpath(outer, self.folder)
-        return (outer if near.startswith("..") else f"./{near}") + bracket + inner
+        near = outer if near == ".." or near.startswith(f"..{os.sep}") else f"./{near}"
+        return Ar.JoinPackageRelativePath(near, inner) if inner else near
 
     def _begin(self, files):
         source = self.before.GetRootLayer()
         self.layer = Sdf.Layer.CreateNew(self.path)
         if not self.layer:
             raise PermissionError(f"Nothing can be written into {self.folder}.")
-        self.layer.subLayerPaths.append(self.near(os.path.realpath(self.edits["source"])))
+        self.layer.subLayerPaths.append(self.near(os.path.abspath(self.edits["source"])))
         known = source.pseudoRoot.ListInfoKeys()
         for key in OF_STAGE:
             if key in known:
@@ -162,6 +244,8 @@ class _Writer:
         self.layer.customLayerData = {**source.customLayerData, MARK: {"scene": self.edits["scene"], "files": files}}
         self.stage = Usd.Stage.Open(self.layer, Usd.Stage.LoadAll)
         self.stage.SetEditTarget(self.layer)
+        self.sharing = Sharing(self)
+        self.looks = looks.Looks(self)
 
     # What was changed
 
@@ -173,6 +257,7 @@ class _Writer:
             self.missed.add(entry["path"], "It isn't in the file any more")
             del self.all[entry["path"]]
         in_order = sorted(self.all.values(), key=lambda entry: entry["path"].count("/"))
+        self.sharing.part(in_order)
         self.say(0, 4, "Places")
         for entry in in_order:
             if not entry.get("gone"):
@@ -184,14 +269,17 @@ class _Writer:
             if entry["path"] in self.all and "light" in entry and not entry.get("gone"):
                 prim = self.own_prim(entry["path"])
                 lights.write(prim, entry["light"], self._world(prim), self.meters, self.time, self)
+                self.sharing.keep(entry["path"])
         for entry in views:
             if entry["path"] in self.all and not entry.get("gone"):
                 cameras.write(self.own_prim(entry["path"]) if len(entry) > 1 else None, entry, self.meters, self.time)
+                self.sharing.keep(entry["path"])
         self.say(2, 4, "Looks")
-        looks.Looks(self).write([entry for entry in objects if entry["path"] in self.all and entry.get("look") and not entry.get("gone")])
+        self.looks.write([entry for entry in objects if entry["path"] in self.all and entry.get("look") and not entry.get("gone")])
         for entry in self.all.values():
             if entry.get("name"):
                 self.own_prim(entry["path"]).SetDisplayName(entry["name"])
+                self.sharing.keep(entry["path"])
         self._show(in_order)
         self.say(3, 4, "Checking")
 
@@ -205,6 +293,7 @@ class _Writer:
             while not outer.IsInstance() or outer.IsInstanceProxy():
                 outer = outer.GetParent()
             outer.SetInstanceable(False)
+            self.sharing.keep(outer.GetPath())
 
     def _world(self, prim):
         return places.matrix(UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(self.time)) if prim.IsA(UsdGeom.Xformable) else np.eye(4)
@@ -217,6 +306,8 @@ class _Writer:
             world = np.eye(4)
             turn = self.back[:3, :3] * self.meters
             world[:3, :3] = place[:3, :3] @ turn
+            if prim.GetTypeName() == "DomeLight_1":
+                world = np.linalg.inv(lights.upright(prim, self.time)) @ world
             world[3, :3] = self.spaces.GetLocalToWorldTransform(prim).ExtractTranslation() if entry.get("turns") else (place @ self.back)[3, :3]
             self._put(entry["path"], world)
             return
@@ -259,6 +350,7 @@ class _Writer:
         op.Set(Gf.Matrix4d(*extra.reshape(-1).tolist()))
         # The first in the order is the last that happens, so whatever moves in the file goes on doing so.
         shape.SetXformOpOrder([op, *ops], resets)
+        self.sharing.keep(path)
 
     def _world_around(self, prim):
         return places.matrix(UsdGeom.Imageable(prim).ComputeParentToWorldTransform(self.time))
@@ -267,23 +359,40 @@ class _Writer:
         """Hides, shows and takes out. What is in something hidden can't be seen either, so that is said when it matters."""
         for entry in in_order:
             if entry.get("hidden") is False and not entry.get("gone"):
-                UsdGeom.Imageable(self.own_prim(entry["path"])).MakeVisible(self.time if self._varies(entry["path"]) else Usd.TimeCode.Default())
+                self._reveal(entry["path"])
+        gone = [entry["path"] for entry in in_order if entry.get("gone")]
         for entry in in_order:
             path = entry["path"]
             is_gone = bool(entry.get("gone"))
             if not is_gone and not entry.get("hidden"):
                 continue
             inner = [other for other in self.all if other.startswith(path + "/") and not self.all[other].get("gone") and (is_gone or not self.all[other].get("hidden"))]
+            if is_gone:
+                inner.extend(sorted(self.sharing.needed(path, gone) - set(inner)))
             for prim in self._without(self.stage.GetPrimAtPath(path), inner):
                 prim = self.own_prim(prim)
                 if prim and is_gone:
                     prim.SetActive(False)
+                    self.sharing.keep(prim.GetPath())
                 elif prim and prim.IsA(UsdGeom.Imageable):
-                    UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
+                    self._hide(prim)
 
-    def _varies(self, path):
-        shown = UsdGeom.Imageable(self.before.GetPrimAtPath(path))
-        return bool(shown) and shown.GetVisibilityAttr().ValueMightBeTimeVarying()
+    def _hide(self, prim):
+        shown = UsdGeom.Imageable(prim).CreateVisibilityAttr()
+        shown.Set(UsdGeom.Tokens.invisible)
+        if shown.GetNumTimeSamples():
+            shown.Set(UsdGeom.Tokens.invisible, self.time)
+        self.sharing.keep(prim.GetPath())
+
+    def _reveal(self, path):
+        """Shows something, and with it what it is in. What else is in there stays hidden."""
+        prim = self.own_prim(path)
+        around = [prim.GetStage().GetPrimAtPath(prefix) for prefix in prim.GetPath().GetPrefixes()]
+        varies = any(UsdGeom.Imageable(outer) and UsdGeom.Imageable(outer).GetVisibilityAttr().ValueMightBeTimeVarying() for outer in around)
+        UsdGeom.Imageable(prim).MakeVisible(self.time if varies else Usd.TimeCode.Default())
+        for outer in around:
+            for changed in (outer, *outer.GetParent().GetChildren()):
+                self.sharing.keep(changed.GetPath())
 
     def _without(self, prim, inner):
         """The paths to take away so that only what is in inner stays."""
@@ -292,8 +401,19 @@ class _Writer:
         path = str(prim.GetPath())
         if not inner:
             return [path]
-        if prim.IsA(UsdGeom.Gprim):
-            self.missed.add(path, "It stays, since something in it does")
+        if prim.HasAPI(UsdLux.LightAPI):
+            # Darkness is as good as being gone.
+            lamp = UsdLux.LightAPI(self.own_prim(path)).CreateIntensityAttr()
+            lamp.Set(0.0)
+            if lamp.GetNumTimeSamples():
+                lamp.Set(0.0, self.time)
+            self.sharing.keep(path)
+        elif prim.IsA(UsdGeom.Gprim) or prim.IsA(UsdGeom.PointInstancer):
+            if any(self.stage.GetPrimAtPath(other).IsA(UsdGeom.Imageable) for other in inner):
+                self.missed.add(path, "It stays, since something in it does")
+            else:
+                # Others use a material that is in it.
+                self._hide(self.own_prim(path))
         return [found for child in prim.GetFilteredChildren(INSIDE) if str(child.GetPath()) not in inner
                 for found in self._without(child, [other for other in inner if other.startswith(str(child.GetPath()) + "/")])]
 
@@ -373,6 +493,12 @@ class _Writer:
         words = [first_line(error.GetMessage()).replace(os.path.basename(self.path), "the new file") for error in fresh]
         return {"problems": sorted(set(words))[:20], "old": len(found) - len(fresh), "checks": len(validators)}
 
-    @staticmethod
-    def _name(error):
-        return error.GetIdentifier() if hasattr(error, "GetIdentifier") else error.GetName()
+    def _name(self, error):
+        name = error.GetIdentifier() if hasattr(error, "GetIdentifier") else error.GetName()
+        places_of = sorted(str(site.GetPrim().GetPath()) if site.IsPrim() else str(site.GetProperty().GetPath()) if site.IsProperty() else "" for site in error.GetSites())
+        # What was wrong in a material is so in the one that was made of it, too.
+        for number, path in enumerate(places_of):
+            site = Sdf.Path(path) if path else Sdf.Path.emptyPath
+            made = next((made for made in site.GetPrefixes() if made in self.sharing.origins), None)
+            places_of[number] = str(site.ReplacePrefix(made, self.sharing.origins[made])) if made else path
+        return (str(name), *sorted(places_of))

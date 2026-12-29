@@ -59,7 +59,12 @@ public static class UsdSheet
         keep.Pressed += () =>
         {
             popovers.Close();
-            save(project, scene, origin);
+
+            // Keys still work while this is open, so the scene can be another one by now.
+            if (desk.Whole is { } latest && latest.Id == scene.Id)
+            {
+                save(project, latest, origin);
+            }
         };
         box.AddChild(keep);
         box.AddChild(Differences(origin, desk, popovers));

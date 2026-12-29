@@ -193,6 +193,12 @@ public sealed class ProjectBook(Studio studio, ProjectStore store, string export
             await before();
         }
 
+        if (!scene.IsValid)
+        {
+            // Saved with it, the project couldn't be read any more.
+            throw new InvalidDataException("There is something in it that a scene can't have.");
+        }
+
         project.Keep(scene);
         Current = project;
         await SaveAsync(project);
