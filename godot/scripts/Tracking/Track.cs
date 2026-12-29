@@ -154,6 +154,7 @@ public sealed record Track
     private static (Progress, bool) Now(StatusRecord? status, string print) => status switch
     {
         null => (Progress.ToDo, false),
+        { Standing: { } approval } when approval.Of == print => (Progress.Approved, false),
         { Progress: Progress.Approved } when status.Of != print => (Progress.InProgress, true),
         _ => (status.Progress, false),
     };
@@ -166,12 +167,19 @@ public sealed record Track
             throw new TrackingException("Only a person can approve. Mark it ready for review instead.");
         }
 
-        if (by.IsAgent && Now(statuses.GetValueOrDefault(key), print).Item1 == Progress.Approved)
+        var before = statuses.GetValueOrDefault(key);
+        if (by.IsAgent && Now(before, print).Item1 == Progress.Approved)
         {
             throw new TrackingException("This is approved, and only a person can take that back.");
         }
 
-        return new Dictionary<string, StatusRecord>(statuses) { [key] = new StatusRecord(progress, by, at, progress == Progress.Approved ? print : null) };
+        return new Dictionary<string, StatusRecord>(statuses)
+        {
+            [key] = new StatusRecord(progress, by, at, progress == Progress.Approved ? print : null)
+            {
+                Standing = !by.IsAgent ? null : before?.Progress == Progress.Approved ? before with { Standing = null } : before?.Standing,
+            },
+        };
     }
 
     private static bool AreValid(IReadOnlyDictionary<string, StatusRecord>? statuses) =>

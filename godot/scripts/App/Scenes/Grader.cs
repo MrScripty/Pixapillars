@@ -17,6 +17,7 @@ public sealed class Grader : IDisposable
     private readonly Dictionary<Grade, ImageTexture3D> _tables = [];
     private readonly Queue<Grade> _byAge = new();
     private HashSet<Grade> _inView = [];
+    private HashSet<Grade> _aside = [];
     private Queue<Grade> _wanted = new();
     private readonly Queue<Grade> _asides = new();
     private bool _isBaking;
@@ -65,10 +66,11 @@ public sealed class Grader : IDisposable
         }
     }
 
-    /// <summary>Asks for the tables of a picture that is made aside, after those in view.</summary>
+    /// <summary>Asks for the tables of a picture that is made aside, after those in view. They stay until another picture's are wanted.</summary>
     public void WantAside(IEnumerable<Grade> grades)
     {
-        foreach (var grade in grades.Select(grade => grade.Colors).Where(grade => !IsReady(grade) && !_asides.Contains(grade)).ToArray())
+        _aside = grades.Select(grade => grade.Colors).ToHashSet();
+        foreach (var grade in _aside.Where(grade => !IsReady(grade) && !_asides.Contains(grade)).ToArray())
         {
             _asides.Enqueue(grade);
         }
@@ -158,7 +160,7 @@ public sealed class Grader : IDisposable
         for (var tries = _byAge.Count; _byAge.Count > Kept && tries > 0; tries--)
         {
             var oldest = _byAge.Dequeue();
-            if (_inView.Contains(oldest))
+            if (_inView.Contains(oldest) || _aside.Contains(oldest))
             {
                 _byAge.Enqueue(oldest);
             }

@@ -58,6 +58,9 @@ public sealed partial class ProgressButton : Button
 
     public event Action<Progress>? Chosen;
 
+    /// <summary>The list opens. What it is about may be shown elsewhere by the time something is chosen.</summary>
+    public event Action? Opening;
+
     private string Label => _hasChanged ? "Changed since approved" : _progress.Name();
 
     private float TextLeft => _isOnPicture ? 25 : 34;
@@ -107,6 +110,7 @@ public sealed partial class ProgressButton : Button
 
     private void Open()
     {
+        Opening?.Invoke();
         var list = new VBoxContainer().Gap(1);
         MenuRow? current = null;
         foreach (var progress in ProgressLook.All)

@@ -20,7 +20,11 @@ public sealed record GalleryShape(
 public sealed record PictureLabel(string Question, string Label, double Confidence);
 
 /// <summary>That a picture was made by changing another one on its wall, and how.</summary>
-public sealed record PictureChange(string Of, string Prompt);
+public sealed record PictureChange(string Of, string Prompt)
+{
+    /// <summary>What <see cref="Versions.KeyOf"/> said of that image, so that it is still known when images between are deleted. Null for changes from before it was written down.</summary>
+    public string? First { get; init; }
+}
 
 /// <summary>One stored picture and how it was made.</summary>
 public sealed record GalleryImage(

@@ -17,7 +17,7 @@ public static class ShotUses
     private const float Radians = MathF.PI / 180;
 
     /// <summary>What identifies an asset: what was painted for it, or else the image that all of its versions come from.</summary>
-    public static string KeyOf(GalleryImage image) => Versions.First(image) is var first ? first.Guide?.Asset ?? first.Id : string.Empty;
+    public static string KeyOf(GalleryImage image) => Versions.KeyOf(image);
 
     /// <summary>What exactly is approved of an asset: one image with one 3D model.</summary>
     public static string PrintOf(GalleryImage image) => image.Shape is { } shape ? $"{image.Id} {shape.File}" : image.Id;

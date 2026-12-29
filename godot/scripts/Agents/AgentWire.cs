@@ -40,6 +40,8 @@ public static class AgentWire
             : throw new AgentException("There is no folder with a short enough path for the connection. Set XDG_RUNTIME_DIR to one that only you can enter.");
     }
 
+    public const string Unreadable = "Some text ends or begins in the middle of a character, such as an emoji. Write it whole.";
+
     public static byte[] Write(AgentCall call) => Line(new JsonObject
     {
         ["version"] = Version,
@@ -48,6 +50,25 @@ public static class AgentWire
         ["client"] = call.Client,
     });
 
+    /// <summary>Whether all text in it can be read. JSON may hold half of a character that takes two, such as an emoji cut in the middle.</summary>
+    public static bool IsReadable(JsonElement value)
+    {
+        try
+        {
+            return value.ValueKind switch
+            {
+                JsonValueKind.String => value.GetString() is not null,
+                JsonValueKind.Array => value.EnumerateArray().All(IsReadable),
+                JsonValueKind.Object => value.EnumerateObject().All(field => field.Name is not null && IsReadable(field.Value)),
+                _ => true,
+            };
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Reads a call. The arguments are only known to be an object.</summary>
     public static AgentCall Read(ReadOnlyMemory<byte> line)
     {
@@ -55,6 +76,11 @@ public static class AgentWire
         {
             using var document = JsonDocument.Parse(line);
             var root = document.RootElement;
+            if (!IsReadable(root))
+            {
+                throw new AgentException(Unreadable);
+            }
+
             new Fields(
             [
                 new Field("version", new Amount(1, int.MaxValue, IsWhole: true), IsNeeded: true),

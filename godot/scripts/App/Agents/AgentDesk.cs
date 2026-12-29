@@ -233,15 +233,10 @@ public sealed class AgentDesk(Studio studio, string root) : IDisposable
             }
 
             var changed = scene.Shots.Where(before => next.FindShot(before.Id) is { } after && Tracker.PrintOf(scene, before) != ShotStill.Print(next, after)).ToArray();
-            var approved = changed.Where(before => Tracker.Of(project, scene, before).Progress == Progress.Approved).ToArray();
-            if (approved.Any(before => before.Id == shot.Id))
+            RequireNoneApproved();
+            if (studio.Desk.Whole?.Id != scene.Id && !SceneOrders.CanBeBroughtBack(scene, next, changed))
             {
-                throw new AgentException($"Nothing was changed, because a person approved \"{shot.Name}\". Only a person can take that back. Say in a reply what you would change.");
-            }
-
-            if (approved.Length > 0)
-            {
-                throw new AgentException($"Nothing was changed, because it would change what a person approved: {Names(approved)}. Give your shot its own light, looks or color first ({{\"shot\": {{\"ownLooks\": true}}}}), or place objects with \"for\": \"shot\".");
+                throw new AgentException("Nothing was changed, because this scene isn't open, and there the user couldn't undo it: it would change words, or something that no shot shows. Ask them to open the scene.");
             }
 
             // What the agent didn't make itself can always be brought back, also when the scene isn't open and there is no undo.
@@ -260,6 +255,8 @@ public sealed class AgentDesk(Studio studio, string root) : IDisposable
                 continue;
             }
 
+            // They may also have approved something meanwhile. Nothing is waited for from here on.
+            RequireNoneApproved();
             var follows = studio.Desk.Whole?.Id == scene.Id && studio.Desk.OpenShot?.Id == shot.Id && studio.Desk.IsThroughCamera;
             Tracker.ChangeScene(project, scene.Id, latest => next with { View = latest.View, OpenShot = latest.OpenShot, Playhead = latest.Playhead });
             if (follows)
@@ -279,6 +276,20 @@ public sealed class AgentDesk(Studio studio, string root) : IDisposable
                 ["shotsThatLookDifferent"] = new JsonArray(changed.Select(other => (JsonNode)other.Name).ToArray()),
                 ["added"] = new JsonArray(added.Select(piece => (JsonNode)new JsonObject { ["id"] = piece.Id, ["name"] = piece.Name }).ToArray()),
             });
+
+            void RequireNoneApproved()
+            {
+                var approved = scene.Shots.Where(before => (changed.Contains(before) || SceneOrders.HasOtherWords(before, next)) && Tracker.Of(project, scene, before).Progress == Progress.Approved).ToArray();
+                if (approved.Any(before => before.Id == shot.Id))
+                {
+                    throw new AgentException($"Nothing was changed, because a person approved \"{shot.Name}\". Only a person can take that back. Say in a reply what you would change.");
+                }
+
+                if (approved.Length > 0)
+                {
+                    throw new AgentException($"Nothing was changed, because it would change what a person approved: {Names(approved)}. Give your shot its own light, looks or color first ({{\"shot\": {{\"ownLooks\": true}}}}), or place objects with \"for\": \"shot\".");
+                }
+            }
         }
 
         throw new AgentException("Nothing was changed, because the user is working on this scene. Try again later.");

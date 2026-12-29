@@ -1,6 +1,6 @@
 # Production tools
 
-Status: in progress, part 1.
+Status: in progress. Parts 0 and 1 are done.
 
 ## Objective
 
@@ -16,7 +16,7 @@ Each part has a feature branch and is merged into `main` when all of its section
 | Part | Sections | Done when |
 | --- | --- | --- |
 | 0. Checks | One workflow | Every pull request is built, tested and started. Done. |
-| 1. Shot tracking | Status, versions and links; notes; agents | A note becomes an approved shot, with an agent doing the work in between |
+| 1. Shot tracking | Status, versions and links; notes; agents | A note becomes an approved shot, with an agent doing the work in between. Done. |
 | 2. Render passes | Passes; one picture per light | The EXR files open in Blender, and the light pictures add up |
 | 3. Lights | Mixer; shapes and controls; rules | A light can be changed after rendering and the change taken into the scene |
 | 4. USD | Reading; edits as a layer; validation | An edited file passes OpenUSD's validation and opens in Blender |

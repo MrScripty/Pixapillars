@@ -47,7 +47,7 @@ public sealed class AgentPictures(Studio studio)
             view = new NoteView(Mathf.DegToRad(asked.Number("turn") ?? 0), Mathf.DegToRad(Math.Clamp(asked.Number("tilt") ?? 0, -88, 88)), 1);
         }
 
-        var (picture, _) = await OfImageAsync(asset.Shown, view, null, Edge(asked), cancel);
+        var (picture, _) = await OfImageAsync(asset.Shown, true, view, null, Edge(asked), cancel);
         using (picture)
         {
             return AgentWire.Answer([AgentWire.TextPart(asset.Shown.Shape is null ? "An image." : "A 3D model."), await PartAsync(picture)]);
@@ -81,7 +81,7 @@ public sealed class AgentPictures(Studio studio)
         {
             var spot = PlaceOf(on);
             var isModel = on.Kind == NoteAnchor.Spot && image.Shape is not null;
-            var (picture, seen) = await OfImageAsync(image, on.View, isModel ? spot : null, edge, cancel);
+            var (picture, seen) = await OfImageAsync(image, isModel, on.View, isModel ? spot : null, edge, cancel);
             using (picture)
             {
                 Ring(picture, isModel ? seen : on.Area is null ? null : new Vector2(spot.X, spot.Y));
@@ -112,10 +112,10 @@ public sealed class AgentPictures(Studio studio)
         }
     }
 
-    /// <summary>A picture of an image or its 3D model, and where a point of the model is in it.</summary>
-    private async Task<(Image Picture, Vector2? At)> OfImageAsync(GalleryImage image, NoteView? view, Vector3? spot, int edge, CancellationToken cancel)
+    /// <summary>A picture of an image or, if asked and there is one, its 3D model, and where a point of the model is in it.</summary>
+    private async Task<(Image Picture, Vector2? At)> OfImageAsync(GalleryImage image, bool isModel, NoteView? view, Vector3? spot, int edge, CancellationToken cancel)
     {
-        if (image.Shape is { } shape && studio.Thumbnails.Painter is { } painter)
+        if (isModel && image.Shape is { } shape && studio.Thumbnails.Painter is { } painter)
         {
             return await InTimeAsync(PaintAsync(painter, studio.Store.ShapePath(image.Wall, shape), edge, view, spot, cancel), cancel) ?? throw new AgentException("The 3D model can't be read.");
         }

@@ -233,7 +233,8 @@ reply, and mark something as to do, in progress or ready for review. You see eac
 and in the open scene each change is one step to undo.
 
 **Only you can approve a shot or resolve a note.** Agents also can't change what is approved, not even by changing something it shares with
-another shot. This holds for what they ask Pixapillars for. A program that runs as you could still change files itself, so only let in agents that you trust.
+another shot. (A shot that begins with a dissolve shows the end of the shot before it; an approval is only for the shot itself.) In a scene that isn't open,
+they can only change what a kept version can bring back. All of this holds for what they ask Pixapillars for. A program that runs as you could still change files itself, so only let in agents that you trust.
 
 The connection is a socket on this computer that only your user can open; nothing goes over the network. The agent sends what it reads to its own model, though.
 

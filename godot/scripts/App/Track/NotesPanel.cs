@@ -300,8 +300,12 @@ public sealed partial class NotesPanel : VBoxContainer
             // The field says a little late that it changed.
             if (reply.Text is var text && text.Trim().Length > 0)
             {
-                _reply = string.Empty;
-                Change(project, track => track.Reply(note.Id, Guid.NewGuid().ToString("N"), text, _tracker.Me, DateTimeOffset.Now));
+                Change(project, track =>
+                {
+                    var next = track.Reply(note.Id, Guid.NewGuid().ToString("N"), text, _tracker.Me, DateTimeOffset.Now);
+                    _reply = string.Empty;
+                    return next;
+                });
             }
         }
     }
@@ -348,9 +352,15 @@ public sealed partial class NotesPanel : VBoxContainer
 
         void Save()
         {
+            // When it can't be saved the words stay, and the user is told why.
             var words = field.Text;
-            _edited = null;
-            Change(project, track => track.Edit(note.Id, message.Id, words, _tracker.Me));
+            _edited = (id, words);
+            Change(project, track =>
+            {
+                var next = track.Edit(note.Id, message.Id, words, _tracker.Me);
+                _edited = null;
+                return next;
+            });
             Refresh();
         }
 

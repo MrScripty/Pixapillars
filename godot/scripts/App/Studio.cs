@@ -594,7 +594,7 @@ public sealed class Studio : IRunSink, IDisposable
     public async Task<GalleryImage> AddVersionAsync(
         GalleryImage source, PictureResult result, string model, GenerationSettings settings, string words, TimeSpan duration, IPictureSet? set)
     {
-        var image = await AddPictureAsync(source.Wall, result, model, settings, new PictureChange(source.Id, words), duration, CancellationToken.None, source.Guide);
+        var image = await AddPictureAsync(source.Wall, result, model, settings, new PictureChange(source.Id, words) { First = Versions.KeyOf(source) }, duration, CancellationToken.None, source.Guide);
         if (set is not null)
         {
             await Book.JoinAsync(set, source.Id, image);
@@ -797,7 +797,7 @@ public sealed class Studio : IRunSink, IDisposable
         // A changed version stays with the image it was made from, even if that one was removed in the meantime.
         var wall = Run!.Source?.Wall ?? (Wall)Run.Set;
         var plan = Run.Plan.Pictures!;
-        var change = source is null ? null : new PictureChange(source, plan.Prompt);
+        var change = source is null ? null : new PictureChange(source, plan.Prompt) { First = wall.Find(source) is { } from ? Versions.KeyOf(from) : null };
         var image = await AddPictureAsync(wall, result, plan.Model.DisplayName, settings, change, duration, cancellationToken);
         _estimator.Record(EstimateKey(plan, source), settings, duration.TotalSeconds);
         if (source is not null)

@@ -82,6 +82,13 @@ public static class TrackTests
         await Check.Throws<TrackingException>(() => Task.FromResult(track.With(Front, Progress.Review, Agent, Now, "x")), "still approved");
         Check.Equal(Progress.Review, track.With(Front, Progress.Review, Agent, Now, "y").Of(Front, "y").Progress, "changed since");
         Check.Equal(Progress.ToDo, track.With(Front, Progress.ToDo, Person, Now, "x").Of(Front, "x").Progress, "a person can");
+
+        var said = track.With(Front, Progress.Review, Agent, Now, "y").With(Front, Progress.InProgress, Agent, Now, "z");
+        Check.True(said.IsValid, "it can be saved");
+        Check.Equal((Progress.InProgress, false), said.Of(Front, "z"), "what an agent said about a later state");
+        Check.Equal((Progress.Approved, false), said.Of(Front, "x"), "the approval holds again when its state is back");
+        await Check.Throws<TrackingException>(() => Task.FromResult(said.With(Front, Progress.Review, Agent, Now, "x")), "and an agent still can't take it back");
+        Check.Equal(Progress.ToDo, said.With(Front, Progress.ToDo, Person, Now, "z").Of(Front, "x").Progress, "but a person can");
     }
 
     private static Task Numbers()
@@ -141,6 +148,9 @@ public static class TrackTests
         Check.Equal("Renamed", back.Shots[0].Name, "its name");
         Check.Equal(5, back.Pieces.Count, "the changed and the deleted object as copies");
         Check.True(back.Pieces.Skip(3).All(piece => piece.Hidden), "which the scene doesn't show");
+
+        var trimmed = after with { Shots = [after.Shots[0] with { Clip = new ShotClip("c", 48, 24), ClipSkip = 5 }, .. after.Shots.Skip(1)] };
+        Check.Equal(5, Restore(trimmed, "1", kept).Shots[0].ClipSkip, "how a video that isn't shown was trimmed");
         return Task.CompletedTask;
     }
 
@@ -366,6 +376,11 @@ public static class TrackTests
         wall.Add(Samples.Image(3) with { Change = new PictureChange("image2", "blue") });
         wall.Add(Samples.Image(4));
         Check.Equal("image1 image1 image1 image4", string.Join(' ', wall.Images.Select(ShotUses.KeyOf)), "keys");
+        wall.Add(Samples.Image(5) with { Change = new PictureChange("image3", "green") { First = "image1" } });
+        wall.Remove("image1");
+        Check.Equal("image1", ShotUses.KeyOf(wall.Find("image2")!), "after the first was deleted");
+        wall.Remove("image3");
+        Check.Equal("image1", ShotUses.KeyOf(wall.Find("image5")!), "after one between was deleted");
         Check.True(ShotUses.PrintOf(wall.Images[0]) != ShotUses.PrintOf(wall.Images[0] with { Shape = Samples.Shape("x.glb") }), "a new 3D model is something else");
     });
 
