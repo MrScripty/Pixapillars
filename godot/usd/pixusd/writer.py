@@ -50,7 +50,7 @@ def write(description, say=lambda done, total, words: None):
     for folder in edits["folders"]:
         try:
             os.makedirs(folder, exist_ok=True)
-            return _Writer(edits, before, os.path.realpath(folder), os.path.dirname(os.path.abspath(description)), say).write()
+            return _Writer(edits, before, os.path.abspath(folder), os.path.dirname(os.path.abspath(description)), say).write()
         except (PermissionError, FileExistsError, NotADirectoryError) as error:
             problem = error
         except OSError as error:
@@ -104,7 +104,7 @@ class _Writer:
         # Beside its later place, so that everything it refers to by a relative path is found from the start.
         self._sweep()
         self.path = os.path.join(self.folder, f".{MARK}-{uuid.uuid4().hex}.usda")
-        copied = None
+        copied, is_saved = None, False
         try:
             if self.edits.get("files"):
                 copied = os.path.join(self.folder, files)
@@ -119,11 +119,12 @@ class _Writer:
             self.layer.Save()
             result = self._check()
             old = self._files_of(target)
+            is_saved = True
             with ENDING:
                 os.replace(self.path, target)
-                copied = None
         except BaseException:
-            if copied:
+            # It can be stopped right after the layer got its name. Then it is whole and needs what it refers to.
+            if copied and (not is_saved or os.path.exists(self.path)):
                 shutil.rmtree(copied, ignore_errors=True)
             raise
         finally:
@@ -226,8 +227,10 @@ class _Writer:
             outer, inner = Ar.SplitPackageRelativePathOuter(outer)
         if "://" in outer or not os.path.isabs(outer):
             return path
-        near = os.path.relpath(outer, self.folder)
-        near = outer if near == ".." or near.startswith(f"..{os.sep}") else f"./{near}"
+        # A folder can have several paths by links. The name of the file is left as it is.
+        real = os.path.join(os.path.realpath(os.path.dirname(outer)), os.path.basename(outer))
+        ways = (os.path.relpath(outer, self.folder), os.path.relpath(real, os.path.realpath(self.folder)))
+        near = next((f"./{way}" for way in ways if way != ".." and not way.startswith(f"..{os.sep}")), outer)
         return Ar.JoinPackageRelativePath(near, inner) if inner else near
 
     def _begin(self, files):
@@ -476,9 +479,10 @@ class _Writer:
     def targets(self, link):
         """The paths that a light is linked to: those of the file, and of what is new."""
         result = [Sdf.Path(path) for path in link.get("prims", ()) if self.stage.GetPrimAtPath(path)]
-        if self.added:
-            result.extend(self.added.AppendPath(Sdf.Path(path)) for path in link.get("added", ()))
-        return result
+        return [*result, *self.new_paths(link.get("added", ()))]
+
+    def new_paths(self, names):
+        return [self.added.AppendPath(Sdf.Path(name)) for name in names] if self.added else []
 
     # What came of it
 

@@ -6,7 +6,7 @@ import os
 import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
 
-from .geometry import bound_material, is_solid
+from .geometry import IN_COPIES, bound_material, is_solid
 from .materials import MATERIALX, Materials
 
 # As the shaders of the app have it: smoother than this, a sun is a blinding dot.
@@ -73,7 +73,7 @@ class Looks:
         """What of an object has a material of its own, with that material or the color that is written on it."""
         result, within = [], []
 
-        def collect(prim, moved=lambda path: path):
+        def collect(prim, moved=lambda path: path, of=Usd.PrimDefaultPredicate):
             shown = UsdGeom.Imageable(prim)
             if shown and shown.GetPurposeAttr().Get() in (UsdGeom.Tokens.proxy, UsdGeom.Tokens.guide):
                 return
@@ -83,7 +83,7 @@ class Looks:
                     own = self.writer.sharing.own.get((str(prim.GetPath()), str(target)))
                     if source and target not in within:
                         within.append(target)
-                        collect(source, (lambda path, own=own, target=target: str(Sdf.Path(path).ReplacePrefix(target, own))) if own else moved)
+                        collect(source, (lambda path, own=own, target=target: str(Sdf.Path(path).ReplacePrefix(target, own))) if own else moved, IN_COPIES)
                         within.pop()
                 return
             if is_solid(prim):
@@ -92,9 +92,10 @@ class Looks:
                 for subset in subsets:
                     result.append((moved(str(subset.GetPath())), self._bound(subset.GetPrim()) or bound or self._plain(prim)))
                 result.append((moved(str(prim.GetPath())), bound or self._plain(prim)))
-            for child in prim.GetFilteredChildren(Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate)):
-                if str(child.GetPath()) not in self.writer.all:
-                    collect(child, moved)
+            for child in prim.GetFilteredChildren(Usd.TraverseInstanceProxies(of)):
+                # What is copied has the look of the copies there, even if it can be seen by itself too.
+                if within or str(child.GetPath()) not in self.writer.all:
+                    collect(child, moved, of)
 
         collect(prim)
         return list(dict.fromkeys(result))

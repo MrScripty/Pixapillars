@@ -126,7 +126,8 @@ class Geometry:
                     self.within.pop()
             parts += len(prototypes[kind])
             triangles += sum(len(part.corners) for part in prototypes[kind])
-            if parts > MOST_COPIES or triangles > MOST_IN_COPIES:
+            # One is always shown, as it would be if it weren't a copy.
+            if shown and (parts > MOST_COPIES or triangles > MOST_IN_COPIES):
                 self.missing.add(prim.GetPath(), f"Only {shown} of its {len(kinds)} copies are shown", "approximated")
                 break
             shown += 1
