@@ -209,6 +209,19 @@ shot that uses it. **Use in all scenes** there swaps one version for another eve
 **Whole project**, above the board, or **Shots and assets** in the menu of a project lists all of them, by status if you like. The name that
 stands beside your versions is in the settings.
 
+#### Notes
+
+**Review**, at the top of a scene, is for saying what should change. Click in the picture to pin a note to that frame of the shot, or
+choose **Object** to pin it to a spot on an object, which it follows from every side. **Whole shot** writes one about all of it. In the viewer,
+**Pin a note** does the same for an image or 3D model of a project; a note on an object in a scene shows there too.
+
+Click a pin or a note to read it, reply, or change what you wrote. **Resolve** puts it away, and replying to a resolved note opens it
+again. The list can show open or resolved notes, search them, and show those where an agent or a person wrote last. A note says when the shot or image
+has changed since. The board shows how many are open for each shot, and **Whole project** lists all of them.
+
+Notes stay when you undo changes to the scene. They are stored in the form of Fire Moss comments, so that they can be shared through it
+later.
+
 #### Timeline
 
 **Timeline**, below the scene, plays the shots one after another with their sounds. Drag the end of a shot to change its length,
@@ -288,6 +301,7 @@ In a scene:
 | Space | Play or stop |
 | Page Up, Page Down | Open the shot before or after |
 | Ctrl+B | Board or scene |
+| Ctrl+R | Review or scene |
 | Ctrl+G | Guide or scene |
 | In Guide: P, E, V, N | Paint, erase, choose, begin a new asset |
 | In Guide: Ctrl+drag, Shift+click | Erase while painting, pick the asset under the pointer |

@@ -8,7 +8,7 @@
 | `Library/` | Walls, projects, GLB files and preferences on disk, checking 3D models from elsewhere, copies for other programs, the wall layout | `Generation/`, `Reading/`, `Scenes/` |
 | `Grading/` | Color corrections and the connection to Crispen | nothing here |
 | `Scenes/` | What a scene is, its shots, lights and rules, time and keys, how looks combine, undo, presets, cutting out and blending images, writing USD, PDF and the arguments for videos | `Grading/` |
-| `Tracking/` | Statuses, versions of shots, how two differ, which shot uses what, and their files | `Library/`, `Scenes/` |
+| `Tracking/` | Statuses, notes, versions of shots, how two differ, which shot uses what, and their files | `Library/`, `Scenes/` |
 | `Crawl/` | How the caterpillar walks, rides images and falls | `Library/` (the wall layout) |
 | `Ui/` | Design tokens and reusable controls | Godot |
 | `App/` | The app's state (`Studio`) and its views, those of a scene in `App/Scenes/`, those of tracking in `App/Track/` | everything |
@@ -142,3 +142,8 @@ engine, so a Godot type there breaks the build.
 - Only a person can approve, and take an approval back. `Track` and `StatusRecord` refuse it from an agent, also in a file.
 - All versions of an image are one asset, named by the image they began with (`ShotUses.KeyOf`).
 - `StillMaker` draws all pictures of shots that aren't on the canvas, one at a time.
+- `Track.Notes` is written as `comments` in the form of Fire Moss's `web/src/lib/comments/thread.ts`. Fields of our own are marked in `Note.cs`; Fire
+  Moss passes over them. Only its author changes a message, only people resolve.
+- A spot on a 3D model is in the coordinates of its file, on an image in fractions of its size, so a note stays on it in every scene and
+  in the viewer. Where to draw its pin is asked for each frame (`NotePins.Locate`).
+- `NotePins` lies over a picture and takes only the left button. All else goes on to the canvas or the viewer below.

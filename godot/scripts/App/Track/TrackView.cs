@@ -10,6 +10,8 @@ namespace Pixapillars.App;
 public sealed partial class TrackView : Control
 {
     private const int PageShots = 0;
+    private const int PageNotes = 2;
+    private const float NotesWidth = 760;
     private const string AnyStatus = "any";
     private readonly Studio _studio;
     private readonly Tracker _tracker;
@@ -17,10 +19,11 @@ public sealed partial class TrackView : Control
     private readonly VersionPictures _pictures;
     private readonly Label _title = Layouts.Text(string.Empty, 18, font: Fonts.Strong);
     private readonly Label _summary = Layouts.Text(string.Empty, 13, Palette.Muted);
-    private readonly Segmented _page = new("Show", ("Shots", null), ("Assets", null)) { Selected = 0 };
+    private readonly Segmented _page = new("Show", ("Shots", null), ("Assets", null), ("Notes", null)) { Selected = 0 };
     private readonly Dropdown _status;
     private readonly VBoxContainer _rows = new VBoxContainer().Gap(6);
     private readonly Label _empty = Layouts.Paragraph(string.Empty, 15);
+    private readonly NotesPanel _notes;
     private Project? _project;
     private string _filter = AnyStatus;
     private Control? _before;
@@ -38,11 +41,17 @@ public sealed partial class TrackView : Control
             Refresh();
         };
         _page.Chosen += _ => Refresh();
+        _notes = new NotesPanel(studio, popovers) { HasGoTo = true, CustomMinimumSize = new Vector2(NotesWidth, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
+        _notes.AddChild(_notes.Composer);
+        _notes.NoteChosen += note =>
+        {
+            NoteAsked?.Invoke(_project!, note);
+        };
         var close = UiButton.OfIcon("close", "Close (Esc)");
         close.Pressed += Close;
         var names = new VBoxContainer().Gap(2).With(_title, _summary).Grow();
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }.Grow(vertical: true);
-        scroll.AddChild(Layouts.Pad(new VBoxContainer().With(_empty, _rows.Grow()).Grow(), 0, 0, 12, 24).Grow());
+        scroll.AddChild(Layouts.Pad(new VBoxContainer().With(_empty, _rows.Grow(), _notes).Grow(), 0, 0, 12, 24).Grow());
         AddChild(new ColorRect { Color = Palette.Wall, MouseFilter = MouseFilterEnum.Ignore }.Fill());
         AddChild(Layouts.Pad(new VBoxContainer().Gap(16).With(new HBoxContainer().Gap(12).With(names, _page, _status, close), scroll), 28, 18, 16, 0).Fill());
         _tracker.Changed += Refresh;
@@ -53,6 +62,9 @@ public sealed partial class TrackView : Control
 
     /// <summary>The user wants to work on a shot.</summary>
     public event Action<Project, Scene, Shot>? ShotAsked;
+
+    /// <summary>The user wants to see what a note is about.</summary>
+    public event Action<Project, Note>? NoteAsked;
 
     /// <summary>The user wants to see an asset.</summary>
     public event Action<Project, GalleryImage>? AssetAsked;
@@ -117,11 +129,22 @@ public sealed partial class TrackView : Control
             return;
         }
 
+        _title.Text = project.Name;
+        var isNotes = _page.Selected == PageNotes;
+        (_notes.Visible, _rows.Visible, _status.Visible) = (isNotes, !isNotes, !isNotes);
+        if (isNotes)
+        {
+            _empty.Visible = false;
+            var all = _tracker.Of(project).Notes.Values.ToArray();
+            _summary.Text = all.Length == 0 ? string.Empty : $"{all.Count(note => note.Resolved is null):N0} open, {all.Count(note => note.Resolved is not null):N0} resolved";
+            _notes.Show(project, _ => true, "There are no notes yet. Pin them to shots and objects under Review in a scene, or to an image in the viewer.");
+            return;
+        }
+
         var isShots = _page.Selected == PageShots;
         var lines = isShots
             ? project.Scenes.SelectMany(scene => scene.Shots.Select(shot => ShotLine(project, scene, shot))).ToArray()
             : _tracker.AssetsOf(project).Select(asset => AssetLine(project, asset)).ToArray();
-        _title.Text = project.Name;
         var counts = ProgressLook.All.Select(progress => (progress, Count: lines.Count(line => line.Progress == progress))).ToArray();
         _summary.Text = lines.Length == 0 ? string.Empty : string.Join(", ", counts.Where(pair => pair.Count > 0).Select(pair => $"{pair.Count:N0} {pair.progress.Name().ToLowerInvariant()}"));
         _status.Show(
@@ -159,7 +182,7 @@ public sealed partial class TrackView : Control
         return new Line(
             $"{scene.Id}/{shot.Id}",
             shot.Name,
-            string.Join(", ", new[] { scene.Name, $"{shot.Length / (double)scene.FrameRate:0.0} s", versions.Count == 0 ? "no version kept" : Words.Count(versions.Count, "version", "versions") }),
+            string.Join(", ", new[] { scene.Name, $"{shot.Length / (double)scene.FrameRate:0.0} s", versions.Count == 0 ? "no version kept" : Words.Count(versions.Count, "version", "versions") }.Concat(Notes(_tracker.OpenNotes(project, new ShotName(scene.Id, shot.Id))))),
             shot.Action,
             progress,
             hasChanged,
@@ -172,6 +195,8 @@ public sealed partial class TrackView : Control
             () => ShotAsked?.Invoke(project, scene, shot));
     }
 
+    private static IEnumerable<string> Notes(int open) => open == 0 ? [] : [Words.Count(open, "open note", "open notes")];
+
     private Line AssetLine(Project project, TrackedAsset asset)
     {
         var (progress, hasChanged) = _tracker.Of(project, asset);
@@ -180,7 +205,7 @@ public sealed partial class TrackView : Control
         return new Line(
             asset.Key,
             _tracker.NameOf(project, asset),
-            $"{Words.Count(asset.Versions.Count, "version", "versions")}{(image.Shape is null ? string.Empty : ", in 3D")}",
+            $"{Words.Count(asset.Versions.Count, "version", "versions")}{(image.Shape is null ? string.Empty : ", in 3D")}{string.Concat(Notes(_tracker.OpenNotes(project, asset)).Select(words => $", {words}"))}",
             uses.Count == 0 ? "Not used in a shot" : $"Used in {string.Join(", ", uses.Take(6).Select(use => use.Shot.Name))}{(uses.Count > 6 ? $" and {uses.Count - 6} more" : string.Empty)}",
             progress,
             hasChanged,
@@ -189,11 +214,7 @@ public sealed partial class TrackView : Control
             image,
             [],
             uses,
-            next => _tracker.Try(() =>
-            {
-                _tracker.SetAsset(project, asset.Key, next, _tracker.Me);
-                return Task.CompletedTask;
-            }),
+            next => _tracker.Try(() => _tracker.SetAsset(project, asset.Key, next, _tracker.Me)),
             () => AssetAsked?.Invoke(project, image));
     }
 

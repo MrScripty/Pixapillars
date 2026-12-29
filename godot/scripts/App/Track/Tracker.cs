@@ -354,6 +354,34 @@ public sealed class Tracker(Studio studio, TrackStore store)
         }
     }
 
+    /// <inheritdoc cref="Try(Func{Task})"/>
+    public void Try(Action work) => Try(() =>
+    {
+        work();
+        return Task.CompletedTask;
+    });
+
+    /// <summary>The open notes about a shot, or about objects as it shows them.</summary>
+    public int OpenNotes(Project project, ShotName shot) => Of(project).Notes.Values.Count(note => note.Resolved is null && note.Anchor.OfShot == shot);
+
+    /// <summary>The open notes about any version of an asset.</summary>
+    public int OpenNotes(Project project, TrackedAsset asset) =>
+        Of(project).Notes.Values.Count(note => note.Resolved is null && asset.Versions.Any(version => version.Id == note.Anchor.OfImage));
+
+    /// <summary>Whether what a note is about looks different now, or null when it is gone.</summary>
+    public bool? HasChangedSince(Project project, Note note)
+    {
+        if (note.Anchor.OfImage is { } image)
+        {
+            var found = FindImage(image);
+            return found is null ? null : note.Anchor.Print is { } before && before != ShotUses.PrintOf(found);
+        }
+
+        return note.Anchor.OfShot is { } name && Find(project, name.Scene, name.Shot) is var (scene, shot) ? note.Anchor.Print is { } print && print != PrintToShow(scene, shot) : null;
+    }
+
+    public GalleryImage? FindImage(string id) => studio.Walls.Select(wall => wall.Find(id)).FirstOrDefault(image => image is not null);
+
     /// <summary>Puts a changed track in the place of the one before.</summary>
     public void Put(Project project, Track track)
     {

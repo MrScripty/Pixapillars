@@ -63,6 +63,7 @@ public static class Icons
         ["progress-doing"] = "<circle cx='12' cy='12' r='6.500'/><path d='M12 5.500a6.500 6.500 0 0 1 0 13z' fill='#fff' stroke='none'/>",
         ["progress-review"] = "<circle cx='12' cy='12' r='6.500'/><circle cx='12' cy='12' r='2.600' fill='#fff' stroke='none'/>",
         ["progress-approved"] = "<circle cx='12' cy='12' r='7.300' fill='#fff' stroke='none'/><path d='M8.700 12.300l2.400 2.400 4.300-4.900' stroke='#1c1c1c' stroke-width='2'/>",
+        ["note"] = "<path d='M5 6.500h14v9.500h-7l-3.500 3v-3H5z'/>",
         ["history"] = "<path d='M5 12a7 7 0 1 0 2.200-5.100L5 9M5 5v4h4M12 8.500V12l2.500 1.800'/>",
         ["up"] = "<path d='M12 18V6.500M6.500 12L12 6.500l5.500 5.500'/>",
     };

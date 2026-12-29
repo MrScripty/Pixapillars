@@ -136,6 +136,7 @@ public sealed partial class BoardView : PanelContainer
         private readonly SceneDesk _desk;
         private readonly float _pictureHeight;
         private readonly ProgressButton _progress;
+        private int _notes;
         private Shot? _shot;
         private int _number;
         private bool _isOpen;
@@ -166,8 +167,9 @@ public sealed partial class BoardView : PanelContainer
 
             (_shot, _number, _isOpen) = (shot, _desk.Timeline.Find(Id)!.Index + 1, _desk.OpenShot?.Id == Id);
             var (progress, hasChanged) = _board._studio.Tracker.Of(_desk.Project!, _desk.Whole!, shot);
+            _notes = _board._studio.Tracker.OpenNotes(_desk.Project!, new ShotName(_desk.Whole!.Id, Id));
             _progress.Show(progress, hasChanged, !_board._studio.Tracker.IsLocked(_desk.Project!));
-            AccessibilityName = $"{_number}, {shot.Name}, {progress.Name()}, {Length(shot)}{(shot.Action.Length > 0 ? $", {shot.Action}" : string.Empty)}{(_isOpen ? ", open" : string.Empty)}";
+            AccessibilityName = $"{_number}, {shot.Name}, {progress.Name()}, {Words.Count(_notes, "open note", "open notes")}, {Length(shot)}{(shot.Action.Length > 0 ? $", {shot.Action}" : string.Empty)}{(_isOpen ? ", open" : string.Empty)}";
             QueueRedraw();
         }
 
@@ -256,6 +258,16 @@ public sealed partial class BoardView : PanelContainer
             else
             {
                 DrawRect(place, Palette.Wall);
+            }
+
+            if (_notes > 0)
+            {
+                var count = $"{_notes}";
+                var chip = 34 + Fonts.Medium.GetStringSize(count, fontSize: 13).X;
+                var badge = new Rect2(place.End.X - chip - 6, place.Position.Y + 6, chip, 26);
+                DrawStyleBox(Boxes.Round(new Color("1c1c1c") with { A = 0.88f }, 7), badge);
+                this.DrawIcon("note", badge.Position + new Vector2(14, 13.5f), 17, Palette.Safelight);
+                this.DrawText(count, badge.Position.X + 25, 40, Fonts.Medium, 13, Palette.Text, badge.GetCenter().Y);
             }
 
             var x = Inset + 6;

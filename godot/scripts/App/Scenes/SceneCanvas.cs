@@ -135,6 +135,16 @@ public sealed partial class SceneCanvas : Control
 
     private Rect2 Frame => new(_picture.Position, _picture.Size);
 
+    /// <summary>Lays something over the picture, below the compass.</summary>
+    public void Cover(Control layer)
+    {
+        AddChild(layer.Fill());
+        MoveChild(layer, _compass.GetIndex());
+    }
+
+    /// <summary>Where a place in fractions of the picture is on the canvas.</summary>
+    public Vector2 FromFrame(Vector2 place) => Frame.Position + (place * Frame.Size);
+
     /// <summary>Shows the scene again, for example after rendering.</summary>
     public void Refresh()
     {
@@ -1214,7 +1224,7 @@ public sealed partial class SceneCanvas : Control
         return true;
     }
 
-    private Vector2 ToFrame(Vector2 position) => (position - _picture.Position) / _picture.Size;
+    public Vector2 ToFrame(Vector2 position) => (position - _picture.Position) / _picture.Size;
 
     /// <summary>The point under the pointer at a height, or null above the horizon.</summary>
     private Vector3? OnFloor(Vector2 place, float height)

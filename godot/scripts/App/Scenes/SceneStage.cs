@@ -1,6 +1,7 @@
 using Godot;
 using Pixapillars.Library;
 using Pixapillars.Scenes;
+using Pixapillars.Tracking;
 
 namespace Pixapillars.App;
 
@@ -430,6 +431,40 @@ public sealed partial class SceneStage : SubViewport
         var place = new Vector2(0.5f + (point.X / body.Box.Size.X), 0.5f - (point.Y / body.Box.Size.Y));
         return float.IsFinite(away) && away > 0 && new Rect2(0, 0, 1, 1).HasPoint(place) && picture.Shows(place, body.Outline) ? point : null;
     }
+
+    /// <summary>Whether an object is an image that stands in the scene, and not a 3D model.</summary>
+    public bool ShowsPicture(string id) => _bodies.GetValueOrDefault(id)?.Picture is not null;
+
+    /// <summary>
+    /// Where a point of the scene is on an object: for a 3D model as its file has it, and for an image in fractions from its
+    /// upper left. It stays the same however the object is placed. Null when the object isn't shown.
+    /// </summary>
+    public Vector3? OnBody(string id, Vector3 point)
+    {
+        if (!_bodies.TryGetValue(id, out var body) || body.Solid is null || !body.Root.Visible)
+        {
+            return null;
+        }
+
+        var place = body.Root.GlobalTransform.AffineInverse() * point;
+        return body.Picture is null ? place : new Vector3(0.5f + (place.X / body.Box.Size.X), 0.5f - (place.Y / body.Box.Size.Y), 0);
+    }
+
+    /// <summary>The opposite of <see cref="OnBody"/>.</summary>
+    public Vector3? InWorld(string id, Vector3 place)
+    {
+        if (!_bodies.TryGetValue(id, out var body) || body.Solid is null || !body.Root.Visible)
+        {
+            return null;
+        }
+
+        return body.Root.GlobalTransform * (body.Picture is null ? place : new Vector3((place.X - 0.5f) * body.Box.Size.X, (0.5f - place.Y) * body.Box.Size.Y, 0));
+    }
+
+    /// <summary>From where the camera sees an object, as the object has it.</summary>
+    public NoteView? ViewOf(string id) => _bodies.TryGetValue(id, out var body) && body.Solid is not null
+        ? ShapeStage.ViewFrom((body.Root.GlobalTransform.AffineInverse() * _camera.GlobalPosition) - body.Box.GetCenter(), body.Box.Size.Length() / 2, _camera.Fov)
+        : null;
 
     /// <summary>Where an image stands: its middle, and the way from there to its right and its upper edge. Null when it isn't shown.</summary>
     public (Vector3 Middle, Vector3 Right, Vector3 Up)? Board(string id)

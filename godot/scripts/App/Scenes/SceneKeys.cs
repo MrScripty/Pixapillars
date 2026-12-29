@@ -66,6 +66,7 @@ public static class SceneKeys
             ("Space", "Play or stop"),
             ("Page Up   Page Down", "Shot before, shot after"),
             ("Ctrl+B", "Board or scene"),
+            ("Ctrl+R", "Review or scene"),
             ("T", "Timeline or images"),
             ("I", "Set a key at this moment"),
             ("D", "Draw on the open shot"),
